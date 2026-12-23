@@ -1,29 +1,33 @@
 # Makefile — build Sked on Linux and macOS (GNU make)
 #
-#   make            build ./sked  (needs WebUI, see below)
-#   make webui      download the prebuilt WebUI release for this platform
+#   make            build ./sked  (fully offline — uses the vendored WebUI
+#                   source snapshot in vendor/webui/)
+#   make webui      OPTIONAL: download a prebuilt WebUI release for this
+#                   platform into ./webui/ (used instead of the vendored
+#                   source when present — slightly faster builds)
 #   make run        build (if needed) and run ./sked
 #   make test       run the tokenizer/grammar unit tests (needs node)
-#   make clean      remove build outputs
+#   make clean      remove build outputs (keeps vendored/prebuilt WebUI)
+#   make distclean  remove build outputs and the downloaded ./webui/
 #
-# WebUI is the ONLY dependency. Either:
-#   1. run `make webui`  — downloads the official prebuilt static library
-#      for your platform into ./webui/ (requires curl and unzip), or
-#   2. download a release yourself from https://github.com/webui-dev/webui/releases
-#      unpack it to ./webui/  (so that ./webui/include/webui.h exists), or
-#   3. point WEBUI_DIR at an existing build:
-#        make WEBUI_DIR=/path/to/webui
-#      Both layouts are understood: an unpacked release (lib in WEBUI_DIR/)
-#      and a source checkout built with its own GNUmakefile (lib in WEBUI_DIR/dist/).
+# WebUI is the only dependency and is vendored in this repository
+# (vendor/webui/, an unmodified snapshot of WebUI 2.4.2, MIT license),
+# so a plain `make` works with no network access.
 #
 # Windows/MSVC users: see NMAKEFILE (nmake /f NMAKEFILE).
 
 WEBUI_VERSION ?= 2.4.2
+# NOTE: keep these assignments free of trailing spaces/comments — GNU make
+# preserves whitespace before an inline '#' as part of the value.
 WEBUI_DIR     ?= webui
+WEBUI_SRC     ?= vendor/webui
+BUILDDIR      ?= build
 TARGET        := sked
 
 CC     ?= cc
 CFLAGS ?= -std=c99 -O2 -Wall -Wextra
+
+.DEFAULT_GOAL := all
 
 # ---- platform detection ----------------------------------------------------
 UNAME_S := $(shell uname -s)
@@ -56,39 +60,65 @@ endif
 
 WEBUI_URL := https://github.com/webui-dev/webui/releases/download/$(WEBUI_VERSION)/$(WEBUI_ASSET)
 
-# Accept both an unpacked release (lib next to include/) and a source
-# checkout built in place (lib in dist/).
-WEBUI_LIB_DIR := $(WEBUI_DIR)
-ifneq ($(wildcard $(WEBUI_DIR)/dist/libwebui-2-static.a),)
-  WEBUI_LIB_DIR := $(WEBUI_DIR)/dist
+# ---- WebUI resolution ------------------------------------------------------
+# Preferred: a prebuilt static library in WEBUI_DIR (from `make webui`,
+# either unpacked-release layout or source-checkout dist/ layout).
+# Default:   build the static library from the vendored source snapshot.
+
+HAVE_PREBUILT :=
+ifneq ($(wildcard $(WEBUI_DIR)/include/webui.h),)
+  ifneq ($(wildcard $(WEBUI_DIR)/libwebui-2-static.a),)
+    HAVE_PREBUILT := 1
+    WEBUI_INC := $(WEBUI_DIR)/include
+    WEBUI_LIB := $(WEBUI_DIR)/libwebui-2-static.a
+  else ifneq ($(wildcard $(WEBUI_DIR)/dist/libwebui-2-static.a),)
+    HAVE_PREBUILT := 1
+    WEBUI_INC := $(WEBUI_DIR)/include
+    WEBUI_LIB := $(WEBUI_DIR)/dist/libwebui-2-static.a
+  endif
+endif
+
+ifeq ($(HAVE_PREBUILT),)
+  WEBUI_INC := $(WEBUI_SRC)/include
+  WEBUI_LIB := $(BUILDDIR)/libwebui-2-static.a
+
+$(WEBUI_LIB): $(BUILDDIR)/webui.o $(BUILDDIR)/civetweb.o
+	ar rc $@ $^
+	ranlib $@
+
+$(BUILDDIR)/webui.o: $(WEBUI_SRC)/src/webui.c $(WEBUI_SRC)/include/webui.h | $(BUILDDIR)
+	$(CC) -O2 -w -DNO_SSL -I$(WEBUI_INC) -c -o $@ $<
+
+# Flags mirror WebUI's own GNUmakefile (civetweb, no TLS, websocket on).
+$(BUILDDIR)/civetweb.o: $(WEBUI_SRC)/src/civetweb/civetweb.c $(WEBUI_SRC)/src/civetweb/civetweb.h | $(BUILDDIR)
+	$(CC) -O2 -w -DNDEBUG -DNO_CACHING -DNO_CGI -DUSE_WEBSOCKET -DNO_SSL \
+	    -I$(WEBUI_INC) -I$(WEBUI_SRC)/src/civetweb -c -o $@ $<
+
+$(BUILDDIR):
+	mkdir -p $(BUILDDIR)
 endif
 
 # ---- targets ---------------------------------------------------------------
 
 all: $(TARGET)
 
-$(TARGET): src/main.c check-webui
-	$(CC) $(CFLAGS) -I$(WEBUI_DIR)/include -o $@ src/main.c \
-	    -L$(WEBUI_LIB_DIR) -lwebui-2-static $(LDFLAGS)
-	@echo "Built ./$(TARGET) — run it from this directory: ./$(TARGET) [files...]"
+$(TARGET): src/main.c $(WEBUI_LIB) check-webui
+	$(CC) $(CFLAGS) -I$(WEBUI_INC) -o $@ src/main.c $(WEBUI_LIB) $(LDFLAGS)
+	@echo "Built ./$(TARGET) — run it from the repository root: ./$(TARGET) [files...]"
 
 check-webui:
-	@if [ ! -f "$(WEBUI_DIR)/include/webui.h" ]; then \
-	    echo "Error: WebUI headers not found in '$(WEBUI_DIR)/'."; \
-	    echo "  run 'make webui' to download WebUI $(WEBUI_VERSION) for $(PLATFORM)/$(UNAME_M),"; \
-	    echo "  or set WEBUI_DIR=/path/to/an/unpacked/WebUI/release"; \
-	    exit 1; \
-	fi
-	@if [ ! -f "$(WEBUI_LIB_DIR)/libwebui-2-static.a" ]; then \
-	    echo "Error: libwebui-2-static.a not found in '$(WEBUI_LIB_DIR)/'."; \
+	@if [ ! -f "$(WEBUI_INC)/webui.h" ]; then \
+	    echo "Error: no WebUI found."; \
+	    echo "  Expected the vendored snapshot in '$(WEBUI_SRC)/' (part of this repo), or"; \
+	    echo "  a prebuilt release in '$(WEBUI_DIR)/' (run 'make webui')."; \
 	    exit 1; \
 	fi
 
-# Download and unpack the official prebuilt WebUI release for this platform.
+# OPTIONAL: download and unpack a prebuilt WebUI release for this platform.
 webui:
 	@if [ -z "$(WEBUI_ASSET)" ]; then \
 	    echo "No prebuilt WebUI asset known for $(UNAME_S)/$(UNAME_M);"; \
-	    echo "build WebUI from source: https://github.com/webui-dev/webui"; \
+	    echo "the vendored source build (plain 'make') works regardless."; \
 	    exit 1; \
 	fi
 	curl -fL -o webui.zip "$(WEBUI_URL)"
@@ -96,7 +126,7 @@ webui:
 	rm -rf "$(WEBUI_DIR)"
 	mv "$(WEBUI_ASSET:.zip=)" "$(WEBUI_DIR)"
 	rm -f webui.zip
-	@echo "WebUI $(WEBUI_VERSION) unpacked into ./$(WEBUI_DIR)/"
+	@echo "WebUI $(WEBUI_VERSION) unpacked into ./$(WEBUI_DIR)/ (plain 'make' will now use it)"
 
 run: $(TARGET)
 	./$(TARGET)
@@ -105,7 +135,8 @@ test:
 	node test/run-tests.js
 
 clean:
-	rm -f $(TARGET) *.o
+	rm -f $(TARGET)
+	rm -rf $(BUILDDIR)
 
 distclean: clean
 	rm -rf "$(WEBUI_DIR)" webui.zip

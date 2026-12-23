@@ -11,11 +11,12 @@
  *   startup_files()            -> ["argv1","argv2",...]
  *
  * Build (WebUI v2.4.2, https://github.com/webui-dev/webui):
- *   Linux/macOS:  make            (see Makefile; `make webui` fetches WebUI)
+ *   Linux/macOS:  make                 (see Makefile)
  *   Windows/MSVC: nmake /f NMAKEFILE   (see NMAKEFILE)
- * WebUI is used as its official prebuilt static library (libwebui-2-static.a /
- * webui-2-static.lib) plus webui.h from the release zip — there is no
- * single-file webui.c. WebUI is the only dependency.
+ * WebUI is the only dependency and is vendored in this repository
+ * (vendor/webui/, an unmodified source snapshot of WebUI 2.4.2, MIT), so
+ * both builds work fully offline. `make webui` optionally fetches a
+ * prebuilt static library instead.
  *
  * Sked is served from the repository root: the UI lives in ui/, and the
  * grammars/ and themes/ extension folders sit at the top level. Run
