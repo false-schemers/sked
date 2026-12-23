@@ -36,7 +36,13 @@ CFLAGS    = /nologo /O2 /W3
 # ws2_32:   civetweb sockets (normally pulled in via pragma, listed to be safe)
 LIBS      = user32.lib Advapi32.lib Shell32.lib comdlg32.lib ws2_32.lib
 SUBSYSTEM = WINDOWS
+!IF "$(SUBSYSTEM)" == "WINDOWS"
+# GUI subsystem (no console window) + plain main() in src\main.c:
+# without /ENTRY:mainCRTStartup the linker would look for WinMain (LNK2019).
+LINKFLAGS = /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
+!ELSE
 LINKFLAGS = /link /SUBSYSTEM:$(SUBSYSTEM)
+!ENDIF
 
 # ---- WebUI resolution ------------------------------------------------------
 # Preferred: a prebuilt static library in WEBUI_DIR (from `nmake ... webui`).

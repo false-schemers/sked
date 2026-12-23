@@ -4,10 +4,28 @@
 <meta charset="UTF-8">
 <title>Untitled — Sked</title>
 <link rel="stylesheet" href="style.css">
+<!-- Resolve the app's own directory robustly, BEFORE any resource links.
+     The page can be served at surprising URLs: WebUI 2.4.x opens the native
+     app at /ui%2Findex.html (it url-encodes the slash!). To the browser that
+     is a single path segment, so plain relative URLs like "style.css" would
+     wrongly resolve against the server root and 404. The static <base>
+     below pins every relative URL to the real ui/ directory (the common
+     served case); the script right after corrects it for subpath hosting
+     and file://, where the directory differs. SKED_ROOT points at the
+     repository root (parent of ui/), where grammars/, themes/ and the
+     dev-server API live. -->
+<base id="app-base" href="/ui/">
+<script>
+(function () {
+  var l = document.location;
+  var dir = decodeURIComponent(l.pathname).replace(/[^\/]*$/, ''); // e.g. /ui/
+  if (l.protocol === 'file:') dir = 'file://' + dir;
+  document.getElementById('app-base').setAttribute('href', dir);
+  window.SKED_ROOT = new URL('..', new URL(dir, l.href)).href;
+})();
+</script>
+<link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="../themes/scheme-light.css" id="theme-link">
-<!-- The UI lives in ui/ but grammars/, themes/ and the dev-server API live at
-     the repository root; SKED_ROOT resolves to that root in every served mode. -->
-<script>window.SKED_ROOT = new URL('..', document.location.href).href;</script>
 </head>
 <body>
   <div id="menubar">
@@ -98,9 +116,12 @@
     <div class="cell" id="st-msg"></div>
   </div>
 
-  <script src="webui.js"></script><!-- injected by WebUI in the native app; 404 in plain browsers is harmless -->
+  <!-- WebUI injects its bridge at /webui.js in the native app — root-absolute
+       because of the <base> element above; 404 in plain browsers is harmless -->
+  <script src="/webui.js"></script>
   <script src="highlight.js"></script>
   <script src="bridge.js"></script>
   <script src="app.js"></script>
-</body>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6ea2b0469ae24a2',t:'MTc5ODA1ODI4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6ea2b0469ae24a2',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>

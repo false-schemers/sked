@@ -60,3 +60,5 @@ dkms.conf
 /build/
 /webui/
 /webui.zip
+/sked.lib
+/sked.exp

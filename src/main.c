@@ -23,6 +23,9 @@
  * `./sked [files...]` from the repository root (the directory that
  * contains ui/, grammars/ and themes/).
  */
+#ifdef _MSC_VER
+#define _CRT_SECURE_NO_WARNINGS /* fopen/sprintf/... are fine C99 here */
+#endif
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L /* popen/pclose/dirent under -std=c99 */
 #endif
