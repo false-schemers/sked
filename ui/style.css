@@ -158,3 +158,9 @@ body.dark .code-wrap.plain textarea { background: #1e1e1e; }
 body.dark .code-wrap textarea { caret-color: #fff; }
 
 /* simple modal-ish prompt replacement is not needed; we use native prompt() */
+
+/* --- matching bracket highlight --- */
+.bracket-match { background: #b7d9ff; outline: 1px solid #6fa8dc; border-radius: 2px; }
+.bracket-unmatched { background: #ffb9b9; outline: 1px solid #dc6f6f; border-radius: 2px; }
+body.dark .bracket-match { background: #264f78; outline-color: #3e7ab5; }
+body.dark .bracket-unmatched { background: #6e2f2f; outline-color: #b53e3e; }

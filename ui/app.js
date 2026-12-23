@@ -29,7 +29,8 @@
     fontSize: 14,
     wordWrap: false,
     lineNumbers: true,
-    statusBar: true
+    statusBar: true,
+    indentSize: 2
   };
   var findState = { visible: false, withReplace: false };
 
@@ -157,11 +158,14 @@
       eol: opts.eol || defaultEol(),
       bom: !!opts.bom,
       dirty: false,
+      savedText: opts.text || '',
       grammarOverride: opts.grammarOverride || null, // null=auto, 'plain', or grammar id
       lineCache: [],
       lineCount: -1,
       hlDisabled: false,
-      hlTimer: null
+      hlTimer: null,
+      undoStack: [], undoPos: 0, undoLastType: null, undoLastTime: 0,
+      bracketMatch: null
     };
 
     // --- DOM: gutter + (pre + textarea) ---
@@ -194,9 +198,10 @@
     ta.value = opts.text || '';
     ta.setSelectionRange(0, 0); // Notepad opens with the caret at the top
     ta.scrollTop = 0;
+    initUndo(tab);
 
     // --- events ---
-    ta.addEventListener('input', function () { onTabInput(tab); });
+    ta.addEventListener('input', function (e) { onTabInput(tab, e); });
     ta.addEventListener('scroll', function () {
       pre.scrollTop = ta.scrollTop;
       pre.scrollLeft = ta.scrollLeft;
@@ -283,21 +288,225 @@
     return true;
   }
 
-  function renderTokensHtml(line, tokens) {
+  /* ================= undo / redo (custom, per tab) =====================
+   * Native textarea undo proved unreliable inside the WebUI window, so each
+   * tab carries its own snapshot stack. Entries are {text, s, e}; consecutive
+   * typing coalesces into one entry, discrete actions (paste, indent,
+   * replace...) always start a new one. */
+  var UNDO_LIMIT = 500;
+  var UNDO_GROUP_MS = 600;
+
+  function snapState(tab) {
+    var ta = tab.textarea;
+    return { text: ta.value, s: ta.selectionStart, e: ta.selectionEnd };
+  }
+
+  function initUndo(tab) {
+    tab.undoStack = [snapState(tab)];
+    tab.undoPos = 0;
+    tab.undoLastType = null;
+    tab.undoLastTime = 0;
+  }
+
+  // Record the CURRENT state as an undo entry; call AFTER a change.
+  function commitUndo(tab, kind) {
+    var now = Date.now();
+    var cur = snapState(tab);
+    var top = tab.undoStack[tab.undoPos];
+    if (top && top.text === cur.text) { // no textual change: refresh caret
+      top.s = cur.s; top.e = cur.e;
+      return;
+    }
+    var coalesce = kind === 'type' && tab.undoLastType === 'type' &&
+                   (now - tab.undoLastTime) < UNDO_GROUP_MS &&
+                   tab.undoPos === tab.undoStack.length - 1;
+    if (coalesce) {
+      tab.undoStack[tab.undoPos] = cur;
+    } else {
+      tab.undoStack.length = tab.undoPos + 1; // drop redo tail
+      tab.undoStack.push(cur);
+      if (tab.undoStack.length > UNDO_LIMIT) tab.undoStack.shift();
+      tab.undoPos = tab.undoStack.length - 1;
+    }
+    tab.undoLastType = kind || 'other';
+    tab.undoLastTime = now;
+  }
+
+  function applyUndoState(tab, st) {
+    var ta = tab.textarea;
+    ta.value = st.text;
+    ta.setSelectionRange(Math.min(st.s, st.text.length), Math.min(st.e, st.text.length));
+    updateDirty(tab);
+    rehighlight(tab, false);
+    updateGutter(tab);
+    updateBracketMatch(tab);
+    updateStatus();
+  }
+
+  function undo(tab) {
+    if (tab.undoPos <= 0) { setMessage('Nothing to undo'); return; }
+    tab.undoPos--;
+    tab.undoLastType = null;
+    applyUndoState(tab, tab.undoStack[tab.undoPos]);
+  }
+
+  function redo(tab) {
+    if (tab.undoPos >= tab.undoStack.length - 1) { setMessage('Nothing to redo'); return; }
+    tab.undoPos++;
+    tab.undoLastType = null;
+    applyUndoState(tab, tab.undoStack[tab.undoPos]);
+  }
+
+  function updateDirty(tab) {
+    var was = tab.dirty;
+    tab.dirty = tab.textarea.value !== tab.savedText;
+    if (was !== tab.dirty) { renderTabBar(); updateTitle(); }
+  }
+
+  /* ================= bracket matching ================= */
+
+  function bracketLineComment(tab) {
+    var g = grammarForTab(tab);
+    return (g && g.json.lineComment) || ';';
+  }
+
+  // Scheme-aware scan for the bracket at (or right before) pos. Strings,
+  // line comments, nested #| |# block comments and #\x character literals
+  // are skipped. Returns {a, b} (offsets of the pair), {a, unmatched:true},
+  // or null. Pair kinds: () [] {}
+  function findBracketMatch(text, pos, lineComment) {
+    var OPEN = { '(': ')', '[': ']', '{': '}' };
+    var CLOSE = { ')': '(', ']': '[', '}': '{' };
+    var i = -1;
+    if (pos < text.length && (OPEN[text[pos]] || CLOSE[text[pos]])) i = pos;
+    else if (pos > 0 && (OPEN[text[pos - 1]] || CLOSE[text[pos - 1]])) i = pos - 1;
+    if (i < 0) return null;
+
+    var n = text.length;
+    var j = 0, inStr = false, inLineCom = false, block = 0;
+    function step() { // consume one unit at j, maintaining state
+      var c = text[j];
+      if (inLineCom) { if (c === '\n') inLineCom = false; j++; return; }
+      if (block > 0) {
+        if (c === '#' && text[j + 1] === '|') { block++; j += 2; return; }
+        if (c === '|' && text[j + 1] === '#') { block--; j += 2; return; }
+        j++; return;
+      }
+      if (inStr) {
+        if (c === '\\') { j += 2; return; }
+        if (c === '"') inStr = false;
+        j++; return;
+      }
+      if (c === '"') { inStr = true; j++; return; }
+      if (lineComment && c === lineComment) { inLineCom = true; j++; return; }
+      if (c === '#' && text[j + 1] === '\\') { // char literal, e.g. #\(
+        j += 2; if (j < n) j++;
+        return;
+      }
+      if (c === '#' && text[j + 1] === '|') { block = 1; j += 2; return; }
+      j++;
+    }
+    while (j < i) step();
+    if (inStr || inLineCom || block > 0) return null; // bracket is in a comment/string
+
+    var ch = text[i];
+    if (OPEN[ch]) { // scan forward for the closer of the same kind
+      var wantClose = OPEN[ch];
+      j = i + 1;
+      var depth = 1;
+      while (j < n) {
+        var c2 = text[j];
+        if (!inStr && !inLineCom && block === 0) {
+          if (c2 === ch) depth++;
+          else if (c2 === wantClose) { depth--; if (depth === 0) return { a: i, b: j }; }
+        }
+        step();
+      }
+      return { a: i, unmatched: true };
+    }
+    // close bracket: rescan from 0 with a stack of open brackets
+    var wantOpen = CLOSE[ch];
+    j = 0; inStr = false; inLineCom = false; block = 0;
+    var stack = [];
+    while (j < i) {
+      var c3 = text[j];
+      if (!inStr && !inLineCom && block === 0) {
+        if (OPEN[c3]) stack.push({ ch: c3, idx: j });
+        else if (CLOSE[c3] && stack.length && stack[stack.length - 1].ch === CLOSE[c3]) stack.pop();
+      }
+      step();
+    }
+    if (stack.length && stack[stack.length - 1].ch === wantOpen) {
+      return { a: stack[stack.length - 1].idx, b: i };
+    }
+    return { a: i, unmatched: true };
+  }
+
+  function updateBracketMatch(tab) {
+    var ta = tab.textarea;
+    var m = null;
+    if (ta.selectionStart === ta.selectionEnd) {
+      m = findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
+    }
+    var old = tab.bracketMatch;
+    var same = (!old && !m) || (old && m && old.a === m.a && old.b === m.b &&
+                                !!old.unmatched === !!m.unmatched);
+    tab.bracketMatch = m;
+    if (!same && !tab._inBracketHl) {
+      tab._inBracketHl = true;
+      rehighlight(tab, true);
+      tab._inBracketHl = false;
+    }
+  }
+
+  function selectToMatchingBracket(tab) {
+    var ta = tab.textarea;
+    var m = findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
+    if (!m || m.unmatched || m.b == null) {
+      setMessage('No matching bracket at the caret');
+      return;
+    }
+    var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
+    ta.focus();
+    ta.setSelectionRange(lo, hi + 1);
+    updateStatus();
+    updateBracketMatch(tab);
+  }
+
+  /* Render [s, e) of a line, splitting at bracket-mark boundaries. */
+  function segmentHtml(line, s, e, scope, marks) {
+    var out = '';
+    var bounds = [s, e];
+    for (var k = 0; k < marks.length; k++) {
+      var m = marks[k];
+      if (m.start > s && m.start < e) bounds.push(m.start);
+      if (m.end > s && m.end < e) bounds.push(m.end);
+    }
+    bounds.sort(function (a, b) { return a - b; });
+    for (var b = 0; b < bounds.length - 1; b++) {
+      var bs = bounds[b], be = bounds[b + 1];
+      if (be <= bs) continue;
+      var cls = Highlight.scopeClasses(scope);
+      for (var k2 = 0; k2 < marks.length; k2++) {
+        if (marks[k2].start <= bs && marks[k2].end >= be) cls = cls.concat([marks[k2].cls]);
+      }
+      var txt = Highlight.escapeHtml(line.slice(bs, be));
+      out += cls.length ? '<span class="' + cls.join(' ') + '">' + txt + '</span>' : txt;
+    }
+    return out;
+  }
+
+  function renderTokensHtml(line, tokens, marks) {
     var html = '';
+    marks = marks || [];
     var pos = 0;
     for (var j = 0; j < tokens.length; j++) {
       var t = tokens[j];
-      if (t.start > pos) html += Highlight.escapeHtml(line.slice(pos, t.start));
-      var classes = Highlight.scopeClasses(t.scope);
-      if (classes.length) {
-        html += '<span class="' + classes.join(' ') + '">' + Highlight.escapeHtml(t.text) + '</span>';
-      } else {
-        html += Highlight.escapeHtml(t.text);
-      }
+      if (t.start > pos) html += segmentHtml(line, pos, t.start, '', marks);
+      html += segmentHtml(line, t.start, t.end, t.scope, marks);
       pos = t.end;
     }
-    if (pos < line.length) html += Highlight.escapeHtml(line.slice(pos));
+    if (pos < line.length) html += segmentHtml(line, pos, line.length, '', marks);
     return html;
   }
 
@@ -318,6 +527,29 @@
     var cache = tab.lineCache;
     var state = EMPTY_STATE;
     var htmlLines = new Array(lines.length);
+    // Bracket-match marks, grouped per line (cached HTML may contain them,
+    // so a change of match always re-renders with force=true).
+    var marksByLine = null;
+    var bm = tab.bracketMatch;
+    if (bm) {
+      marksByLine = {};
+      var lineStarts = [0], li;
+      for (li = 0; li < lines.length; li++) lineStarts.push(lineStarts[li] + lines[li].length + 1);
+      var toLC = function (off) {
+        for (var q = 0; q < lines.length; q++) {
+          if (off < lineStarts[q] + lines[q].length + 1) return { line: q, col: off - lineStarts[q] };
+        }
+        return null;
+      };
+      var pa = toLC(bm.a);
+      if (pa) (marksByLine[pa.line] = marksByLine[pa.line] || []).push(
+        { start: pa.col, end: pa.col + 1, cls: bm.unmatched ? 'bracket-unmatched' : 'bracket-match' });
+      if (!bm.unmatched && bm.b != null) {
+        var pb = toLC(bm.b);
+        if (pb) (marksByLine[pb.line] = marksByLine[pb.line] || []).push(
+          { start: pb.col, end: pb.col + 1, cls: 'bracket-match' });
+      }
+    }
     for (var i = 0; i < lines.length; i++) {
       var c = cache[i];
       if (!force && c && c.text === lines[i] && stateEq(c.stateIn, state)) {
@@ -325,7 +557,7 @@
         state = c.stateOut;
       } else {
         var r = grammar.tokenizeLine(lines[i], state);
-        var lineHtml = renderTokensHtml(lines[i], r.tokens);
+        var lineHtml = renderTokensHtml(lines[i], r.tokens, marksByLine && marksByLine[i]);
         cache[i] = { text: lines[i], stateIn: state, html: lineHtml, stateOut: r.state };
         htmlLines[i] = lineHtml;
         state = r.state;
@@ -352,21 +584,23 @@
     tab.gutter.textContent = s;
   }
 
-  function onTabInput(tab) {
-    tab.dirty = true;
-    renderTabBarIfNeeded(tab);
+  function onTabInput(tab, e) {
+    var kind = 'other';
+    if (e && (!e.inputType || e.inputType === 'insertText' ||
+               e.inputType === 'deleteContentBackward' || e.inputType === 'deleteContentForward')) {
+      kind = 'type';
+    }
+    commitUndo(tab, kind);
+    updateDirty(tab);
     clearTimeout(tab.hlTimer);
     tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, HL_DEBOUNCE_MS);
+    updateBracketMatch(tab);
     updateStatus();
   }
 
-  function renderTabBarIfNeeded(tab) {
-    if (!tab._dirtyRendered) { tab._dirtyRendered = true; renderTabBar(); updateTitle(); }
-  }
-
   function markClean(tab) {
+    tab.savedText = tab.textarea.value;
     tab.dirty = false;
-    tab._dirtyRendered = false;
     renderTabBar();
     updateTitle();
   }
@@ -415,6 +649,7 @@
     document.getElementById('st-lang').textContent = langName;
     document.getElementById('st-eol').textContent = tab.eol === 'CRLF' ? 'Windows (CRLF)' : 'Unix (LF)';
     document.getElementById('st-enc').textContent = tab.encoding + (tab.bom ? ' BOM' : '');
+    updateBracketMatch(tab);
   }
 
   function updateTitle() {
@@ -439,6 +674,8 @@
       tab.encoding = dec.encoding; tab.eol = dec.eol; tab.bom = dec.bom;
       tab.textarea.value = dec.text;
       tab.grammarOverride = null;
+      tab.bracketMatch = null;
+      initUndo(tab);
       markClean(tab);
       renderTabBar();
       rehighlight(tab, true);
@@ -557,12 +794,48 @@
 
   function onEditorKeydown(e, tab) {
     if (e.key === 'Tab') {
-      // Insert two spaces instead of moving focus (code-editor behavior).
       e.preventDefault();
-      var ta = tab.textarea;
-      ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end');
-      onTabInput(tab);
+      handleTabKey(tab, e.shiftKey);
     }
+  }
+
+  // Tab: indent selection (or insert spaces without one);
+  // Shift+Tab: dedent selection (or the current line). Width is
+  // settings.indentSize (Format menu, default 2).
+  function handleTabKey(tab, shift) {
+    var ta = tab.textarea;
+    var indent = new Array(settings.indentSize + 1).join(' ');
+    var val = ta.value;
+    var selStart = ta.selectionStart, selEnd = ta.selectionEnd;
+    var hasSel = selEnd > selStart;
+    if (!hasSel && !shift) {
+      ta.setRangeText(indent, selStart, selEnd, 'end');
+      onTabInput(tab);
+      return;
+    }
+    var blockEnd = selEnd;
+    // a selection ending exactly at a line start does not include that line
+    if (hasSel && blockEnd > selStart && val.charAt(blockEnd - 1) === '\n') blockEnd--;
+    var lineStart = val.lastIndexOf('\n', selStart - 1) + 1;
+    var lineEnd = val.indexOf('\n', blockEnd);
+    if (lineEnd === -1) lineEnd = val.length;
+    var block = val.slice(lineStart, lineEnd);
+    var lines = block.split('\n');
+    var changed = false, i, k;
+    if (!shift) {
+      for (i = 0; i < lines.length; i++) lines[i] = indent + lines[i];
+      changed = true;
+    } else {
+      for (i = 0; i < lines.length; i++) {
+        k = 0;
+        while (k < settings.indentSize && lines[i].charAt(k) === ' ') k++;
+        if (k > 0) { lines[i] = lines[i].slice(k); changed = true; }
+      }
+    }
+    if (!changed) return;
+    ta.setSelectionRange(lineStart, lineEnd);
+    ta.setRangeText(lines.join('\n'), lineStart, lineEnd, 'select');
+    onTabInput(tab);
   }
 
   function insertDateTime(tab) {
@@ -663,8 +936,28 @@
 
   function buildFormatMenu(menu) {
     var dd = menu.querySelector('.menu-dropdown');
-    var wrapBtn = dd.querySelector('[data-cmd=wrap]');
-    if (wrapBtn) wrapBtn.className = settings.wordWrap ? 'check' : '';
+    dd.innerHTML = '';
+    function add(cmd, label, cls, shortcut) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cmd = cmd;
+      if (cls) b.className = cls;
+      b.textContent = label;
+      if (shortcut) {
+        var sp = document.createElement('span');
+        sp.className = 'shortcut';
+        sp.textContent = shortcut;
+        b.appendChild(sp);
+      }
+      dd.appendChild(b);
+    }
+    add('wrap', 'Word Wrap', settings.wordWrap ? 'check' : '');
+    add('fontbigger', 'Bigger Font', '', 'Ctrl+=');
+    add('fontsmaller', 'Smaller Font', '', 'Ctrl+-');
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    [2, 4, 8].forEach(function (n) {
+      add('indent:' + n, 'Indent: ' + n + ' spaces', settings.indentSize === n ? 'radio' : 'radio-off');
+    });
   }
 
   /* ================= commands ================= */
@@ -683,14 +976,20 @@
       applySettings();
       return;
     }
+    if (cmd.indexOf('indent:') === 0) {
+      settings.indentSize = parseInt(cmd.slice(7), 10) || 2;
+      saveSettings();
+      return;
+    }
     switch (cmd) {
       case 'new': cmdNew(); break;
       case 'open': cmdOpen(); break;
       case 'save': doSave(tab, false); break;
       case 'saveas': doSave(tab, true); break;
       case 'close': closeTab(tab); break;
-      case 'undo': tab.textarea.focus(); document.execCommand('undo'); break;
-      case 'redo': tab.textarea.focus(); document.execCommand('redo'); break;
+      case 'undo': tab.textarea.focus(); undo(tab); break;
+      case 'redo': tab.textarea.focus(); redo(tab); break;
+      case 'selectmatch': selectToMatchingBracket(tab); break;
       case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
       case 'copy': tab.textarea.focus(); document.execCommand('copy'); break;
       case 'paste':
@@ -743,6 +1042,9 @@
           activateTab(tabs[(idx + (e.shiftKey ? -1 + tabs.length : 1)) % tabs.length]);
         }
       }
+      else if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (activeTab) undo(activeTab); }
+      else if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); if (activeTab) redo(activeTab); }
+      else if (mod && e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) selectToMatchingBracket(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
