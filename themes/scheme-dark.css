@@ -1,0 +1,21 @@
+/* scheme-dark.css — same scopes, dark palette (optional, not in the original repo) */
+.editor-surface {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  caret-color: #ffffff;
+}
+.tok-comment { color: #6a9955; }
+.tok-keyword { color: #c586c0; }
+.tok-keyword-control-directive { color: #c586c0; }
+.tok-constant-numeric { color: #b5cea8; }
+.tok-constant { color: #9cdcfe; }
+.tok-constant-language-boolean-true { color: #6a9955; }
+.tok-constant-language-boolean-false { color: #f44747; }
+.tok-constant-character { color: #ce9178; }
+.tok-constant-character-escape { color: #d7ba7d; }
+.tok-string { color: #ce9178; }
+.tok-variable { color: #d4d4d4; }
+.tok-support-function-newdef { color: #dcdcaa; font-weight: bold; }
+.tok-variable-parameter-function { color: #9cdcfe; }
+.tok-punctuation { color: #d4d4d4; }
+.tok-invalid { color: #ffffff; background: #c86a44; }

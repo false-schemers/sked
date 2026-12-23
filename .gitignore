@@ -53,3 +53,8 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Sked build outputs and vendored WebUI
+sked
+webui/
+webui.zip

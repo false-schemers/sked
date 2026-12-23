@@ -1,0 +1,160 @@
+/* style.css — Sked: Notepad-like UI for the WebUI/C99 editor */
+:root {
+  --ui-bg: #f0f0f0;
+  --ui-border: #c9c9c9;
+  --ui-text: #222;
+  --ui-active: #ffffff;
+  --ui-accent: #0078d7;
+  --ui-font: "Segoe UI", Tahoma, Arial, sans-serif;
+  --editor-font: Consolas, "Courier New", monospace;
+  --editor-font-size: 14px;
+  --gutter-bg: #f7f7f7;
+  --gutter-text: #999;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* --- menu bar --- */
+#menubar {
+  display: flex;
+  background: var(--ui-bg);
+  border-bottom: 1px solid var(--ui-border);
+  user-select: none;
+  flex: 0 0 auto;
+}
+.menu { position: relative; }
+.menu > button {
+  border: 0; background: transparent; padding: 4px 10px;
+  font: inherit; color: inherit; cursor: pointer;
+}
+.menu > button:hover, .menu.open > button { background: #d8d8d8; }
+.menu-dropdown {
+  display: none; position: absolute; top: 100%; left: 0; z-index: 50;
+  background: #fafafa; border: 1px solid var(--ui-border);
+  box-shadow: 2px 2px 6px rgba(0,0,0,.2); min-width: 180px; padding: 2px;
+}
+.menu.open .menu-dropdown { display: block; }
+.menu-dropdown button {
+  display: flex; justify-content: space-between; gap: 18px; width: 100%;
+  border: 0; background: transparent; text-align: left;
+  padding: 4px 10px; font: inherit; cursor: pointer; white-space: nowrap;
+}
+.menu-dropdown button:hover { background: var(--ui-accent); color: #fff; }
+.menu-dropdown button .shortcut { color: #888; }
+.menu-dropdown button:hover .shortcut { color: #eee; }
+.menu-dropdown .sep { height: 1px; background: var(--ui-border); margin: 2px 4px; }
+.menu-dropdown .check::before { content: "✓ "; }
+.menu-dropdown .radio::before { content: "◉ "; }
+.menu-dropdown .radio-off::before { content: "○ "; }
+
+/* --- tab bar --- */
+#tabbar {
+  display: flex; align-items: flex-end; background: var(--ui-bg);
+  border-bottom: 1px solid var(--ui-border);
+  padding: 3px 4px 0 4px; gap: 2px; user-select: none;
+  overflow-x: auto; flex: 0 0 auto; min-height: 28px;
+}
+.tab {
+  display: flex; align-items: center; gap: 6px;
+  border: 1px solid var(--ui-border); border-bottom: 0;
+  border-radius: 4px 4px 0 0; padding: 3px 8px;
+  background: #e4e4e4; cursor: pointer; max-width: 220px;
+  white-space: nowrap;
+}
+.tab.active { background: var(--ui-active); }
+.tab .title { overflow: hidden; text-overflow: ellipsis; }
+.tab .dirty { color: #b56a00; font-weight: bold; }
+.tab .close {
+  border: 0; background: transparent; cursor: pointer; font: inherit;
+  padding: 0 2px; border-radius: 3px; color: #666;
+}
+.tab .close:hover { background: #d0d0d0; color: #000; }
+#newtab {
+  border: 1px solid var(--ui-border); background: #e4e4e4; cursor: pointer;
+  border-radius: 4px 4px 0 0; padding: 2px 9px; font: inherit;
+}
+#newtab:hover { background: #d0d0d0; }
+
+/* --- find/replace bar --- */
+#findbar {
+  display: none; align-items: center; gap: 6px; padding: 4px 8px;
+  background: var(--ui-bg); border-bottom: 1px solid var(--ui-border);
+  flex: 0 0 auto; flex-wrap: wrap;
+}
+#findbar.visible { display: flex; }
+#findbar input[type=text] {
+  font: inherit; padding: 2px 5px; border: 1px solid var(--ui-border); width: 180px;
+}
+#findbar button { font: inherit; padding: 2px 8px; }
+#findbar label { user-select: none; }
+#findbar .nomatch { background: #ffd0d0; }
+
+/* --- editor area --- */
+#editors { flex: 1 1 auto; position: relative; min-height: 0; }
+.editor-surface {
+  position: absolute; inset: 0; display: none; background: #fff;
+}
+.editor-surface.active { display: flex; }
+.gutter {
+  flex: 0 0 auto; background: var(--gutter-bg); color: var(--gutter-text);
+  text-align: right; padding: 4px 6px 4px 10px; overflow: hidden;
+  font-family: var(--editor-font); font-size: var(--editor-font-size);
+  line-height: 1.35; user-select: none; border-right: 1px solid #e5e5e5;
+  white-space: pre;
+}
+.gutter.hidden { display: none; }
+.code-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
+.code-wrap pre, .code-wrap textarea {
+  position: absolute; inset: 0; margin: 0; border: 0; outline: none;
+  padding: 4px 8px;
+  font-family: var(--editor-font); font-size: var(--editor-font-size);
+  line-height: 1.35; tab-size: 4;
+  white-space: pre; overflow: auto;
+  word-wrap: normal;
+}
+.code-wrap.wrap pre, .code-wrap.wrap textarea { white-space: pre-wrap; word-wrap: break-word; }
+.code-wrap pre { z-index: 1; pointer-events: none; overflow: hidden; }
+.code-wrap textarea {
+  z-index: 2; resize: none; background: transparent; color: transparent;
+  caret-color: #000;
+}
+.code-wrap textarea::selection { background: rgba(0,120,215,.35); color: transparent; }
+/* plain mode (no grammar): normal visible text */
+.code-wrap.plain pre { display: none; }
+.code-wrap.plain textarea { color: inherit; background: #fff; }
+
+/* --- status bar --- */
+#statusbar {
+  display: flex; gap: 0; background: var(--ui-bg);
+  border-top: 1px solid var(--ui-border); flex: 0 0 auto;
+  user-select: none; font-size: 12px;
+}
+#statusbar .cell {
+  padding: 2px 10px; border-right: 1px solid var(--ui-border);
+  white-space: nowrap;
+}
+#statusbar .cell:last-child { border-right: 0; flex: 1; }
+
+/* --- dark theme adjustments for the chrome --- */
+body.dark {
+  --ui-bg: #2d2d2d; --ui-border: #555; --ui-text: #ddd;
+  --ui-active: #1e1e1e; --gutter-bg: #252525; --gutter-text: #858585;
+}
+body.dark .menu > button:hover, body.dark .menu.open > button { background: #444; }
+body.dark .menu-dropdown { background: #333; }
+body.dark .tab { background: #3a3a3a; }
+body.dark .tab.active { background: #1e1e1e; }
+body.dark #findbar input[type=text] { background: #333; color: #ddd; border-color: #555; }
+body.dark .code-wrap.plain textarea { background: #1e1e1e; }
+body.dark .code-wrap textarea { caret-color: #fff; }
+
+/* simple modal-ish prompt replacement is not needed; we use native prompt() */

@@ -1,0 +1,71 @@
+# NMAKEFILE — build sked.exe on Windows with MSVC (cl)
+#
+# From a "Developer Command Prompt for VS" (or any prompt with cl in PATH):
+#
+#   nmake /f NMAKEFILE            build sked.exe  (needs WebUI, see below)
+#   nmake /f NMAKEFILE webui      download the prebuilt WebUI release (curl+tar, Win10+)
+#   nmake /f NMAKEFILE run        build (if needed) and run pad.exe
+#   nmake /f NMAKEFILE test       run the tokenizer/grammar unit tests (needs node)
+#   nmake /f NMAKEFILE clean      remove build outputs
+#
+# WebUI is the ONLY dependency. Either:
+#   1. run `nmake /f NMAKEFILE webui` — downloads the official prebuilt static
+#      library for Windows/MSVC into .\webui\ (curl.exe and tar.exe ship with
+#      Windows 10 1803+), or
+#   2. download webui-windows-msvc-x64.zip yourself from
+#      https://github.com/webui-dev/webui/releases and unpack its contents so
+#      that .\webui\include\webui.h exists, or
+#   3. build WebUI from source with its own Makefile (produces dist\
+#      webui-2-static.lib) and run:
+#        nmake /f NMAKEFILE WEBUI_DIR=path\to\webui-source
+#
+# Notes:
+#   - MSVC has no /std:c99 switch and does not need one for this code
+#     (any VS2015 or newer cl works; the code uses plain C99 + snprintf).
+#   - sked.exe is built as a GUI-subsystem app (no console window). To see
+#     WebUI log output, build with:  nmake /f NMAKEFILE SUBSYSTEM=CONSOLE
+#
+# (NMAKE line continuation is '^', not '\'.)
+
+WEBUI_VERSION = 2.4.2
+WEBUI_DIR     = webui
+
+CC        = cl
+CFLAGS    = /nologo /O2 /W3
+# user32/Advapi32/Shell32: WebUI itself (same set as WebUI's own MSVC examples)
+# comdlg32: our native open/save dialogs in main.c
+# ws2_32:   civetweb sockets (normally pulled in via pragma, listed to be safe)
+LIBS      = webui-2-static.lib user32.lib Advapi32.lib Shell32.lib comdlg32.lib ws2_32.lib
+SUBSYSTEM = WINDOWS
+LINKFLAGS = /link /SUBSYSTEM:$(SUBSYSTEM)
+
+all: sked.exe
+
+sked.exe: checkwebui src\main.c
+	$(CC) $(CFLAGS) /I"$(WEBUI_DIR)\include" src\main.c /Fe:sked.exe $(LINKFLAGS) /LIBPATH:"$(WEBUI_DIR)" /LIBPATH:"$(WEBUI_DIR)\dist" $(LIBS)
+	@echo Built sked.exe - run it from the repository root: sked.exe [files...]
+
+checkwebui:
+	@if not exist "$(WEBUI_DIR)\include\webui.h" (echo Error: WebUI headers not found in '$(WEBUI_DIR)\'. Run 'nmake /f NMAKEFILE webui' first, or set WEBUI_DIR. & exit /b 1)
+
+webui:
+	curl -fL -o webui.zip https://github.com/webui-dev/webui/releases/download/$(WEBUI_VERSION)/webui-windows-msvc-x64.zip
+	@if exist "$(WEBUI_DIR)" rmdir /s /q "$(WEBUI_DIR)"
+	tar -xf webui.zip
+	ren webui-windows-msvc-x64 "$(WEBUI_DIR)"
+	del webui.zip
+	@echo WebUI $(WEBUI_VERSION) unpacked into .\$(WEBUI)\
+
+run: sked.exe
+	.\sked.exe
+
+test:
+	node test\run-tests.js
+
+clean:
+	@if exist sked.exe del /q sked.exe
+	@if exist *.obj del /q *.obj
+
+distclean: clean
+	@if exist "$(WEBUI_DIR)" rmdir /s /q "$(WEBUI_DIR)"
+	@if exist webui.zip del /q webui.zip

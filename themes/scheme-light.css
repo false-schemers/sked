@@ -1,0 +1,53 @@
+/* scheme-light.css — palette ported from false-schemers/textmate-scheme-support
+ * schemeLight.tmTheme (VS Light derivative, subdued).
+ * Scope classes are cumulative: .tok-keyword matches keyword.*,
+ * .tok-keyword-control-scheme matches only that exact scope.
+ * Order matters: more specific rules come later. */
+
+.editor-surface {
+  background: #ffffff;
+  color: #222222;
+  caret-color: #000000;
+}
+
+/* Comments */
+.tok-comment { color: #618b51; }
+
+/* Keywords / special forms */
+.tok-keyword { color: #7f0b8b; }
+.tok-keyword-control-directive { color: #a50498; }
+.tok-keyword-control-shared { color: #7f0b8b; }
+
+/* Numbers */
+.tok-constant-numeric { color: #0068a4; }
+
+/* Constants */
+.tok-constant { color: #7568c0; }
+.tok-constant-language { color: #004dc0; }
+.tok-constant-language-boolean-true { color: #065c0f; }
+.tok-constant-language-boolean-false { color: #8f1c25; }
+.tok-constant-language-quoted { color: #7568c0; }
+.tok-constant-language-other { color: #7568c0; }
+
+/* Characters & escapes */
+.tok-constant-character { color: #ac7022; }
+.tok-string-quoted .tok-constant-character-escape,
+.tok-constant-character-escape { color: #c28825; }
+.tok-variable-other-pipequoted .tok-constant-character-escape { color: #808080; }
+
+/* Strings */
+.tok-string { color: #a94417; }
+
+/* Variables / identifiers */
+.tok-variable { color: #222222; }
+.tok-variable-other-pipequoted { color: #222222; }
+
+/* Definitions: bold black (the signature look from the screenshots) */
+.tok-support-function-newdef { color: #000000; font-weight: bold; }
+.tok-variable-parameter-function { color: #222222; }
+
+/* Punctuation */
+.tok-punctuation { color: #222222; }
+
+/* Illegal */
+.tok-invalid { color: #ffffff; background: #c86a44; }

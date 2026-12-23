@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Untitled — Sked</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="../themes/scheme-light.css" id="theme-link">
+<!-- The UI lives in ui/ but grammars/, themes/ and the dev-server API live at
+     the repository root; SKED_ROOT resolves to that root in every served mode. -->
+<script>window.SKED_ROOT = new URL('..', document.location.href).href;</script>
+</head>
+<body>
+  <div id="menubar">
+    <div class="menu" data-menu="file">
+      <button type="button">File</button>
+      <div class="menu-dropdown">
+        <button data-cmd="new">New Tab <span class="shortcut">Ctrl+N</span></button>
+        <button data-cmd="open">Open… <span class="shortcut">Ctrl+O</span></button>
+        <div class="sep"></div>
+        <button data-cmd="save">Save <span class="shortcut">Ctrl+S</span></button>
+        <button data-cmd="saveas">Save As… <span class="shortcut">Ctrl+Shift+S</span></button>
+        <div class="sep"></div>
+        <button data-cmd="close">Close Tab <span class="shortcut">Ctrl+W</span></button>
+      </div>
+    </div>
+    <div class="menu" data-menu="edit">
+      <button type="button">Edit</button>
+      <div class="menu-dropdown">
+        <button data-cmd="undo">Undo <span class="shortcut">Ctrl+Z</span></button>
+        <button data-cmd="redo">Redo <span class="shortcut">Ctrl+Y</span></button>
+        <div class="sep"></div>
+        <button data-cmd="cut">Cut <span class="shortcut">Ctrl+X</span></button>
+        <button data-cmd="copy">Copy <span class="shortcut">Ctrl+C</span></button>
+        <button data-cmd="paste">Paste <span class="shortcut">Ctrl+V</span></button>
+        <div class="sep"></div>
+        <button data-cmd="find">Find… <span class="shortcut">Ctrl+F</span></button>
+        <button data-cmd="replace">Replace… <span class="shortcut">Ctrl+H</span></button>
+        <button data-cmd="goto">Go To Line… <span class="shortcut">Ctrl+G</span></button>
+        <div class="sep"></div>
+        <button data-cmd="selectall">Select All <span class="shortcut">Ctrl+A</span></button>
+        <button data-cmd="datetime">Time/Date <span class="shortcut">F5</span></button>
+      </div>
+    </div>
+    <div class="menu" data-menu="format">
+      <button type="button">Format</button>
+      <div class="menu-dropdown">
+        <button data-cmd="wrap">Word Wrap</button>
+        <button data-cmd="fontbigger">Bigger Font <span class="shortcut">Ctrl+=</span></button>
+        <button data-cmd="fontsmaller">Smaller Font <span class="shortcut">Ctrl+-</span></button>
+      </div>
+    </div>
+    <div class="menu" data-menu="language">
+      <button type="button">Language</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu" data-menu="theme">
+      <button type="button">Theme</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu" data-menu="view">
+      <button type="button">View</button>
+      <div class="menu-dropdown">
+        <button data-cmd="linenumbers">Line Numbers</button>
+        <button data-cmd="statusbar">Status Bar</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="help">
+      <button type="button">Help</button>
+      <div class="menu-dropdown">
+        <button data-cmd="about">About…</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tabbar">
+    <button id="newtab" type="button" title="New tab (Ctrl+N)">+</button>
+  </div>
+
+  <div id="findbar">
+    <input type="text" id="find-text" placeholder="Find">
+    <input type="text" id="replace-text" placeholder="Replace with" style="display:none">
+    <label><input type="checkbox" id="find-case"> Match case</label>
+    <button type="button" id="find-next">Find Next</button>
+    <button type="button" id="find-prev">Find Prev</button>
+    <button type="button" id="replace-one" style="display:none">Replace</button>
+    <button type="button" id="replace-all" style="display:none">Replace All</button>
+    <button type="button" id="find-close">✕</button>
+  </div>
+
+  <div id="editors"></div>
+
+  <div id="statusbar">
+    <div class="cell" id="st-pos">Ln 1, Col 1</div>
+    <div class="cell" id="st-len">0 characters</div>
+    <div class="cell" id="st-lang">Plain Text</div>
+    <div class="cell" id="st-eol">Unix (LF)</div>
+    <div class="cell" id="st-enc">UTF-8</div>
+    <div class="cell" id="st-msg"></div>
+  </div>
+
+  <script src="webui.js"></script><!-- injected by WebUI in the native app; 404 in plain browsers is harmless -->
+  <script src="highlight.js"></script>
+  <script src="bridge.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

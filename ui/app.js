@@ -1,0 +1,847 @@
+/*
+ * app.js — Notepad-like tabbed editor with syntax coloring.
+ *
+ * Design:
+ *  - Each tab owns its own <textarea> + highlighted <pre> overlay pair
+ *    (hidden when inactive), so native undo/redo and selection survive
+ *    tab switches for free.
+ *  - The textarea is the source of truth; its text is transparent and
+ *    the <pre> behind it shows the colored HTML, scroll-synced.
+ *  - Syntax coloring is done by highlight.js (TextMate-subset engine)
+ *    driven by data-only grammar files in grammars/*.json — Scheme is
+ *    just one grammar, nothing is hard-wired.
+ *  - File I/O goes through bridge.js (WebUI native / dev server / browser).
+ */
+(function () {
+  'use strict';
+
+  var MAX_HIGHLIGHT_CHARS = 1000000; // above this: plain text, no coloring
+  var HL_DEBOUNCE_MS = 30;
+
+  var registry = new Highlight.Registry();
+  var grammarsById = {};
+  var themeNames = [];
+  var tabs = [];
+  var activeTab = null;
+  var untitledCounter = 0;
+  var settings = {
+    theme: 'scheme-light.css',
+    fontSize: 14,
+    wordWrap: false,
+    lineNumbers: true,
+    statusBar: true
+  };
+  var findState = { visible: false, withReplace: false };
+
+  var EMPTY_STATE = { stack: [] };
+
+  /* ================= settings ================= */
+
+  function loadSettings() {
+    try {
+      var s = JSON.parse(localStorage.getItem('sked.settings') || '{}');
+      for (var k in s) if (k in settings) settings[k] = s[k];
+    } catch (e) {}
+  }
+  function saveSettings() {
+    try { localStorage.setItem('sked.settings', JSON.stringify(settings)); } catch (e) {}
+  }
+
+  /* ================= encoding ================= */
+
+  function decodeBytes(bytes) {
+    var encoding = 'UTF-8', bom = false, text;
+    if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+      bom = true;
+      text = new TextDecoder('utf-8').decode(bytes.subarray(3));
+    } else if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+      bom = true; encoding = 'UTF-16 LE';
+      text = new TextDecoder('utf-16le').decode(bytes.subarray(2));
+    } else if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+      bom = true; encoding = 'UTF-16 BE';
+      text = new TextDecoder('utf-16be').decode(bytes.subarray(2));
+    } else {
+      text = new TextDecoder('utf-8').decode(bytes);
+    }
+    var eol = /\r\n/.test(text) ? 'CRLF' : 'LF';
+    text = text.replace(/\r\n/g, '\n');
+    return { text: text, encoding: encoding, eol: eol, bom: bom };
+  }
+
+  function encodeUtf16(text, le) {
+    var out = new Uint8Array(text.length * 2);
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i);
+      if (le) { out[i * 2] = c & 0xFF; out[i * 2 + 1] = c >> 8; }
+      else { out[i * 2] = c >> 8; out[i * 2 + 1] = c & 0xFF; }
+    }
+    return out;
+  }
+
+  function concatBytes(a, b) {
+    var out = new Uint8Array(a.length + b.length);
+    out.set(a, 0); out.set(b, a.length);
+    return out;
+  }
+
+  function encodeText(text, encoding, eol, bom) {
+    if (eol === 'CRLF') text = text.replace(/\n/g, '\r\n');
+    if (encoding === 'UTF-16 LE') {
+      var body = encodeUtf16(text, true);
+      return bom ? concatBytes(new Uint8Array([0xFF, 0xFE]), body) : body;
+    }
+    if (encoding === 'UTF-16 BE') {
+      var body2 = encodeUtf16(text, false);
+      return bom ? concatBytes(new Uint8Array([0xFE, 0xFF]), body2) : body2;
+    }
+    var utf8 = new TextEncoder().encode(text);
+    return bom ? concatBytes(new Uint8Array([0xEF, 0xBB, 0xBF]), utf8) : utf8;
+  }
+
+  function defaultEol() {
+    return /Windows/i.test(navigator.userAgent) ? 'CRLF' : 'LF';
+  }
+
+  /* ================= grammars & themes ================= */
+
+  async function loadExtensions() {
+    var gfiles = await Bridge.listDir('grammars');
+    for (var i = 0; i < gfiles.length; i++) {
+      var f = gfiles[i];
+      if (!/\.json$/i.test(f) || /^index\.json$/i.test(f)) continue;
+      try {
+        var r = await fetch(rootUrl('grammars/' + f));
+        var json = await r.json();
+        var g = registry.loadJson(json);
+        grammarsById[g.id] = g;
+      } catch (e) {
+        setMessage('Bad grammar file: ' + f);
+      }
+    }
+    var tfiles = await Bridge.listDir('themes');
+    themeNames = tfiles.filter(function (f) { return /\.css$/i.test(f); });
+    if (themeNames.indexOf(settings.theme) === -1 && themeNames.length) {
+      settings.theme = themeNames[0];
+    }
+  }
+
+  function grammarForFile(filename) {
+    for (var i = 0; i < registry.grammars.length; i++) {
+      if (registry.grammars[i].matchesExtension(filename)) return registry.grammars[i];
+    }
+    return null; // plain text
+  }
+
+  function grammarForTab(tab) {
+    if (tab.grammarOverride === 'plain') return null;
+    if (tab.grammarOverride && grammarsById[tab.grammarOverride]) return grammarsById[tab.grammarOverride];
+    return grammarForFile(tab.title);
+  }
+
+  function applyTheme() {
+    document.getElementById('theme-link').href = rootUrl('themes/' + settings.theme);
+    document.body.classList.toggle('dark', /dark/i.test(settings.theme));
+  }
+
+  /* ================= tabs ================= */
+
+  function createTab(opts) {
+    opts = opts || {};
+    untitledCounter++;
+    var tab = {
+      id: 'tab-' + untitledCounter,
+      title: opts.title || ('untitled-' + untitledCounter),
+      path: opts.path || null,
+      handle: opts.handle || null,
+      encoding: opts.encoding || 'UTF-8',
+      eol: opts.eol || defaultEol(),
+      bom: !!opts.bom,
+      dirty: false,
+      grammarOverride: opts.grammarOverride || null, // null=auto, 'plain', or grammar id
+      lineCache: [],
+      lineCount: -1,
+      hlDisabled: false,
+      hlTimer: null
+    };
+
+    // --- DOM: gutter + (pre + textarea) ---
+    var surface = document.createElement('div');
+    surface.className = 'editor-surface';
+    var gutter = document.createElement('div');
+    gutter.className = 'gutter';
+    var wrapEl = document.createElement('div');
+    wrapEl.className = 'code-wrap';
+    var pre = document.createElement('pre');
+    var code = document.createElement('code');
+    pre.appendChild(code);
+    var ta = document.createElement('textarea');
+    ta.spellcheck = false;
+    ta.setAttribute('autocomplete', 'off');
+    ta.setAttribute('autocapitalize', 'off');
+    ta.setAttribute('wrap', 'off');
+    wrapEl.appendChild(pre);
+    wrapEl.appendChild(ta);
+    surface.appendChild(gutter);
+    surface.appendChild(wrapEl);
+    document.getElementById('editors').appendChild(surface);
+
+    tab.el = surface;
+    tab.gutter = gutter;
+    tab.wrapEl = wrapEl;
+    tab.pre = pre;
+    tab.codeEl = code;
+    tab.textarea = ta;
+    ta.value = opts.text || '';
+    ta.setSelectionRange(0, 0); // Notepad opens with the caret at the top
+    ta.scrollTop = 0;
+
+    // --- events ---
+    ta.addEventListener('input', function () { onTabInput(tab); });
+    ta.addEventListener('scroll', function () {
+      pre.scrollTop = ta.scrollTop;
+      pre.scrollLeft = ta.scrollLeft;
+      gutter.scrollTop = ta.scrollTop;
+    });
+    ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
+    ta.addEventListener('click', updateStatus);
+    ta.addEventListener('keyup', updateStatus);
+
+    tabs.push(tab);
+    applySettingsToTab(tab);
+    renderTabBar();
+    activateTab(tab);
+    rehighlight(tab, true);
+    return tab;
+  }
+
+  function closeTab(tab) {
+    if (tab.dirty && !confirm('"' + tab.title + '" has unsaved changes.\nClose it and discard the changes?')) return;
+    var idx = tabs.indexOf(tab);
+    tabs.splice(idx, 1);
+    tab.el.remove();
+    if (tabs.length === 0) {
+      createTab({});
+    } else if (activeTab === tab) {
+      activateTab(tabs[Math.max(0, idx - 1)]);
+    }
+    renderTabBar();
+  }
+
+  function activateTab(tab) {
+    activeTab = tab;
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].el.classList.toggle('active', tabs[i] === tab);
+    }
+    renderTabBar();
+    updateStatus();
+    updateTitle();
+    tab.textarea.focus();
+  }
+
+  function renderTabBar() {
+    var bar = document.getElementById('tabbar');
+    var newBtn = document.getElementById('newtab');
+    // remove existing tab elements (keep the + button)
+    var els = bar.querySelectorAll('.tab');
+    for (var i = 0; i < els.length; i++) els[i].remove();
+    for (var j = 0; j < tabs.length; j++) {
+      (function (tab) {
+        var el = document.createElement('div');
+        el.className = 'tab' + (tab === activeTab ? ' active' : '');
+        var title = document.createElement('span');
+        title.className = 'title';
+        title.textContent = tab.title;
+        el.appendChild(title);
+        if (tab.dirty) {
+          var d = document.createElement('span');
+          d.className = 'dirty';
+          d.textContent = '●';
+          el.appendChild(d);
+        }
+        var x = document.createElement('button');
+        x.className = 'close';
+        x.type = 'button';
+        x.textContent = '×';
+        x.title = 'Close (Ctrl+W)';
+        x.addEventListener('click', function (ev) { ev.stopPropagation(); closeTab(tab); });
+        el.appendChild(x);
+        el.addEventListener('click', function () { activateTab(tab); });
+        el.addEventListener('auxclick', function (ev) { if (ev.button === 1) closeTab(tab); });
+        bar.insertBefore(el, newBtn);
+      })(tabs[j]);
+    }
+  }
+
+  /* ================= highlighting ================= */
+
+  function stateEq(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.stack.length !== b.stack.length) return false;
+    for (var i = 0; i < a.stack.length; i++) {
+      if (a.stack[i].rule !== b.stack[i].rule) return false;
+    }
+    return true;
+  }
+
+  function renderTokensHtml(line, tokens) {
+    var html = '';
+    var pos = 0;
+    for (var j = 0; j < tokens.length; j++) {
+      var t = tokens[j];
+      if (t.start > pos) html += Highlight.escapeHtml(line.slice(pos, t.start));
+      var classes = Highlight.scopeClasses(t.scope);
+      if (classes.length) {
+        html += '<span class="' + classes.join(' ') + '">' + Highlight.escapeHtml(t.text) + '</span>';
+      } else {
+        html += Highlight.escapeHtml(t.text);
+      }
+      pos = t.end;
+    }
+    if (pos < line.length) html += Highlight.escapeHtml(line.slice(pos));
+    return html;
+  }
+
+  function rehighlight(tab, force) {
+    var text = tab.textarea.value;
+    var grammar = grammarForTab(tab);
+    var plain = !grammar || text.length > MAX_HIGHLIGHT_CHARS;
+    tab.wrapEl.classList.toggle('plain', plain);
+    if (!grammar) tab.hlDisabled = false;
+    else tab.hlDisabled = text.length > MAX_HIGHLIGHT_CHARS;
+    if (plain) {
+      tab.lineCache = [];
+      updateGutter(tab);
+      updateStatus();
+      return;
+    }
+    var lines = text.split('\n');
+    var cache = tab.lineCache;
+    var state = EMPTY_STATE;
+    var htmlLines = new Array(lines.length);
+    for (var i = 0; i < lines.length; i++) {
+      var c = cache[i];
+      if (!force && c && c.text === lines[i] && stateEq(c.stateIn, state)) {
+        htmlLines[i] = c.html;
+        state = c.stateOut;
+      } else {
+        var r = grammar.tokenizeLine(lines[i], state);
+        var lineHtml = renderTokensHtml(lines[i], r.tokens);
+        cache[i] = { text: lines[i], stateIn: state, html: lineHtml, stateOut: r.state };
+        htmlLines[i] = lineHtml;
+        state = r.state;
+      }
+    }
+    cache.length = lines.length;
+    var out = '';
+    for (var k = 0; k < htmlLines.length; k++) {
+      out += '<div class="l">' + (htmlLines[k] || ' ') + '</div>';
+    }
+    tab.codeEl.innerHTML = out;
+    tab.pre.scrollTop = tab.textarea.scrollTop;
+    tab.pre.scrollLeft = tab.textarea.scrollLeft;
+    updateGutter(tab);
+    updateStatus();
+  }
+
+  function updateGutter(tab) {
+    var count = tab.textarea.value.split('\n').length;
+    if (count === tab.lineCount) return;
+    tab.lineCount = count;
+    var s = '';
+    for (var i = 1; i <= count; i++) s += i + '\n';
+    tab.gutter.textContent = s;
+  }
+
+  function onTabInput(tab) {
+    tab.dirty = true;
+    renderTabBarIfNeeded(tab);
+    clearTimeout(tab.hlTimer);
+    tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, HL_DEBOUNCE_MS);
+    updateStatus();
+  }
+
+  function renderTabBarIfNeeded(tab) {
+    if (!tab._dirtyRendered) { tab._dirtyRendered = true; renderTabBar(); updateTitle(); }
+  }
+
+  function markClean(tab) {
+    tab.dirty = false;
+    tab._dirtyRendered = false;
+    renderTabBar();
+    updateTitle();
+  }
+
+  /* ================= settings application ================= */
+
+  function applySettingsToTab(tab) {
+    tab.wrapEl.classList.toggle('wrap', settings.wordWrap);
+    tab.textarea.setAttribute('wrap', settings.wordWrap ? 'soft' : 'off');
+    tab.gutter.classList.toggle('hidden', !settings.lineNumbers);
+  }
+
+  function applySettings() {
+    document.documentElement.style.setProperty('--editor-font-size', settings.fontSize + 'px');
+    document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
+    for (var i = 0; i < tabs.length; i++) applySettingsToTab(tabs[i]);
+    applyTheme();
+    saveSettings();
+  }
+
+  /* ================= status bar / title ================= */
+
+  function setMessage(msg) {
+    document.getElementById('st-msg').textContent = msg || '';
+    if (msg) {
+      clearTimeout(setMessage._t);
+      setMessage._t = setTimeout(function () {
+        document.getElementById('st-msg').textContent = '';
+      }, 4000);
+    }
+  }
+
+  function updateStatus() {
+    var tab = activeTab;
+    if (!tab) return;
+    var ta = tab.textarea;
+    var pos = ta.selectionStart;
+    var before = ta.value.slice(0, pos);
+    var ln = (before.match(/\n/g) || []).length + 1;
+    var col = pos - before.lastIndexOf('\n');
+    document.getElementById('st-pos').textContent = 'Ln ' + ln + ', Col ' + col;
+    document.getElementById('st-len').textContent = ta.value.length + ' characters';
+    var g = grammarForTab(tab);
+    var langName = g ? g.name : 'Plain Text';
+    if (tab.hlDisabled) langName += ' (coloring off: large file)';
+    document.getElementById('st-lang').textContent = langName;
+    document.getElementById('st-eol').textContent = tab.eol === 'CRLF' ? 'Windows (CRLF)' : 'Unix (LF)';
+    document.getElementById('st-enc').textContent = tab.encoding + (tab.bom ? ' BOM' : '');
+  }
+
+  function updateTitle() {
+    if (!activeTab) return;
+    document.title = activeTab.title + (activeTab.dirty ? ' ●' : '') + ' — Sked';
+  }
+
+  /* ================= file commands ================= */
+
+  function cmdNew() { createTab({}); }
+
+  async function cmdOpen() {
+    var f = await Bridge.openFile();
+    if (!f) return;
+    var dec = decodeBytes(f.bytes);
+    var cur = activeTab;
+    var reuse = cur && !cur.dirty && !cur.path && !cur.handle && /^untitled-/.test(cur.title);
+    var tab;
+    if (reuse) {
+      tab = cur;
+      tab.title = f.name; tab.path = f.path; tab.handle = f.handle || null;
+      tab.encoding = dec.encoding; tab.eol = dec.eol; tab.bom = dec.bom;
+      tab.textarea.value = dec.text;
+      tab.grammarOverride = null;
+      markClean(tab);
+      renderTabBar();
+      rehighlight(tab, true);
+    } else {
+      tab = createTab({ title: f.name, path: f.path, handle: f.handle, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+    }
+    setMessage('Opened ' + f.name);
+  }
+
+  async function doSave(tab, saveAs) {
+    var bytes = encodeText(tab.textarea.value, tab.encoding, tab.eol, tab.bom);
+    var suggested = tab.title;
+    if (!/\.[a-zA-Z0-9]+$/.test(suggested) && grammarForTab(tab)) {
+      suggested += '.' + (grammarForTab(tab).extensions[0] || 'txt');
+    }
+    var usePath = saveAs ? null : tab.path;
+    var useHandle = saveAs ? null : tab.handle;
+    var res = await Bridge.saveFile(suggested, bytes, usePath, useHandle);
+    if (!res) return false;
+    tab.path = res.path;
+    tab.handle = res.handle || null;
+    tab.title = res.name || tab.title;
+    markClean(tab);
+    rehighlight(tab, true);
+    setMessage('Saved ' + tab.title);
+    return true;
+  }
+
+  /* ================= find & replace ================= */
+
+  function openFind(withReplace) {
+    findState.visible = true;
+    findState.withReplace = withReplace;
+    var bar = document.getElementById('findbar');
+    bar.classList.add('visible');
+    document.getElementById('replace-text').style.display = withReplace ? '' : 'none';
+    document.getElementById('replace-one').style.display = withReplace ? '' : 'none';
+    document.getElementById('replace-all').style.display = withReplace ? '' : 'none';
+    var ta = activeTab && activeTab.textarea;
+    var sel = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
+    if (sel && sel.indexOf('\n') === -1) document.getElementById('find-text').value = sel;
+    var input = document.getElementById('find-text');
+    input.focus(); input.select();
+  }
+
+  function closeFind() {
+    findState.visible = false;
+    document.getElementById('findbar').classList.remove('visible');
+    if (activeTab) activeTab.textarea.focus();
+  }
+
+  function findNext(backwards) {
+    var tab = activeTab;
+    if (!tab) return;
+    var needle = document.getElementById('find-text').value;
+    if (!needle) return;
+    var matchCase = document.getElementById('find-case').checked;
+    var hay = tab.textarea.value;
+    var hayCmp = matchCase ? hay : hay.toLowerCase();
+    var needleCmp = matchCase ? needle : needle.toLowerCase();
+    var ta = tab.textarea;
+    var found = -1;
+    if (!backwards) {
+      found = hayCmp.indexOf(needleCmp, ta.selectionEnd);
+      if (found === -1) found = hayCmp.indexOf(needleCmp, 0); // wrap
+    } else {
+      found = hayCmp.lastIndexOf(needleCmp, Math.max(0, ta.selectionStart - 1));
+      if (found === -1) found = hayCmp.lastIndexOf(needleCmp);
+    }
+    var input = document.getElementById('find-text');
+    if (found === -1) {
+      input.classList.add('nomatch');
+      setMessage('Cannot find "' + needle + '"');
+      return;
+    }
+    input.classList.remove('nomatch');
+    ta.focus();
+    ta.setSelectionRange(found, found + needle.length);
+    updateStatus();
+  }
+
+  function replaceOne() {
+    var tab = activeTab;
+    if (!tab) return;
+    var ta = tab.textarea;
+    var needle = document.getElementById('find-text').value;
+    var repl = document.getElementById('replace-text').value;
+    if (!needle) return;
+    var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    var matchCase = document.getElementById('find-case').checked;
+    var isMatch = matchCase ? sel === needle : sel.toLowerCase() === needle.toLowerCase();
+    if (isMatch) {
+      ta.setRangeText(repl, ta.selectionStart, ta.selectionEnd, 'end');
+      onTabInput(tab);
+    }
+    findNext(false);
+  }
+
+  function replaceAll() {
+    var tab = activeTab;
+    if (!tab) return;
+    var needle = document.getElementById('find-text').value;
+    var repl = document.getElementById('replace-text').value;
+    if (!needle) return;
+    var matchCase = document.getElementById('find-case').checked;
+    var flags = matchCase ? 'g' : 'gi';
+    var re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
+    var count = 0;
+    var ta = tab.textarea;
+    ta.value = ta.value.replace(re, function () { count++; return repl; });
+    onTabInput(tab);
+    setMessage('Replaced ' + count + ' occurrence' + (count === 1 ? '' : 's'));
+  }
+
+  /* ================= editor key handling ================= */
+
+  function onEditorKeydown(e, tab) {
+    if (e.key === 'Tab') {
+      // Insert two spaces instead of moving focus (code-editor behavior).
+      e.preventDefault();
+      var ta = tab.textarea;
+      ta.setRangeText('  ', ta.selectionStart, ta.selectionEnd, 'end');
+      onTabInput(tab);
+    }
+  }
+
+  function insertDateTime(tab) {
+    var d = new Date();
+    var ta = tab.textarea;
+    var s = d.toLocaleTimeString() + ' ' + d.toLocaleDateString();
+    ta.setRangeText(s, ta.selectionStart, ta.selectionEnd, 'end');
+    onTabInput(tab);
+  }
+
+  function gotoLine() {
+    var tab = activeTab;
+    if (!tab) return;
+    var answer = prompt('Go to line:', '1');
+    if (!answer) return;
+    var n = parseInt(answer, 10);
+    if (isNaN(n) || n < 1) return;
+    var lines = tab.textarea.value.split('\n');
+    var pos = 0;
+    for (var i = 0; i < n - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+    tab.textarea.focus();
+    tab.textarea.setSelectionRange(pos, pos);
+    // scroll roughly into view
+    var lineHeight = parseFloat(getComputedStyle(tab.textarea).lineHeight) || 18;
+    tab.textarea.scrollTop = Math.max(0, (n - 3) * lineHeight);
+    updateStatus();
+  }
+
+  /* ================= menus ================= */
+
+  function initMenus() {
+    var menus = document.querySelectorAll('.menu');
+    menus.forEach(function (menu) {
+      var btn = menu.querySelector(':scope > button');
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var wasOpen = menu.classList.contains('open');
+        closeMenus();
+        if (!wasOpen) {
+          if (menu.dataset.menu === 'language') buildLanguageMenu(menu);
+          if (menu.dataset.menu === 'theme') buildThemeMenu(menu);
+          if (menu.dataset.menu === 'format') buildFormatMenu(menu);
+          menu.classList.add('open');
+        }
+      });
+    });
+    document.addEventListener('click', closeMenus);
+    document.getElementById('menubar').addEventListener('click', function (e) {
+      var cmd = e.target.closest && e.target.closest('button[data-cmd]');
+      if (cmd) {
+        closeMenus();
+        runCommand(cmd.dataset.cmd);
+      }
+    });
+  }
+
+  function closeMenus() {
+    document.querySelectorAll('.menu.open').forEach(function (m) { m.classList.remove('open'); });
+  }
+
+  function buildLanguageMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    var tab = activeTab;
+    var current = tab ? (grammarForTab(tab) ? grammarForTab(tab).id : 'plain') : 'plain';
+    var auto = tab && tab.grammarOverride === null;
+    function addItem(label, value, checked) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cmd = 'lang:' + value;
+      b.className = checked ? 'radio' : 'radio-off';
+      b.textContent = label;
+      dd.appendChild(b);
+    }
+    addItem('Auto (by extension)', 'auto', auto);
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    addItem('Plain Text', 'plain', !auto && current === 'plain');
+    for (var i = 0; i < registry.grammars.length; i++) {
+      var g = registry.grammars[i];
+      addItem(g.name, g.id, !auto && current === g.id);
+    }
+  }
+
+  function buildThemeMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    for (var i = 0; i < themeNames.length; i++) {
+      (function (name) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.cmd = 'theme:' + name;
+        b.className = name === settings.theme ? 'radio' : 'radio-off';
+        b.textContent = name.replace(/\.css$/i, '');
+        dd.appendChild(b);
+      })(themeNames[i]);
+    }
+  }
+
+  function buildFormatMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    var wrapBtn = dd.querySelector('[data-cmd=wrap]');
+    if (wrapBtn) wrapBtn.className = settings.wordWrap ? 'check' : '';
+  }
+
+  /* ================= commands ================= */
+
+  function runCommand(cmd) {
+    var tab = activeTab;
+    if (!tab && ['new', 'open', 'about'].indexOf(cmd) === -1 && cmd.indexOf('theme:') !== 0) return;
+    if (cmd.indexOf('lang:') === 0) {
+      var v = cmd.slice(5);
+      tab.grammarOverride = v === 'auto' ? null : v;
+      rehighlight(tab, true);
+      return;
+    }
+    if (cmd.indexOf('theme:') === 0) {
+      settings.theme = cmd.slice(6);
+      applySettings();
+      return;
+    }
+    switch (cmd) {
+      case 'new': cmdNew(); break;
+      case 'open': cmdOpen(); break;
+      case 'save': doSave(tab, false); break;
+      case 'saveas': doSave(tab, true); break;
+      case 'close': closeTab(tab); break;
+      case 'undo': tab.textarea.focus(); document.execCommand('undo'); break;
+      case 'redo': tab.textarea.focus(); document.execCommand('redo'); break;
+      case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
+      case 'copy': tab.textarea.focus(); document.execCommand('copy'); break;
+      case 'paste':
+        tab.textarea.focus();
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then(function (t) {
+            tab.textarea.setRangeText(t, tab.textarea.selectionStart, tab.textarea.selectionEnd, 'end');
+            onTabInput(tab);
+          }, function () { document.execCommand('paste'); });
+        } else { document.execCommand('paste'); }
+        break;
+      case 'find': openFind(false); break;
+      case 'replace': openFind(true); break;
+      case 'goto': gotoLine(); break;
+      case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
+      case 'datetime': insertDateTime(tab); break;
+      case 'wrap': settings.wordWrap = !settings.wordWrap; applySettings(); break;
+      case 'fontbigger': settings.fontSize = Math.min(40, settings.fontSize + 1); applySettings(); break;
+      case 'fontsmaller': settings.fontSize = Math.max(8, settings.fontSize - 1); applySettings(); break;
+      case 'linenumbers': settings.lineNumbers = !settings.lineNumbers; applySettings(); break;
+      case 'statusbar': settings.statusBar = !settings.statusBar; applySettings(); break;
+      case 'about':
+        alert('Sked — a Notepad-like tabbed editor with syntax coloring.\n\n' +
+              'C99 + WebUI shell, zero-dependency JS frontend.\n' +
+              'Grammars are data-only JSON files in grammars/.\n' +
+              'Running mode: ' + Bridge.mode());
+        break;
+    }
+  }
+
+  /* ================= global keys, misc ================= */
+
+  function initKeys() {
+    window.addEventListener('keydown', function (e) {
+      var mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); cmdNew(); }
+      else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); cmdOpen(); }
+      else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, false); }
+      else if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, true); }
+      else if (mod && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activeTab) closeTab(activeTab); }
+      else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
+      else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
+      else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gotoLine(); }
+      else if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); runCommand('fontbigger'); }
+      else if (mod && e.key === '-') { e.preventDefault(); runCommand('fontsmaller'); }
+      else if (mod && e.key === 'Tab') {
+        e.preventDefault();
+        if (tabs.length > 1) {
+          var idx = tabs.indexOf(activeTab);
+          activateTab(tabs[(idx + (e.shiftKey ? -1 + tabs.length : 1)) % tabs.length]);
+        }
+      }
+      else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
+      else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
+      else if (e.key === 'Escape' && findState.visible) { closeFind(); }
+    });
+  }
+
+  function initFindBar() {
+    document.getElementById('find-next').addEventListener('click', function () { findNext(false); });
+    document.getElementById('find-prev').addEventListener('click', function () { findNext(true); });
+    document.getElementById('replace-one').addEventListener('click', replaceOne);
+    document.getElementById('replace-all').addEventListener('click', replaceAll);
+    document.getElementById('find-close').addEventListener('click', closeFind);
+    document.getElementById('find-text').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); findNext(false); }
+      if (e.key === 'Escape') closeFind();
+    });
+    document.getElementById('replace-text').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); replaceOne(); }
+      if (e.key === 'Escape') closeFind();
+    });
+  }
+
+  function initDragDrop() {
+    window.addEventListener('dragover', function (e) { e.preventDefault(); });
+    window.addEventListener('drop', async function (e) {
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        var file = e.dataTransfer.files[0];
+        var buf = await file.arrayBuffer();
+        var dec = decodeBytes(new Uint8Array(buf));
+        createTab({ title: file.name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+      }
+    });
+  }
+
+  function initUnloadGuard() {
+    window.addEventListener('beforeunload', function (e) {
+      for (var i = 0; i < tabs.length; i++) {
+        if (tabs[i].dirty) { e.preventDefault(); e.returnValue = ''; return; }
+      }
+    });
+  }
+
+  var DEMO_TEXT = [
+    ';; Sked — a Notepad-like editor with syntax coloring',
+    ';; Scheme (R7RS) coloring comes from grammars/scheme.json',
+    ';; which is a data-only file — no language is hard-wired.',
+    '',
+    '#| Block comments',
+    '   can be #| nested |# like this |#',
+    '',
+    '(define (factorial n)        ; regular definition',
+    '  (if (zero? n)',
+    '      1',
+    '      (* n (factorial (- n 1)))))',
+    '',
+    '(define answer 42)           ; numbers: 42, 22/7+4i, #x17, +inf.0',
+    '(define greeting "hello\\nworld")',
+    '(define ch #\\newline)        ; character literals',
+    '(define flags (list #t #f))  ; distinct true/false colors',
+    '',
+    "(define datum '(a b c))      ; quoted data is a constant",
+    '(define vec #(1 2 three))    ; vectors and boxes #&123',
+    '#;(this whole datum is commented out)',
+    '',
+    '(display (factorial answer))',
+    ''
+  ].join('\n');
+
+  /* ================= startup ================= */
+
+  async function startup() {
+    loadSettings();
+    await Bridge.init();
+    await loadExtensions();
+    applySettings();
+    initMenus();
+    initKeys();
+    initFindBar();
+    initDragDrop();
+    initUnloadGuard();
+    document.getElementById('newtab').addEventListener('click', cmdNew);
+
+    var files = await Bridge.startupFiles();
+    if (files.length) {
+      for (var i = 0; i < files.length; i++) {
+        var dec = decodeBytes(files[i].bytes);
+        createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+      }
+    } else {
+      var tab = createTab({ text: DEMO_TEXT, title: 'untitled-1' });
+      if (grammarsById['scheme']) tab.grammarOverride = 'scheme'; // demo shows colors
+      rehighlight(tab, true);
+      markClean(tab);
+      tab._dirtyRendered = false;
+    }
+    updateStatus();
+    setMessage('Ready — ' + Bridge.mode() + ' mode, ' + registry.grammars.length + ' grammar(s), ' + themeNames.length + ' theme(s)');
+  }
+
+  startup();
+})();

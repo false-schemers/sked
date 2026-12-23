@@ -1,0 +1,935 @@
+{
+  "id": "scheme",
+  "name": "Scheme (R7RS)",
+  "extensions": [
+    "scm",
+    "ss",
+    "sch",
+    "rkt",
+    "sf",
+    "sps",
+    "sls",
+    "sld"
+  ],
+  "lineComment": ";",
+  "brackets": [
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
+    ]
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#block-comment"
+    },
+    {
+      "include": "#datum-comment"
+    },
+    {
+      "include": "#directive"
+    },
+    {
+      "include": "#definition"
+    },
+    {
+      "include": "#definition-curried"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#pipe-symbol"
+    },
+    {
+      "include": "#character"
+    },
+    {
+      "include": "#boolean"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#shared-label"
+    },
+    {
+      "include": "#quoted-atom"
+    },
+    {
+      "include": "#box-atom"
+    },
+    {
+      "include": "#vector"
+    },
+    {
+      "include": "#quoted-list"
+    },
+    {
+      "include": "#list-paren"
+    },
+    {
+      "include": "#list-bracket"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#quote-punctuation"
+    },
+    {
+      "include": "#dot"
+    },
+    {
+      "include": "#identifier"
+    },
+    {
+      "include": "#illegal"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "match": ";.*$",
+      "name": "comment.line.semicolon.scheme"
+    },
+    "block-comment": {
+      "begin": "#\\|",
+      "end": "\\|#",
+      "name": "comment.block.hashpipe.scheme",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "datum-comment": {
+      "patterns": [
+        {
+          "begin": "#;\\s*#(?:u8|v)?\\(",
+          "end": "\\)",
+          "name": "comment.block.datum.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#datum-comment-paren"
+            },
+            {
+              "include": "#datum-comment-bracket"
+            }
+          ]
+        },
+        {
+          "begin": "#;\\s*\\(",
+          "end": "\\)",
+          "name": "comment.block.datum.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#datum-comment-paren"
+            },
+            {
+              "include": "#datum-comment-bracket"
+            }
+          ]
+        },
+        {
+          "begin": "#;\\s*\\[",
+          "end": "\\]",
+          "name": "comment.block.datum.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#datum-comment-paren"
+            },
+            {
+              "include": "#datum-comment-bracket"
+            }
+          ]
+        },
+        {
+          "begin": "#;\\s*\"",
+          "end": "\"",
+          "name": "comment.block.datum.scheme",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "comment"
+            }
+          ]
+        },
+        {
+          "begin": "#;\\s*\\|",
+          "end": "\\|",
+          "name": "comment.block.datum.scheme",
+          "patterns": [
+            {
+              "match": "\\\\.",
+              "name": "comment"
+            }
+          ]
+        },
+        {
+          "match": "#;\\s*(?:#\\\\[^\\s()\\[\\]\";]+|#(?:t|f|true|false)|#(?:e|i|b|o|d|x)?[0-9a-zA-Z!$%&*/:<=>?@^_~.+-]+|[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]|\\.\\.\\.)",
+          "name": "comment.block.datum.scheme"
+        }
+      ]
+    },
+    "datum-comment-paren": {
+      "begin": "\\(",
+      "end": "\\)",
+      "name": "comment.block.datum.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#datum-comment-paren"
+        },
+        {
+          "include": "#datum-comment-bracket"
+        }
+      ]
+    },
+    "datum-comment-bracket": {
+      "begin": "\\[",
+      "end": "\\]",
+      "name": "comment.block.datum.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#datum-comment-paren"
+        },
+        {
+          "include": "#datum-comment-bracket"
+        }
+      ]
+    },
+    "directive": {
+      "patterns": [
+        {
+          "match": "#![a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*",
+          "name": "keyword.control.directive.scheme"
+        },
+        {
+          "match": "(#read)(\\s+)(.*?)(\\s+)(as)(?=\\s)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.scheme"
+            },
+            "5": {
+              "name": "keyword.control.directive.scheme"
+            }
+          }
+        }
+      ]
+    },
+    "definition": {
+      "begin": "(\\()(\\s*)(define|define-syntax|define-inline|define-record-type)(\\s+)([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.begin.scheme"
+        },
+        "3": {
+          "name": "keyword.control.scheme"
+        },
+        "5": {
+          "name": "support.function.newdef.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.end.scheme"
+        }
+      },
+      "name": "meta.expression.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#definition"
+        },
+        {
+          "include": "#definition-curried"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#pipe-symbol"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#boolean"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#shared-label"
+        },
+        {
+          "include": "#quoted-atom"
+        },
+        {
+          "include": "#box-atom"
+        },
+        {
+          "include": "#vector"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#list-paren"
+        },
+        {
+          "include": "#list-bracket"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#quote-punctuation"
+        },
+        {
+          "include": "#dot"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "definition-curried": {
+      "begin": "(\\()(\\s*)(define|define-inline)(\\s+)(\\()([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)((?:\\s+(?:[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|\\.))*)\\s*(\\))",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.begin.scheme"
+        },
+        "3": {
+          "name": "keyword.control.scheme"
+        },
+        "5": {
+          "name": "punctuation.section.expression.begin.scheme"
+        },
+        "6": {
+          "name": "support.function.newdef.scheme"
+        },
+        "7": {
+          "name": "variable.parameter.function.scheme"
+        },
+        "8": {
+          "name": "punctuation.section.expression.end.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.end.scheme"
+        }
+      },
+      "name": "meta.expression.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#definition"
+        },
+        {
+          "include": "#definition-curried"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#pipe-symbol"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#boolean"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#shared-label"
+        },
+        {
+          "include": "#quoted-atom"
+        },
+        {
+          "include": "#box-atom"
+        },
+        {
+          "include": "#vector"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#list-paren"
+        },
+        {
+          "include": "#list-bracket"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#quote-punctuation"
+        },
+        {
+          "include": "#dot"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "string": {
+      "begin": "(\")",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.string.begin.scheme"
+        }
+      },
+      "end": "(\")",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.string.end.scheme"
+        }
+      },
+      "name": "string.quoted.double.scheme",
+      "patterns": [
+        {
+          "match": "\\\\x[0-9a-fA-F]+;",
+          "name": "constant.character.escape.hex.scheme"
+        },
+        {
+          "match": "\\\\[abtnrvf\"\\\\|]",
+          "name": "constant.character.escape.scheme"
+        },
+        {
+          "match": "\\\\\\s*$",
+          "name": "constant.character.escape.intraline.scheme"
+        },
+        {
+          "match": "\\\\.",
+          "name": "constant.character.escape.scheme"
+        }
+      ]
+    },
+    "pipe-symbol": {
+      "begin": "([|])",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.symbol.begin.scheme"
+        }
+      },
+      "end": "([|])",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.symbol.end.scheme"
+        }
+      },
+      "name": "variable.other.pipequoted.scheme",
+      "patterns": [
+        {
+          "match": "\\\\x[0-9a-fA-F]+;",
+          "name": "constant.character.escape.hex.scheme"
+        },
+        {
+          "match": "\\\\[abtnrvf\"\\\\|]",
+          "name": "constant.character.escape.scheme"
+        },
+        {
+          "match": "\\\\.",
+          "name": "constant.character.escape.scheme"
+        }
+      ]
+    },
+    "character": {
+      "patterns": [
+        {
+          "match": "#\\\\(alarm|backspace|delete|escape|newline|null|return|space|tab|vtab|page)(?=$|[\\s()\\[\\];'`])",
+          "name": "constant.character.escape.named.scheme"
+        },
+        {
+          "match": "#\\\\x[0-9a-fA-F]+(?=$|[\\s()\\[\\];'`])",
+          "name": "constant.character.escape.hex.scheme"
+        },
+        {
+          "match": "#\\\\.(?=$|[\\s()\\[\\];'`])",
+          "name": "constant.character.escape.scheme"
+        }
+      ]
+    },
+    "boolean": {
+      "patterns": [
+        {
+          "match": "#(t|true)(?=$|[\\s()\\[\\];'`])",
+          "name": "constant.language.boolean.true.scheme"
+        },
+        {
+          "match": "#(f|false)(?=$|[\\s()\\[\\];'`])",
+          "name": "constant.language.boolean.false.scheme"
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "match": "(?<![a-zA-Z0-9!$%&*/:<=>?@^_~.+\\-])(?:(?:#e|#i)?(?:#d)?|(?:#d)?(?:#e|#i)?)(?:[+-]?(?:(?:inf|nan)\\.0|(?:(?:[0-9]+(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+\\.[0-9]*(?:[eE][+-]?[0-9]+)?)|[0-9]+\\/[0-9]+))?[+-](?:(?:inf|nan)\\.0|(?:(?:[0-9]+(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+\\.[0-9]*(?:[eE][+-]?[0-9]+)?)|[0-9]+\\/[0-9]+))?i|(?:(?:[0-9]+(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+\\.[0-9]*(?:[eE][+-]?[0-9]+)?)|[0-9]+\\/[0-9]+)i|[+-]?(?:(?:inf|nan)\\.0|(?:(?:[0-9]+(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+\\.[0-9]*(?:[eE][+-]?[0-9]+)?)|[0-9]+\\/[0-9]+))@[+-]?(?:(?:inf|nan)\\.0|(?:(?:[0-9]+(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+\\.[0-9]*(?:[eE][+-]?[0-9]+)?)|[0-9]+\\/[0-9]+))|[+-]?(?:(?:inf|nan)\\.0|(?:(?:[0-9]+(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+\\.[0-9]*(?:[eE][+-]?[0-9]+)?)|[0-9]+\\/[0-9]+)))(?=$|[\\s()\\[\\]{}\"';\\x60])",
+          "name": "constant.numeric.scheme"
+        },
+        {
+          "match": "(?<![a-zA-Z0-9!$%&*/:<=>?@^_~.+\\-])(?:(?:#e|#i)?#x|#x(?:#e|#i)?)(?:[+-]?(?:(?:inf|nan)\\.0|(?:[0-9a-fA-F]+|[0-9a-fA-F]+\\/[0-9a-fA-F]+))?[+-](?:(?:inf|nan)\\.0|(?:[0-9a-fA-F]+|[0-9a-fA-F]+\\/[0-9a-fA-F]+))?i|(?:[0-9a-fA-F]+|[0-9a-fA-F]+\\/[0-9a-fA-F]+)i|[+-]?(?:(?:inf|nan)\\.0|(?:[0-9a-fA-F]+|[0-9a-fA-F]+\\/[0-9a-fA-F]+))@[+-]?(?:(?:inf|nan)\\.0|(?:[0-9a-fA-F]+|[0-9a-fA-F]+\\/[0-9a-fA-F]+))|[+-]?(?:(?:inf|nan)\\.0|(?:[0-9a-fA-F]+|[0-9a-fA-F]+\\/[0-9a-fA-F]+)))(?=$|[\\s()\\[\\]{}\"';\\x60])",
+          "name": "constant.numeric.scheme"
+        },
+        {
+          "match": "(?<![a-zA-Z0-9!$%&*/:<=>?@^_~.+\\-])(?:(?:#e|#i)?#o|#o(?:#e|#i)?)(?:[+-]?(?:(?:inf|nan)\\.0|(?:[0-7]+|[0-7]+\\/[0-7]+))?[+-](?:(?:inf|nan)\\.0|(?:[0-7]+|[0-7]+\\/[0-7]+))?i|(?:[0-7]+|[0-7]+\\/[0-7]+)i|[+-]?(?:(?:inf|nan)\\.0|(?:[0-7]+|[0-7]+\\/[0-7]+))@[+-]?(?:(?:inf|nan)\\.0|(?:[0-7]+|[0-7]+\\/[0-7]+))|[+-]?(?:(?:inf|nan)\\.0|(?:[0-7]+|[0-7]+\\/[0-7]+)))(?=$|[\\s()\\[\\]{}\"';\\x60])",
+          "name": "constant.numeric.scheme"
+        },
+        {
+          "match": "(?<![a-zA-Z0-9!$%&*/:<=>?@^_~.+\\-])(?:(?:#e|#i)?#b|#b(?:#e|#i)?)(?:[+-]?(?:(?:inf|nan)\\.0|(?:[01]+|[01]+\\/[01]+))?[+-](?:(?:inf|nan)\\.0|(?:[01]+|[01]+\\/[01]+))?i|(?:[01]+|[01]+\\/[01]+)i|[+-]?(?:(?:inf|nan)\\.0|(?:[01]+|[01]+\\/[01]+))@[+-]?(?:(?:inf|nan)\\.0|(?:[01]+|[01]+\\/[01]+))|[+-]?(?:(?:inf|nan)\\.0|(?:[01]+|[01]+\\/[01]+)))(?=$|[\\s()\\[\\]{}\"';\\x60])",
+          "name": "constant.numeric.scheme"
+        }
+      ]
+    },
+    "shared-label": {
+      "match": "#[0-9]+[=#](?=$|[\\s()\\[\\];'`#])",
+      "name": "keyword.control.shared.scheme"
+    },
+    "quoted-atom": {
+      "match": "(')(\\s*)([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)",
+      "captures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        },
+        "3": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme"
+    },
+    "box-atom": {
+      "match": "(#&)(\\s*)([^\\s()\\[\\];\"']+)",
+      "captures": {
+        "1": {
+          "name": "constant.language.other.scheme"
+        },
+        "3": {
+          "name": "constant.language.other.scheme"
+        }
+      },
+      "name": "constant.language.other.scheme"
+    },
+    "vector": {
+      "begin": "(#(?:u8|v|&)?\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.other.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.other.scheme"
+        }
+      },
+      "name": "meta.expression.other.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#pipe-symbol"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#boolean"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#shared-label"
+        },
+        {
+          "include": "#quoted-atom"
+        },
+        {
+          "include": "#box-atom"
+        },
+        {
+          "include": "#vector"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#list-paren"
+        },
+        {
+          "include": "#list-bracket"
+        },
+        {
+          "include": "#quote-punctuation"
+        },
+        {
+          "include": "#dot"
+        },
+        {
+          "include": "#identifier-constant"
+        }
+      ]
+    },
+    "quoted-list": {
+      "begin": "(['`])(\\s*)(#?\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        },
+        "3": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "meta.expression.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#pipe-symbol"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#boolean"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#shared-label"
+        },
+        {
+          "include": "#quoted-atom"
+        },
+        {
+          "include": "#box-atom"
+        },
+        {
+          "include": "#vector"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#list-paren"
+        },
+        {
+          "include": "#list-bracket"
+        },
+        {
+          "include": "#quote-punctuation"
+        },
+        {
+          "include": "#dot"
+        },
+        {
+          "include": "#identifier-constant"
+        }
+      ]
+    },
+    "list-paren": {
+      "begin": "(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.begin.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.end.scheme"
+        }
+      },
+      "name": "meta.expression.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#definition"
+        },
+        {
+          "include": "#definition-curried"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#pipe-symbol"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#boolean"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#shared-label"
+        },
+        {
+          "include": "#quoted-atom"
+        },
+        {
+          "include": "#box-atom"
+        },
+        {
+          "include": "#vector"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#list-paren"
+        },
+        {
+          "include": "#list-bracket"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#quote-punctuation"
+        },
+        {
+          "include": "#dot"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "list-bracket": {
+      "begin": "(\\[)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.alt.begin.scheme"
+        }
+      },
+      "end": "(\\])",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.section.expression.alt.end.scheme"
+        }
+      },
+      "name": "meta.expression.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#definition"
+        },
+        {
+          "include": "#definition-curried"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#pipe-symbol"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#boolean"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#shared-label"
+        },
+        {
+          "include": "#quoted-atom"
+        },
+        {
+          "include": "#box-atom"
+        },
+        {
+          "include": "#vector"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#list-paren"
+        },
+        {
+          "include": "#list-bracket"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#quote-punctuation"
+        },
+        {
+          "include": "#dot"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "match": "(?<=[\\(\\[])(lambda|if|set!|quote|cond|case|and|or|when|unless|let|let\\*|letrec|letrec\\*|let-values|let\\*-values|begin|do|delay|delay-force|parameterize|guard|case-lambda|let-syntax|letrec-syntax|include|include-ci|quasiquote|unquote|unquote-splicing|syntax-rules|define|define-values|define-record-type|define-syntax|library|define-library|import|export|syntax-case|syntax|cond-expand|define-inline|variant-case|letcc|withcc|define-record|syntax-lambda|receive)(?=$|[\\s()\\[\\];'`])",
+          "name": "keyword.control.scheme"
+        },
+        {
+          "match": "(?<=[\\(\\[])(else)(?=$|[\\s()\\[\\];'`])",
+          "name": "keyword.control.scheme"
+        },
+        {
+          "match": "(?<![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])(=>|_|\\.\\.\\.)(?=$|[\\s()\\[\\];'`])",
+          "name": "keyword.control.scheme"
+        }
+      ]
+    },
+    "quote-punctuation": {
+      "match": ",@?|`",
+      "name": "punctuation.section.quoted.begin.scheme"
+    },
+    "dot": {
+      "match": "(?<=[\\s\\(\\[])(\\.)(?=[\\s\\)\\]])",
+      "name": "punctuation.separator.cons.scheme"
+    },
+    "identifier": {
+      "match": "[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*",
+      "name": "variable.other.scheme"
+    },
+    "identifier-constant": {
+      "match": "[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*",
+      "name": "constant.language.other.scheme"
+    },
+    "illegal": {
+      "match": "[\\])]",
+      "name": "invalid.illegal.parenthesis.scheme"
+    }
+  }
+}

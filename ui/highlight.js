@@ -1,0 +1,391 @@
+/*
+ * highlight.js — TextMate-subset tokenizer engine (zero dependencies)
+ *
+ * Grammar format (JSON, see grammars/scheme.json):
+ *   {
+ *     "id": "scheme", "name": "Scheme", "extensions": [".scm", ...],
+ *     "patterns": [ {"include": "#comment"}, {"match": "...", "name": "scope"}, ... ],
+ *     "repository": {
+ *       "comment": {"match": ";.*$", "name": "comment.line.semicolon.scheme"},
+ *       "string":  {"begin": "(\" )", "end": "(\")", "name": "string.quoted.double.scheme",
+ *                   "beginCaptures": {"1": {"name": "..."}}, "patterns": [ ... ]}
+ *     }
+ *   }
+ *
+ * Supported rule forms:
+ *   - {"match": "<JS regex>", "name": "<scope>", "captures": {"1": {"name": "<scope>"}}}
+ *   - {"begin": "<regex>", "end": "<regex>", "name": "<scope>",
+ *    "beginCaptures": {...}, "endCaptures": {...}, "patterns": [ ... ]}
+ *   - {"include": "#repository-entry"}
+ *   - {"patterns": [ ... ]}  (a group, only inside repository)
+ * Optional per-rule "flags" (default ""). Inline (?i) at the start of a
+ * pattern is translated to the "i" flag. The "d" (indices) flag is added
+ * automatically when available so capture groups can be scoped precisely.
+ *
+ * This is deliberately NOT full TextMate: no Oniguruma dialect, no
+ * injections, no (?x) extended mode, no external includes. Regexes are
+ * JavaScript RegExp. Lookbehind (?<=...) works in modern browsers.
+ *
+ * Tokenizing is line-by-line with a rule stack carried across lines
+ * (for multi-line strings / block comments / lists), exactly like
+ * TextMate's tokenizeLine(line, ruleStack).
+ *
+ * Works in the browser (window.Highlight) and in Node (module.exports)
+ * so the same engine can be unit-tested without a DOM.
+ */
+(function (global) {
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* Regex compilation (cached)                                          */
+  /* ------------------------------------------------------------------ */
+
+  var regexCache = new WeakMap();
+
+  function compileRegex(source, flags) {
+    flags = flags || '';
+    // Translate a leading (?i) / (?x) into flags. (?x) is not supported
+    // by JS; our grammars avoid it, so we just drop it.
+    var m = /^\(\?([ix]+)\)/.exec(source);
+    if (m) {
+      if (m[1].indexOf('i') !== -1 && flags.indexOf('i') === -1) flags += 'i';
+      source = source.slice(m[0].length);
+    }
+    var cacheKey = source + '\n' + flags;
+    // WeakMap keyed by a holder object would be nicer, but a simple
+    // per-grammar Map is fine; we key the WeakMap by a fresh object
+    // stored on the rule itself (see getRegex).
+    return { source: source, flags: flags, cacheKey: cacheKey };
+  }
+
+  function getRegex(rule, kind) {
+    // kind: 'match' | 'begin' | 'end'
+    var holderKey = '_re_' + kind;
+    if (rule[holderKey]) return rule[holderKey];
+    var source = rule[kind];
+    if (source == null) return null;
+    var compiled = compileRegex(String(source), rule.flags || '');
+    var re = null;
+    // Try with the "d" (indices) flag first so capture groups can be
+    // located precisely; fall back without it on older engines.
+    try { re = new RegExp(compiled.source, compiled.flags + 'd'); }
+    catch (e) { re = new RegExp(compiled.source, compiled.flags); }
+    rule[holderKey] = re;
+    return re;
+  }
+
+  function searchFrom(rule, kind, line, pos) {
+    // Return the first match of the rule's regex at or after pos, or null.
+    // Global regexes are cached on the rule object (lastIndex is set
+    // before every exec, so sharing is safe in a single thread).
+    var re = getRegex(rule, kind);
+    if (!re) return null;
+    var gkey = '_gre_' + kind;
+    var gre = rule[gkey];
+    if (!gre) {
+      var flags = re.flags;
+      if (flags.indexOf('g') === -1) flags += 'g';
+      gre = new RegExp(re.source, flags);
+      rule[gkey] = gre;
+    }
+    gre.lastIndex = pos;
+    return gre.exec(line);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Grammar                                                             */
+  /* ------------------------------------------------------------------ */
+
+  function Grammar(json) {
+    if (!json || typeof json !== 'object') throw new Error('invalid grammar');
+    this.json = json;
+    this.id = json.id || 'plain';
+    this.name = json.name || this.id;
+    this.extensions = json.extensions || [];
+    this.repository = json.repository || {};
+    this.rootPatterns = json.patterns || [];
+    this._expandedCache = new WeakMap();
+  }
+
+  Grammar.prototype.expand = function (patterns, seen) {
+    seen = seen || new Set();
+    var cached = this._expandedCache.get(patterns);
+    if (cached && seen.size === 0) return cached;
+    var out = [];
+    for (var i = 0; i < patterns.length; i++) {
+      var pat = patterns[i];
+      if (pat && typeof pat.include === 'string') {
+        var name = pat.include.charAt(0) === '#' ? pat.include.slice(1) : pat.include;
+        var entry = this.repository[name];
+        if (!entry) continue;
+        if (seen.has(name)) {
+          // Recursion guard (e.g. block-comment inside itself):
+          // splice the entry itself as a single rule.
+          out.push(entry);
+        } else if (entry.match != null || entry.begin != null) {
+          out.push(entry);
+        } else if (Array.isArray(entry.patterns)) {
+          var nextSeen = new Set(seen);
+          nextSeen.add(name);
+          var expanded = this.expand(entry.patterns, nextSeen);
+          for (var j = 0; j < expanded.length; j++) out.push(expanded[j]);
+        } else {
+          out.push(entry);
+        }
+      } else if (pat) {
+        out.push(pat);
+      }
+    }
+    if (seen.size === 0) this._expandedCache.set(patterns, out);
+    return out;
+  };
+
+  Grammar.prototype.matchesExtension = function (filename) {
+    var lower = String(filename || '').toLowerCase();
+    for (var i = 0; i < this.extensions.length; i++) {
+      var ext = this.extensions[i].toLowerCase();
+      if (ext.charAt(0) !== '.') ext = '.' + ext;
+      if (lower.slice(-ext.length) === ext) return true;
+    }
+    return false;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Tokenizing                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function pushToken(tokens, start, end, scope, line) {
+    if (end <= start) return;
+    var text = line.slice(start, end);
+    var last = tokens[tokens.length - 1];
+    if (last && last.scope === scope && last.end === start) {
+      last.end = end;
+      last.text += text;
+    } else {
+      tokens.push({ start: start, end: end, scope: scope || '', text: text });
+    }
+  }
+
+  // Emit a match, splitting it by capture-group scopes when the
+  // engine provided match indices (the "d" flag).
+  function emitWithCaptures(tokens, match, captures, defaultScope, line) {
+    var start = match.index;
+    var end = start + match[0].length;
+    if (!captures || !match.indices) {
+      pushToken(tokens, start, end, defaultScope, line);
+      return;
+    }
+    // Collect capture ranges that actually participated.
+    var ranges = [];
+    for (var key in captures) {
+      var idx = parseInt(key, 10);
+      var range = match.indices[idx];
+      if (range && range[1] > range[0]) {
+        ranges.push({ start: range[0], end: range[1], scope: captures[key].name || defaultScope });
+      }
+    }
+    if (ranges.length === 0) {
+      pushToken(tokens, start, end, defaultScope, line);
+      return;
+    }
+    ranges.sort(function (a, b) { return a.start - b.start; });
+    var pos = start;
+    for (var i = 0; i < ranges.length; i++) {
+      var r = ranges[i];
+      if (r.start < pos) continue; // overlapping capture: keep first
+      if (r.start > pos) pushToken(tokens, pos, r.start, defaultScope, line);
+      pushToken(tokens, r.start, r.end, r.scope, line);
+      pos = r.end;
+    }
+    if (pos < end) pushToken(tokens, pos, end, defaultScope, line);
+  }
+
+  Grammar.prototype.tokenizeLine = function (line, state) {
+    var stack = (state && state.stack) ? state.stack.slice() : [];
+    var tokens = [];
+    var pos = 0;
+
+    function currentPatterns() {
+      if (stack.length === 0) return this.expand(this.rootPatterns);
+      var top = stack[stack.length - 1];
+      return this.expand(top.patterns || []);
+    }
+    function currentScope() {
+      if (stack.length === 0) return '';
+      var rule = stack[stack.length - 1].rule;
+      return rule.name || rule.scope || '';
+    }
+    var self = this;
+
+    while (pos < line.length) {
+      var patterns = currentPatterns.call(self);
+      var best = null, bestPattern = null, bestIdx = Infinity;
+      for (var i = 0; i < patterns.length; i++) {
+        var pat = patterns[i];
+        var kind = pat.begin != null ? 'begin' : 'match';
+        if (!getRegex(pat, kind)) continue;
+        var m = searchFrom(pat, kind, line, pos);
+        if (m && m.index < bestIdx) {
+          best = m; bestPattern = pat; bestIdx = m.index;
+          if (bestIdx === pos) break; // earliest possible, order wins
+        }
+      }
+
+      var endMatch = null, endIdx = Infinity;
+      if (stack.length > 0) {
+        var frame = stack[stack.length - 1];
+        if (getRegex(frame.rule, 'end')) {
+          var em = searchFrom(frame.rule, 'end', line, pos);
+          if (em) { endMatch = em; endIdx = em.index; }
+        }
+      }
+
+      if (best && bestIdx <= endIdx) {
+        if (bestIdx > pos) pushToken(tokens, pos, bestIdx, currentScope.call(self), line);
+        if (bestPattern.begin != null) {
+          emitWithCaptures(tokens, best, bestPattern.beginCaptures, bestPattern.name || bestPattern.scope || '', line);
+          pos = best.index + best[0].length;
+          stack.push({
+            rule: bestPattern,
+            patterns: bestPattern.patterns || []
+          });
+        } else {
+          emitWithCaptures(tokens, best, bestPattern.captures, bestPattern.name || bestPattern.scope || '', line);
+          pos = best.index + best[0].length;
+        }
+        if (best[0].length === 0) pos++; // avoid infinite loop on empty match
+      } else if (endMatch) {
+        if (endIdx > pos) pushToken(tokens, pos, endIdx, currentScope.call(self), line);
+        var popped = stack.pop();
+        emitWithCaptures(tokens, endMatch, popped.rule.endCaptures, popped.rule.name || popped.rule.scope || '', line);
+        pos = endIdx + endMatch[0].length;
+        if (endMatch[0].length === 0) pos++;
+      } else {
+        pushToken(tokens, pos, line.length, currentScope.call(self), line);
+        pos = line.length;
+      }
+    }
+    return { tokens: tokens, state: { stack: stack } };
+  };
+
+  Grammar.prototype.tokenize = function (text) {
+    var lines = String(text == null ? '' : text).split('\n');
+    var state = { stack: [] };
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var r = this.tokenizeLine(lines[i], state);
+      out.push(r.tokens);
+      state = r.state;
+    }
+    return out; // array per line of {start,end,scope,text}
+  };
+
+  // Convenience for tests / debugging: flat list with line numbers.
+  Grammar.prototype.tokenizeFlat = function (text) {
+    var lines = String(text == null ? '' : text).split('\n');
+    var state = { stack: [] };
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var r = this.tokenizeLine(lines[i], state);
+      state = r.state;
+      for (var j = 0; j < r.tokens.length; j++) {
+        var t = r.tokens[j];
+        out.push({ line: i + 1, start: t.start, end: t.end, scope: t.scope, text: t.text });
+      }
+    }
+    return out;
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Scope -> CSS classes                                                */
+  /* ------------------------------------------------------------------ */
+
+  // "constant.language.boolean.true.scheme" ->
+  // ["tok-constant", "tok-constant-language", ..., "tok-constant-language-boolean-true-scheme"]
+  // so a theme can style "keyword" broadly and a specific scope narrowly,
+  // mirroring TextMate scope fallback.
+  function scopeClasses(scope) {
+    if (!scope) return [];
+    var parts = String(scope).split('.');
+    var classes = [];
+    for (var i = 1; i <= parts.length; i++) {
+      classes.push('tok-' + parts.slice(0, i).join('-'));
+    }
+    return classes;
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  // Render tokenized lines to HTML for the <pre> highlight layer.
+  Grammar.prototype.renderHtml = function (text) {
+    var lines = this.tokenize(text);
+    var htmlLines = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = text.split('\n')[i] || '';
+      var tokens = lines[i];
+      var html = '';
+      var pos = 0;
+      for (var j = 0; j < tokens.length; j++) {
+        var t = tokens[j];
+        if (t.start > pos) html += escapeHtml(line.slice(pos, t.start));
+        var classes = scopeClasses(t.scope);
+        if (classes.length) {
+          html += '<span class="' + classes.join(' ') + '">' + escapeHtml(t.text) + '</span>';
+        } else {
+          html += escapeHtml(t.text);
+        }
+        pos = t.end;
+      }
+      if (pos < line.length) html += escapeHtml(line.slice(pos));
+      htmlLines.push(html);
+    }
+    return htmlLines.join('\n');
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Registry: extension -> grammar                                      */
+  /* ------------------------------------------------------------------ */
+
+  function Registry() {
+    this.grammars = [];
+    this.byExtension = {};
+  }
+  Registry.prototype.add = function (grammar) {
+    this.grammars.push(grammar);
+    for (var i = 0; i < grammar.extensions.length; i++) {
+      var ext = grammar.extensions[i].toLowerCase();
+      if (ext.charAt(0) !== '.') ext = '.' + ext;
+      this.byExtension[ext] = grammar;
+    }
+    return grammar;
+  };
+  Registry.prototype.forFile = function (filename) {
+    var lower = String(filename || '').toLowerCase();
+    var dot = lower.lastIndexOf('.');
+    if (dot !== -1) {
+      var g = this.byExtension[lower.slice(dot)];
+      if (g) return g;
+    }
+    return this.grammars[0] || null;
+  };
+  Registry.prototype.loadJson = function (json) {
+    return this.add(new Grammar(json));
+  };
+
+  var api = {
+    Grammar: Grammar,
+    Registry: Registry,
+    scopeClasses: scopeClasses,
+    escapeHtml: escapeHtml
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  global.Highlight = api;
+})(typeof window !== 'undefined' ? window : globalThis);
