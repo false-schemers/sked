@@ -102,6 +102,8 @@ static void save(void) {
           "#   wordWrap     true | false\n"
           "#   lineNumbers  true | false\n"
           "#   statusBar    true | false\n"
+          "#   selectionEmbellishment  true | false (allow the browser's\n"
+          "#                selection popups, e.g. Rewrite with Copilot)\n"
           "#\n"
           "# [recent] holds the Open Recent list, one path per line,\n"
           "# most recently used first (at most 10); the editor manages it.\n"

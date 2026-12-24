@@ -156,10 +156,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(20);
   ok(q('.editor-surface.active .code-wrap').classList.contains('wrap'), 'word wrap toggles on');
 
-  // --- close tab ---
+  // --- close tab (dirty -> in-page Sked confirm dialog) ---
   qa('.tab')[1].querySelector('.close').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(50);
-  ok(qa('.tab').length === 1, 'second tab closed (confirm dialog auto-accepted)');
+  ok(!!q('.sked-dialog'), 'closing a dirty tab asks with the in-page dialog');
+  ok(q('.sked-dialog-title').textContent === 'Sked', 'dialog title is the application name, not localhost');
+  q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(qa('.tab').length === 1, 'second tab closed after confirming in the Sked dialog');
 
   // ================= new features =================
   // Work on the scheme tab (tab 0 = ta).
@@ -675,6 +679,190 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(await window.Bridge.setSetting('fontSize', '14') === true, 'bridge setSetting round-trips');
   cfg = await (await api('api/config')).json();
   ok(cfg.settings.fontSize === '14', 'setSetting persisted through the backend');
+
+  // --- dark mode: menu item text must not fall back to UA black ---
+  // (jsdom cannot resolve this cascade reliably, so check the CSS source)
+  {
+    const css = fs.readFileSync(path.join(ROOT, 'ui', 'style.css'), 'utf8');
+    ok(/\.menu-dropdown button \{[^}]*color: inherit/.test(css),
+       'menu dropdown items inherit the theme text color (not UA black)');
+    ok(/\.menu-submenu button \{[^}]*color: inherit/.test(css),
+       'Open Recent items inherit the theme text color');
+    ok(/body\.dark \.menu-dropdown button \.shortcut/.test(css),
+       'dark mode lightens the shortcut hints');
+  }
+
+  // --- in-page dialogs replace alert/confirm/prompt (no "localhost says") ---
+  const aboutBtn = [...q('.menu[data-menu=help]').querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'about');
+  aboutBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+  ok(!!q('.sked-dialog'), 'About opens the in-page dialog');
+  ok(q('.sked-dialog-title').textContent === 'Sked', 'About dialog is titled Sked');
+  ok(q('.sked-dialog-body').textContent.indexOf('Notepad-like') !== -1, 'About text shown in the body');
+  ok(!q('.sked-dialog-input'), 'About dialog has no input, only buttons');
+  q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+  ok(!q('.sked-dialog'), 'OK dismisses the About dialog');
+  // Escape dismisses too
+  aboutBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+  q('.sked-dialog-veil').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(!q('.sked-dialog'), 'Escape dismisses the dialog');
+  // confirm: Cancel keeps a dirty tab open
+  const taD = q('.editor-surface.active textarea');
+  taD.value += 'x';
+  taD.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await sleep(50);
+  const ntabs = qa('.tab').length;
+  q('.tab.active .close').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+  ok(!!q('.sked-dialog') && !!q('.sked-dialog-buttons').querySelectorAll('button')[1], 'confirm dialog has OK and Cancel');
+  q('.sked-dialog-buttons').querySelectorAll('button')[0].dispatchEvent(new window.Event('click', { bubbles: true })); // Cancel
+  await sleep(30);
+  ok(qa('.tab').length === ntabs && !q('.sked-dialog'), 'Cancel keeps the dirty tab open');
+  // prompt: Go To Line uses the in-page input dialog
+  const gotoBtn = [...q('.menu[data-menu=edit]').querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'goto');
+  gotoBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+  ok(!!q('.sked-dialog-input'), 'Go To Line opens the prompt dialog with an input');
+  q('.sked-dialog-input').value = '2';
+  q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(!q('.sked-dialog') && q('#st-pos').textContent.indexOf('Ln 2') === 0, 'prompt accepted: caret moved to line 2 (' + q('#st-pos').textContent + ')');
+
+  // --- empty state: Sked runs without any tab ---
+  // close every tab (the active one was dirtied above; confirm in the dialog)
+  for (let guard = 0; qa('.tab').length > 0 && guard < 20; guard++) {
+    qa('.tab')[0].querySelector('.close').dispatchEvent(new window.Event('click', { bubbles: true }));
+    await sleep(40);
+    if (q('.sked-dialog-ok')) { q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true })); await sleep(40); }
+  }
+  ok(qa('.tab').length === 0, 'all tabs closed');
+  ok(qa('.editor-surface.active').length === 0, 'no active editor surface when no tab is open');
+  ok(doc.title === 'Sked', 'window title is plain Sked with no tab open (' + JSON.stringify(doc.title) + ')');
+  ok(q('#st-pos').textContent === '' && q('#st-lang').textContent === '', 'status bar cells cleared with no tab open');
+  ok(!q('#newtab').disabled, 'new-tab button still available from the empty state');
+  {
+    const css = fs.readFileSync(path.join(ROOT, 'ui', 'style.css'), 'utf8');
+    ok(/#editors \{[^}]*background: var\(--ui-bg\)/.test(css), 'empty editor area shows the gray UI background');
+  }
+  await sleep(200);
+  ok(qa('.tab').length === 0, 'no untitled tab respawns after closing the last one');
+  // commands that need a tab are harmless no-ops now
+  gotoBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+  ok(!q('.sked-dialog'), 'Go To Line does nothing when no tab is open');
+
+  // --- New File submenu: Text + supported grammars ---
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  q('#new-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const newItems = [...q('#new-list').querySelectorAll('button')];
+  ok(newItems.length === 2, 'New File submenu lists 2 file types (' + newItems.map(b => b.textContent).join(' | ') + ')');
+  ok(/^Text/.test(newItems[0].textContent) && /Ctrl\+N/.test(newItems[0].textContent), 'first entry is Text with the Ctrl+N hint');
+  {
+    const css = fs.readFileSync(path.join(ROOT, 'ui', 'style.css'), 'utf8');
+    ok(/#new-list button \{[^}]*display: flex[^}]*justify-content: space-between/.test(css),
+       'New File entries right-align shortcut hints like the main menus');
+  }
+  ok(/Scheme/.test(newItems[1].textContent), 'second entry is the loaded Scheme grammar');
+  newItems[1].dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(80);
+  ok(qa('.tab').length === 1, 'New File > Scheme creates a tab from the empty state');
+  ok(/^untitled-\d+\.scm$/.test(doc.title.replace(' — Sked', '')), 'new Scheme buffer is named untitled-N.scm (' + JSON.stringify(doc.title) + ')');
+  ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'new Scheme buffer has the Scheme grammar preselected');
+  // New File > Text and Ctrl+N create plain buffers
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  q('#new-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  [...q('#new-list').querySelectorAll('button')].find(b => /^Text/.test(b.textContent))
+    .dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  ok(qa('.tab').length === 2 && q('#st-lang').textContent === 'Plain Text', 'New File > Text creates a plain text buffer');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(60);
+  ok(qa('.tab').length === 3, 'Ctrl+N still creates a plain buffer');
+
+  // --- selection embellishment (Edge rewrite/Copilot popup on selections) ---
+  const taE = q('.editor-surface.active textarea');
+  ok(taE.getAttribute('writingsuggestions') === 'false', 'browser selection popups suppressed by default in the editor');
+  const viewMenu = q('.menu[data-menu=view]');
+  viewMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(40);
+  const viewItems = [...viewMenu.querySelectorAll('.menu-dropdown button')];
+  const embBtn = viewItems.find(b => b.dataset.cmd === 'selembell');
+  ok(!!embBtn && !embBtn.classList.contains('check'), 'View menu shows Selection Embellishment, off by default');
+  ok(viewItems.find(b => b.dataset.cmd === 'linenumbers').classList.contains('check'),
+     'View menu now shows check marks for enabled toggles');
+  embBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  ok(taE.getAttribute('writingsuggestions') === null && /embellishment on/i.test(q('#st-msg').textContent),
+     'toggle on: attribute removed and status message shown');
+  ok((await (await window.fetch('/api/config')).json()).settings.selectionEmbellishment === 'true',
+     'selectionEmbellishment persisted to the backend config as a string');
+  viewMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(40);
+  const embBtn2 = [...viewMenu.querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'selembell');
+  ok(embBtn2.classList.contains('check'), 'View menu shows the option checked when on');
+  embBtn2.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  ok(taE.getAttribute('writingsuggestions') === 'false', 'toggle off: browser selection popups suppressed again');
+  ok((await (await window.fetch('/api/config')).json()).settings.selectionEmbellishment === 'false',
+     'off state persisted too');
+
+  // --- local Exit dialog + unsaved-buffer recovery store ---
+  const taX = q('.editor-surface.active textarea');
+  taX.value += ' recovery!';
+  taX.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await sleep(100); // dirty flags are debounced
+  await sleep(900); // wait out RECOVERY_DELAY_MS
+  let rec = (await (await window.fetch('/api/recovery')).json()).data;
+  ok(Array.isArray(rec) && rec.length === 1 && rec[0].text.indexOf('recovery!') !== -1,
+     'unsaved buffer mirrored to the recovery store');
+  ok(rec[0].title === doc.title.replace(' ● — Sked', '').replace(' — Sked', ''), 'recovery entry keeps the buffer name');
+
+  let closed = 0;
+  window.close = () => { closed++; };
+  const exitBtn = [...fileMenu.querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'exit');
+  ok(!!exitBtn, 'File menu has an Exit item');
+  exitBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(!!q('.sked-dialog') && /unsaved changes/.test(q('.sked-dialog-body').textContent),
+     'Exit asks in the local dialog, not the browser');
+  ok(qa('.sked-dialog-buttons button').map(b => b.textContent).join('|') === 'Cancel|Discard All|Save All',
+     'Exit dialog offers Cancel / Discard All / Save All');
+  qa('.sked-dialog-buttons button')[0].dispatchEvent(new window.Event('click', { bubbles: true })); // Cancel
+  await sleep(50);
+  ok(closed === 0 && !q('.sked-dialog'), 'Cancel keeps the app open');
+  exitBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  qa('.sked-dialog-buttons button')[1].dispatchEvent(new window.Event('click', { bubbles: true })); // Discard All
+  await sleep(100);
+  ok(closed === 1, 'Discard All closes the window without any browser dialog');
+  rec = (await (await window.fetch('/api/recovery')).json()).data;
+  ok(rec === null, 'Discard All empties the recovery store');
+
+  // --- a new launch restores unsaved buffers from the store ---
+  await window.fetch('/api/recovery', { method: 'POST', body: JSON.stringify([
+    { title: 'restored-1.scm', path: null, text: '(+ 1 2)', encoding: 'UTF-8', eol: 'LF', bom: false, grammarOverride: 'scheme' }
+  ]) });
+  const dom2 = new JSDOM(html, { url: 'http://localhost:8080/ui/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
+  const w2 = dom2.window;
+  w2.fetch = window.fetch; w2.TextDecoder = TextDecoder; w2.TextEncoder = TextEncoder;
+  w2.alert = () => {}; w2.confirm = () => true; w2.prompt = () => '2'; w2.close = () => {};
+  for (const f of ['ui/highlight.js', 'ui/bridge.js', 'ui/app.js']) w2.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  await sleep(1000);
+  const d2 = w2.document;
+  ok(d2.querySelectorAll('.tab').length === 1, 'second launch opens exactly the recovered buffer (no demo tab)');
+  ok(d2.title.indexOf('restored-1.scm') === 0, 'recovered buffer keeps its name (' + JSON.stringify(d2.title) + ')');
+  ok(d2.querySelector('.editor-surface.active textarea').value === '(+ 1 2)', 'recovered content restored');
+  ok(d2.querySelector('.tab .dirty') !== null, 'recovered buffer is marked unsaved');
+  ok(/Restored 1 unsaved buffer/.test(d2.querySelector('#st-msg').textContent), 'status bar reports the restore');
+  ok(d2.querySelector('#st-lang').textContent.indexOf('Scheme') !== -1, 'recovered buffer keeps its grammar');
+  await window.fetch('/api/recovery', { method: 'POST', body: '' }); // clean up
 
   console.log('\n' + (checks - failures) + '/' + checks + ' DOM smoke checks passed');
   process.exit(failures ? 1 : 0);

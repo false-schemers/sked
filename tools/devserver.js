@@ -38,13 +38,20 @@ const MIME = {
 const STATE_FILE = path.join(ROOT, '.sked-state.json');
 let recent = [];
 let settings = {};
+let recovery = null; // unsaved-buffer recovery data (mirrors ~/.sked-recovery.json)
 try {
   const v = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
   if (Array.isArray(v.recent)) recent = v.recent.filter(x => typeof x === 'string').slice(0, 10);
   if (v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings)) settings = v.settings;
+  if (Array.isArray(v.recovery)) recovery = v.recovery;
 } catch (e) { /* first run or unreadable: start empty */ }
 function stateSave() {
-  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ settings: settings, recent: recent })); } catch (e) {}
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ settings: settings, recent: recent, recovery: recovery })); } catch (e) {}
+}
+function readBody(req, cb) {
+  let body = '';
+  req.on('data', d => { body += d; if (body.length > 32 * 1024 * 1024) req.destroy(); });
+  req.on('end', () => cb(body));
 }
 function samePath(a, b) {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -73,8 +80,29 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/api/config/reset') {
     settings = {};
     recent = [];
+    recovery = null;
     stateSave();
     sendJson(res, { ok: true, settings: settings, recent: recent });
+    return;
+  }
+
+  // /api/recovery: GET -> {"ok":true,"data":[...]|null}; POST raw JSON body
+  // stores the unsaved-buffer recovery data (empty body clears it).
+  if (url.pathname === '/api/recovery') {
+    if (req.method === 'POST') {
+      readBody(req, body => {
+        body = body.trim();
+        if (!body || body === 'null') { recovery = null; }
+        else {
+          try { const v = JSON.parse(body); recovery = Array.isArray(v) ? v : null; }
+          catch (e) { recovery = null; }
+        }
+        stateSave();
+        sendJson(res, { ok: true });
+      });
+    } else {
+      sendJson(res, { ok: true, data: recovery });
+    }
     return;
   }
 

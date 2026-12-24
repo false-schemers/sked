@@ -3,7 +3,12 @@
 
 Sked is a portable text editor prototype:
 
-- **Notepad-style editing**: new/open/save/save-as, an **Open Recent** submenu
+- **Notepad-style editing**: a **New File** submenu (File → New File) that
+  lists Text plus every loaded grammar — Scheme (R7RS) out of the box — and
+  opens the new buffer with that language preselected and its extension in
+  the untitled name; open/save/save-as; Sked can also run with **no tabs at
+  all** (closing the last one shows an empty gray editor area, and the next
+  New File/Open brings a tab back); an **Open Recent** submenu
   (File → Open Recent) listing the 10 most recently used files — the C
   backend keeps the list in the config file, so it survives between
   sessions, re-opening an already-open file just switches tabs, and entries
@@ -11,7 +16,19 @@ Sked is a portable text editor prototype:
   (custom per-tab
   undo history that survives tab switches), cut/copy/paste, find & replace,
   go-to-line, word wrap, time/date (F5), status bar with Ln/Col, encoding
-  (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF) preservation.
+  (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF) preservation. Browser "AI"
+  popups on text selections (e.g. Edge's Rewrite with Copilot) are
+  suppressed in the editor by default via the standard `writingsuggestions`
+  attribute; **View → Selection Embellishment** allows them again (the
+  choice is saved as `selectionEmbellishment` in the config file).
+- **Safe closing without browser dialogs**: unsaved buffers are continuously
+  mirrored to a recovery store (`~/.sked-recovery.json` next to the config
+  file; the dev server keeps it in its state file). Closing the window with
+  unsaved changes therefore never shows the browser's own "Leave site?"
+  confirmation and never loses work — the next launch restores the unsaved
+  buffers as unsaved tabs. **File → Exit** (`Ctrl+Q`) closes the app through
+  Sked's own dialog instead: it lists the unsaved files and offers
+  Save All / Discard All / Cancel.
 - **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at
   the caret (brackets inside strings, `|pipe-quoted symbols|` and comments
   are ignored — vertical bars act as double quotes for symbols; unmatched
@@ -121,6 +138,8 @@ indentSize = 2             # Tab/Shift-Tab indent: 2, 4 or 8 spaces
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
+selectionEmbellishment = false  # true allows the browser's selection
+                                # popups (e.g. Rewrite with Copilot)
 
 [recent]
 C:\Users\me\notes.scm     # Open Recent list, one path per line,
@@ -202,7 +221,7 @@ only; it needs `npm install jsdom` and a running dev server).
 
 ## Keyboard shortcuts
 
-`Ctrl+N/O/S/Shift+S/W` new/open/save/save-as/close · `Ctrl+Z/Y` undo/redo ·
+`Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+Z/Y` undo/redo ·
 `Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev · `Ctrl+G` go to line ·
 `Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`

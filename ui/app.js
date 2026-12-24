@@ -276,6 +276,7 @@
     var idx = tabs.indexOf(tab);
     tabs.splice(idx, 1);
     tab.el.remove();
+    scheduleRecoverySync();
     if (tabs.length === 0) {
       // Sked can run without any tab: the editor area shows the empty
       // gray background until a file is created or opened again
@@ -959,6 +960,7 @@
     commitUndo(tab, kind);
     tab.jumpBack = null; // text changed: previous jump origin is stale
     updateDirty(tab);
+    scheduleRecoverySync(); // mirror unsaved work (debounced)
     clearTimeout(tab.hlTimer);
     tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, HL_DEBOUNCE_MS);
     updateBracketMatch(tab);
@@ -970,6 +972,7 @@
     tab.dirty = false;
     renderTabBar();
     updateTitle();
+    scheduleRecoverySync(); // saved work drops out of the recovery store
   }
 
   /* ================= settings application ================= */
@@ -1061,41 +1064,62 @@
         if (activeTab) activeTab.textarea.focus();
         resolve(result);
       }
-      var cancel = null;
-      if (opts.kind !== 'alert') {
-        cancel = document.createElement('button');
-        cancel.type = 'button';
-        cancel.textContent = opts.cancelLabel || 'Cancel';
-        cancel.addEventListener('click', function () { done(opts.kind === 'prompt' ? null : false); });
-        btns.appendChild(cancel);
+      var cancel = null, ok = null;
+      if (opts.buttons && opts.buttons.length) {
+        // custom button row: [{ label, value, primary }] — resolves value
+        for (var bi = 0; bi < opts.buttons.length; bi++) {
+          (function (spec) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            if (spec.primary) b.className = 'sked-dialog-ok';
+            b.textContent = spec.label;
+            b.addEventListener('click', function () { done(spec.value); });
+            btns.appendChild(b);
+          })(opts.buttons[bi]);
+        }
+      } else {
+        if (opts.kind !== 'alert') {
+          cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.textContent = opts.cancelLabel || 'Cancel';
+          cancel.addEventListener('click', function () { done(opts.kind === 'prompt' ? null : false); });
+          btns.appendChild(cancel);
+        }
+        ok = document.createElement('button');
+        ok.type = 'button';
+        ok.className = 'sked-dialog-ok';
+        ok.textContent = opts.okLabel || 'OK';
+        ok.addEventListener('click', function () { done(opts.kind === 'prompt' ? input.value : true); });
+        btns.appendChild(ok);
       }
-      var ok = document.createElement('button');
-      ok.type = 'button';
-      ok.className = 'sked-dialog-ok';
-      ok.textContent = opts.okLabel || 'OK';
-      ok.addEventListener('click', function () { done(opts.kind === 'prompt' ? input.value : true); });
-      btns.appendChild(ok);
       box.appendChild(btns);
       veil.appendChild(box);
       document.body.appendChild(veil);
       veil.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
           e.preventDefault();
-          done(opts.kind === 'confirm' ? false : opts.kind === 'prompt' ? null : true);
+          if (opts.buttons && opts.buttons.length) {
+            done(opts.escapeValue !== undefined ? opts.escapeValue : null);
+          } else {
+            done(opts.kind === 'confirm' ? false : opts.kind === 'prompt' ? null : true);
+          }
         } else if (e.key === 'Enter' && (opts.kind !== 'prompt' || e.target === input)) {
           e.preventDefault();
-          ok.click();
+          var prim = btns.querySelector('.sked-dialog-ok') || ok;
+          if (prim) prim.click();
         } else if (e.key === 'Tab') {
           // keep focus inside the dialog
           e.preventDefault();
-          var focusables = input ? [input].concat(cancel ? [cancel, ok] : [ok])
-                                 : (cancel ? [cancel, ok] : [ok]);
+          var focusables = Array.prototype.slice.call(btns.querySelectorAll('button'));
+          if (input) focusables.unshift(input);
           var idx = focusables.indexOf(document.activeElement);
           var next = focusables[(idx + (e.shiftKey ? focusables.length - 1 : 1)) % focusables.length];
-          next.focus();
+          if (next) next.focus();
         }
       });
-      if (input) { input.focus(); input.select(); } else { ok.focus(); }
+      var firstFocus = input || btns.querySelector('.sked-dialog-ok') || btns.querySelector('button');
+      if (firstFocus) firstFocus.focus();
+      if (input) input.select();
     });
   }
 
@@ -1148,6 +1172,42 @@
   }
 
   /* ================= file commands ================= */
+
+  // File > Exit (Ctrl+Q): close the application with Sked's own dialogs.
+  async function cmdExit() {
+    var dirtyTabs = [];
+    for (var i = 0; i < tabs.length; i++) if (tabs[i].dirty) dirtyTabs.push(tabs[i]);
+    if (dirtyTabs.length) {
+      var names = dirtyTabs.map(function (t) { return '• ' + t.title; }).join('\n');
+      var choice = await skedDialog({
+        title: 'Sked',
+        message: (dirtyTabs.length === 1 ? '1 file has' : dirtyTabs.length + ' files have') +
+                 ' unsaved changes:\n\n' + names,
+        buttons: [
+          { label: 'Cancel', value: 'cancel' },
+          { label: 'Discard All', value: 'discard' },
+          { label: 'Save All', value: 'save', primary: true }
+        ],
+        escapeValue: 'cancel'
+      });
+      if (choice === 'cancel' || choice == null) return;
+      if (choice === 'save') {
+        for (var j = 0; j < dirtyTabs.length; j++) {
+          var saved = await doSave(dirtyTabs[j], false);
+          if (!saved) { setMessage('Exit cancelled — ' + dirtyTabs[j].title + ' was not saved'); return; }
+        }
+      } else { // discard
+        for (var k = 0; k < dirtyTabs.length; k++) dirtyTabs[k].dirty = false;
+        renderTabBar();
+        updateTitle();
+      }
+    }
+    recoverySyncNow(); // nothing unsaved remains: the recovery store empties
+    exiting = true;    // static mode: skip the browser's Leave-site guard
+    window.close();
+    // A plain browser tab usually refuses window.close(); say so instead.
+    setMessage('No unsaved changes remain — it is safe to close this tab');
+  }
 
   // New File: kind 'text' (or nothing) makes a plain text buffer; any
   // grammar id makes a buffer with that language preselected and the
@@ -1611,11 +1671,67 @@
     });
   }
 
+  /* ================= unsaved-buffer recovery ================= */
+  /* Closing the window must never lose work — and never show the browser's
+     own "Leave site?" box. Every unsaved (dirty) buffer is mirrored to a
+     recovery store in the backend (a JSON file next to ~/.skedrc in the
+     native app, the dev server's state file in development; plain static
+     hosting has no store). If the window goes down with unsaved changes,
+     the next launch restores them as unsaved tabs. */
+
+  var RECOVERY_DELAY_MS = 600;
+  var recoveryTimer = null;
+
+  function hasRecoveryStore() {
+    return Bridge.isNative() || Bridge.mode() === 'devserver';
+  }
+
+  function buildRecoveryData() {
+    var out = [];
+    for (var i = 0; i < tabs.length; i++) {
+      var t = tabs[i];
+      if (!t.dirty) continue;
+      out.push({ title: t.title, path: t.path, text: t.textarea.value,
+                 encoding: t.encoding, eol: t.eol, bom: t.bom,
+                 grammarOverride: t.grammarOverride });
+    }
+    return out;
+  }
+
+  function recoverySyncNow() {
+    if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
+    if (!hasRecoveryStore()) return;
+    var data = buildRecoveryData();
+    Bridge.recoveryStore(data.length ? JSON.stringify(data) : '');
+  }
+
+  function scheduleRecoverySync() {
+    if (!hasRecoveryStore()) return;
+    if (recoveryTimer) clearTimeout(recoveryTimer);
+    recoveryTimer = setTimeout(recoverySyncNow, RECOVERY_DELAY_MS);
+  }
+
+  async function restoreFromRecovery() {
+    var data = await Bridge.recoveryLoad();
+    if (!data || !data.length) return 0;
+    for (var i = 0; i < data.length; i++) {
+      var d = data[i];
+      var tab = createTab({ title: d.title, path: d.path || null, text: d.text || '',
+                            encoding: d.encoding || 'UTF-8', eol: d.eol || defaultEol(),
+                            bom: !!d.bom, grammarOverride: d.grammarOverride || null });
+      tab.dirty = true; // recovered work is by definition not yet saved
+      rehighlight(tab, true);
+    }
+    renderTabBar();
+    updateTitle();
+    return data.length;
+  }
+
   /* ================= commands ================= */
 
   function runCommand(cmd) {
     var tab = activeTab;
-    if (!tab && ['new', 'open', 'about', 'selembell'].indexOf(cmd) === -1 &&
+    if (!tab && ['new', 'open', 'about', 'selembell', 'exit'].indexOf(cmd) === -1 &&
         cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
@@ -1648,6 +1764,7 @@
     }
     switch (cmd) {
       case 'new': cmdNew(); break;
+      case 'exit': cmdExit(); break;
       case 'open': cmdOpen(); break;
       case 'save': doSave(tab, false); break;
       case 'saveas': doSave(tab, true); break;
@@ -1706,6 +1823,7 @@
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, false); }
       else if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, true); }
       else if (mod && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activeTab) closeTab(activeTab); }
+      else if (mod && !e.shiftKey && e.key.toLowerCase() === 'q') { e.preventDefault(); cmdExit(); }
       else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
       else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
       else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gotoLine(); }
@@ -1770,8 +1888,20 @@
     });
   }
 
+  var exiting = false;
   function initUnloadGuard() {
+    if (hasRecoveryStore()) {
+      // Unsaved work is mirrored to the recovery store, so closing the
+      // window is always safe and Sked never summons the browser's own
+      // "Leave site?" dialog. Flush the mirror when the page hides.
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') recoverySyncNow();
+      });
+      return;
+    }
+    // Plain static hosting has no recovery store: keep the native guard.
     window.addEventListener('beforeunload', function (e) {
+      if (exiting) return;
       for (var i = 0; i < tabs.length; i++) {
         if (tabs[i].dirty) { e.preventDefault(); e.returnValue = ''; return; }
       }
@@ -1823,6 +1953,7 @@
     if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
     var files = await Bridge.startupFiles();
+    var restored = 0;
     if (files.length) {
       for (var i = 0; i < files.length; i++) {
         var dec = decodeBytes(files[i].bytes);
@@ -1830,6 +1961,9 @@
         if (files[i].path) Bridge.recentTouch(files[i].path);
       }
     } else {
+      restored = await restoreFromRecovery();
+    }
+    if (!files.length && !restored) {
       var tab = createTab({ text: DEMO_TEXT, title: 'untitled-1' });
       if (grammarsById['scheme']) tab.grammarOverride = 'scheme'; // demo shows colors
       rehighlight(tab, true);
@@ -1842,6 +1976,9 @@
                themeNames.length + ' theme(s), ' +
                (rc === null ? 'recent list unavailable' : rc.length + ' recent file(s)') +
                (configFilePath ? ' — ' + configFilePath : ''));
+    if (restored) {
+      setMessage('Restored ' + restored + ' unsaved buffer(s) from the previous session — not yet saved');
+    }
   }
 
   // bridge.js reports errors through this instead of window.alert

@@ -212,6 +212,42 @@
     return { path: null, name: suggestedName || 'untitled.txt', handle: null };
   }
 
+  /* ---------- unsaved-buffer recovery store ----------
+     json: JSON text describing unsaved buffers; empty string clears.
+     The native app keeps it in ~/.sked-recovery.json, the dev server in
+     its state file; plain static hosting has no store at all. */
+
+  async function recoveryStore(json) {
+    if (mode === 'webui') {
+      try { await callNative('recovery_store', json || ''); } catch (e) {}
+      return;
+    }
+    if (mode === 'devserver') {
+      try { await fetch(rootUrl('api/recovery'), { method: 'POST', body: json || '' }); } catch (e) {}
+    }
+  }
+
+  // Returns the stored array (already parsed) or null.
+  async function recoveryLoad() {
+    if (mode === 'webui') {
+      try {
+        var res = await callNative('recovery_load');
+        if (!res) return null;
+        var parsed = (typeof res === 'string') ? JSON.parse(res) : res;
+        return Array.isArray(parsed) ? parsed : null;
+      } catch (e) { return null; }
+    }
+    if (mode === 'devserver') {
+      try {
+        var r = await fetch(rootUrl('api/recovery'));
+        if (!r.ok) return null;
+        var obj = await r.json();
+        return (obj && Array.isArray(obj.data)) ? obj.data : null;
+      } catch (e) { return null; }
+    }
+    return null;
+  }
+
   /* ---------- startup files (argv passed through main.c) ---------- */
 
   async function startupFiles() {
@@ -359,6 +395,8 @@
     recentClear: recentClear,
     getConfig: getConfig,
     setSetting: setSetting,
+    recoveryStore: recoveryStore,
+    recoveryLoad: recoveryLoad,
     openByPath: openByPath,
     baseName: baseName,
     b64ToBytes: b64ToBytes,

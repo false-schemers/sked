@@ -463,6 +463,70 @@ static void cb_get_config(webui_event_t *e) {
     free(settings); free(recent); free(path); free(json);
 }
 
+/* ---------------- unsaved-buffer recovery ----------------
+ * The UI mirrors unsaved (dirty) buffers to this store after every edit.
+ * Closing the window then needs no browser confirmation and never loses
+ * work: the next launch restores the recovered buffers as unsaved tabs.
+ * The store is one JSON file next to ~/.skedrc; an empty payload clears it. */
+
+static void recovery_store_path(char *buf, size_t size) {
+#ifdef _WIN32
+    {
+        wchar_t whome[PATH_MAX];
+        char home[PATH_MAX * 3];
+        DWORD n = GetEnvironmentVariableW(L"USERPROFILE", whome, PATH_MAX);
+        if (n > 0 && n < PATH_MAX &&
+            WideCharToMultiByte(CP_UTF8, 0, whome, -1, home, (int)sizeof home, NULL, NULL) > 0) {
+            snprintf(buf, size, "%s\\.sked-recovery.json", home);
+            return;
+        }
+    }
+    {
+        const char *home = getenv("HOME");
+        if (home && *home) { snprintf(buf, size, "%s\\.sked-recovery.json", home); return; }
+    }
+#else
+    {
+        const char *home = getenv("HOME");
+        if (home && *home) { snprintf(buf, size, "%s/.sked-recovery.json", home); return; }
+    }
+#endif
+    snprintf(buf, size, ".sked-recovery.json");
+}
+
+static void cb_recovery_store(webui_event_t *e) {
+    const char *json = webui_get_string_at(e, 0);
+    char path[PATH_MAX];
+    recovery_store_path(path, sizeof path);
+    if (!json || !*json || strcmp(json, "null") == 0) {
+        remove(path); /* nothing unsaved: no recovery file */
+    } else {
+        FILE *f = fopen_utf8(path, "wb");
+        if (!f) { webui_return_string(e, "{\"ok\":false}"); return; }
+        fwrite(json, 1, strlen(json), f);
+        fclose(f);
+    }
+    webui_return_string(e, "{\"ok\":true}");
+}
+
+static void cb_recovery_load(webui_event_t *e) {
+    char path[PATH_MAX];
+    recovery_store_path(path, sizeof path);
+    FILE *f = fopen_utf8(path, "rb");
+    if (!f) { webui_return_string(e, "null"); return; }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > 32L * 1024 * 1024) { fclose(f); webui_return_string(e, "null"); return; }
+    char *buf = (char *)malloc((size_t)n + 1);
+    if (!buf) { fclose(f); webui_return_string(e, "null"); return; }
+    size_t rd = fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    buf[rd] = 0;
+    webui_return_string(e, buf); /* the stored JSON document, verbatim */
+    free(buf);
+}
+
 static void cb_set_setting(webui_event_t *e) {
     const char *key = webui_get_string_at(e, 0);
     const char *value = webui_get_string_at(e, 1);
@@ -668,6 +732,8 @@ int main(int argc, char **argv) {
     webui_bind(win, "recent_clear", cb_recent_clear);
     webui_bind(win, "get_config", cb_get_config);
     webui_bind(win, "set_setting", cb_set_setting);
+    webui_bind(win, "recovery_store", cb_recovery_store);
+    webui_bind(win, "recovery_load", cb_recovery_load);
 
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension
