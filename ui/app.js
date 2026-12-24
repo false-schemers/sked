@@ -165,7 +165,8 @@
       hlDisabled: false,
       hlTimer: null,
       undoStack: [], undoPos: 0, undoLastType: null, undoLastTime: 0,
-      bracketMatch: null
+      bracketMatch: null,
+      jumpBack: null
     };
 
     // --- DOM: gutter + (pre + textarea) ---
@@ -371,74 +372,73 @@
     return (g && g.json.lineComment) || ';';
   }
 
-  // Scheme-aware scan for the bracket at (or right before) pos. Strings,
-  // line comments, nested #| |# block comments and #\x character literals
-  // are skipped. Returns {a, b} (offsets of the pair), {a, unmatched:true},
-  // or null. Pair kinds: () [] {}
+  // Scheme-aware scan for the bracket at (or right before) pos. Brackets
+  // inside strings ("..."), |pipe-quoted symbols| (vertical bars serve as
+  // double quotes for symbols), line comments, nested #| |# block comments
+  // and #\x character literals are not real brackets and are skipped.
+  // () [] {} are counted as variants of parentheses: each bracket matches
+  // only its own kind, assuming proper nesting. Returns {a, b} (offsets of
+  // the pair), {a, unmatched: true}, or null.
   function findBracketMatch(text, pos, lineComment) {
     var OPEN = { '(': ')', '[': ']', '{': '}' };
     var CLOSE = { ')': '(', ']': '[', '}': '{' };
-    var i = -1;
-    if (pos < text.length && (OPEN[text[pos]] || CLOSE[text[pos]])) i = pos;
-    else if (pos > 0 && (OPEN[text[pos - 1]] || CLOSE[text[pos - 1]])) i = pos - 1;
-    if (i < 0) return null;
-
     var n = text.length;
-    var j = 0, inStr = false, inLineCom = false, block = 0;
-    function step() { // consume one unit at j, maintaining state
+    // Pass 1: mark which bracket characters are real code, i.e. not inside
+    // a string, |pipe symbol|, comment or character literal.
+    var real = new Array(n);
+    var j = 0, inStr = false, inPipe = false, inLineCom = false, block = 0;
+    while (j < n) {
       var c = text[j];
-      if (inLineCom) { if (c === '\n') inLineCom = false; j++; return; }
+      if (inLineCom) { if (c === '\n') inLineCom = false; j++; continue; }
       if (block > 0) {
-        if (c === '#' && text[j + 1] === '|') { block++; j += 2; return; }
-        if (c === '|' && text[j + 1] === '#') { block--; j += 2; return; }
-        j++; return;
+        if (c === '#' && text[j + 1] === '|') { block++; j += 2; continue; }
+        if (c === '|' && text[j + 1] === '#') { block--; j += 2; continue; }
+        j++; continue;
       }
       if (inStr) {
-        if (c === '\\') { j += 2; return; }
+        if (c === '\\') { j += 2; continue; }
         if (c === '"') inStr = false;
-        j++; return;
+        j++; continue;
       }
-      if (c === '"') { inStr = true; j++; return; }
-      if (lineComment && c === lineComment) { inLineCom = true; j++; return; }
-      if (c === '#' && text[j + 1] === '\\') { // char literal, e.g. #\(
+      if (inPipe) {
+        if (c === '\\') { j += 2; continue; }
+        if (c === '|') inPipe = false;
+        j++; continue;
+      }
+      if (c === '"') { inStr = true; j++; continue; }
+      if (c === '|') { inPipe = true; j++; continue; }
+      if (lineComment && c === lineComment) { inLineCom = true; j++; continue; }
+      if (c === '#' && text[j + 1] === '\\') { // character literal, e.g. #\(
         j += 2; if (j < n) j++;
-        return;
+        continue;
       }
-      if (c === '#' && text[j + 1] === '|') { block = 1; j += 2; return; }
+      if (c === '#' && text[j + 1] === '|') { block = 1; j += 2; continue; }
+      if (OPEN[c] || CLOSE[c]) real[j] = true;
       j++;
     }
-    while (j < i) step();
-    if (inStr || inLineCom || block > 0) return null; // bracket is in a comment/string
-
+    // The bracket at (or right before) pos must itself be real code.
+    var i = -1;
+    if (pos < n && real[pos] && (OPEN[text[pos]] || CLOSE[text[pos]])) i = pos;
+    else if (pos > 0 && real[pos - 1] && (OPEN[text[pos - 1]] || CLOSE[text[pos - 1]])) i = pos - 1;
+    if (i < 0) return null;
     var ch = text[i];
-    if (OPEN[ch]) { // scan forward for the closer of the same kind
+    if (OPEN[ch]) { // forward: count own kind only
       var wantClose = OPEN[ch];
-      j = i + 1;
       var depth = 1;
-      while (j < n) {
-        var c2 = text[j];
-        if (!inStr && !inLineCom && block === 0) {
-          if (c2 === ch) depth++;
-          else if (c2 === wantClose) { depth--; if (depth === 0) return { a: i, b: j }; }
-        }
-        step();
+      for (j = i + 1; j < n; j++) {
+        if (!real[j]) continue;
+        if (text[j] === ch) depth++;
+        else if (text[j] === wantClose) { depth--; if (depth === 0) return { a: i, b: j }; }
       }
       return { a: i, unmatched: true };
     }
-    // close bracket: rescan from 0 with a stack of open brackets
+    // backward (from a closer): count own kind only
     var wantOpen = CLOSE[ch];
-    j = 0; inStr = false; inLineCom = false; block = 0;
-    var stack = [];
-    while (j < i) {
-      var c3 = text[j];
-      if (!inStr && !inLineCom && block === 0) {
-        if (OPEN[c3]) stack.push({ ch: c3, idx: j });
-        else if (CLOSE[c3] && stack.length && stack[stack.length - 1].ch === CLOSE[c3]) stack.pop();
-      }
-      step();
-    }
-    if (stack.length && stack[stack.length - 1].ch === wantOpen) {
-      return { a: stack[stack.length - 1].idx, b: i };
+    var d = 1;
+    for (j = i - 1; j >= 0; j--) {
+      if (!real[j]) continue;
+      if (text[j] === ch) d++;
+      else if (text[j] === wantOpen) { d--; if (d === 0) return { a: j, b: i }; }
     }
     return { a: i, unmatched: true };
   }
@@ -482,17 +482,23 @@
     else if (en === s && s > 0 && isBr(val.charAt(s - 1))) bp = s - 1;
     if (bp >= 0) {
       var m = findBracketMatch(val, bp, bracketLineComment(tab));
-      if (m && !m.unmatched && m.b != null) {
-        var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
-        ta.setSelectionRange(lo, hi + 1);
-        updateStatus();
-        updateBracketMatch(tab);
+      if (m) { // a real bracket
+        if (!m.unmatched && m.b != null) {
+          var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
+          ta.setSelectionRange(lo, hi + 1);
+          updateStatus();
+          updateBracketMatch(tab);
+        }
+        return; // matched selection done, or unmatched → native selection stays
       }
-      return; // unmatched or in string/comment: keep the browser's selection
+      // not a real bracket (inside a string, |pipe symbol|, comment or
+      // character literal): fall through to the literal/atom handling below
     }
-    // --- double-click on a string quote: select the whole string literal ---
-    if ((en === s + 1 && val.charAt(s) === '"') || (en === s && val.charAt(s) === '"')) {
-      var sm = findStringExtent(tab, s);
+    // --- double-click on a string quote or vertical bar: select the whole
+    // string literal or |pipe-quoted symbol| ---
+    var qch = val.charAt(s);
+    if ((en === s + 1 || en === s) && (qch === '"' || qch === '|')) {
+      var sm = findQuotedExtent(tab, s);
       if (sm) {
         if (!sm.unmatched) {
           ta.setSelectionRange(sm.a, sm.b);
@@ -521,7 +527,14 @@
       var sc = t.scope || '';
       for (var k = 0; k < atomScopes.length; k++) {
         if (sc === atomScopes[k] || sc.indexOf(atomScopes[k] + '.') === 0) {
-          ta.setSelectionRange(lineStart + t.start, lineStart + t.end);
+          var atomSel = { a: lineStart + t.start, b: lineStart + t.end };
+          if (sc.indexOf('variable.other.pipequoted') === 0) {
+            // vertical bars are double quotes for symbols: select the whole
+            // |...| including its delimiters (also across lines)
+            var qm = findQuotedExtent(tab, s);
+            if (qm && !qm.unmatched) atomSel = qm;
+          }
+          ta.setSelectionRange(atomSel.a, atomSel.b);
           updateStatus();
           return;
         }
@@ -532,23 +545,33 @@
 
   /* ================= string selection (colorizer-driven) ================= */
   // TextMate standard scope prefixes the colorizer emits for string
-  // delimiters. Whether something IS a string is decided by the grammar's own
-  // tokenizer — quotes in comments, #\" character literals and escaped
-  // quotes inside strings never produce these tokens.
+  // delimiters, and the same for |pipe-quoted symbols| (vertical bars serve
+  // as double quotes for symbols). Whether something IS a string or a pipe
+  // symbol is decided by the grammar's own tokenizer — quotes in comments,
+  // #\" character literals and escaped quotes inside strings never produce
+  // these tokens.
   var STR_BEGIN = 'punctuation.definition.string.begin';
   var STR_END = 'punctuation.definition.string.end';
+  var PIPE_BEGIN = 'punctuation.definition.symbol.begin';
+  var PIPE_END = 'punctuation.definition.symbol.end';
+  function anyScopeIs(sc, prefixes) {
+    for (var i = 0; i < prefixes.length; i++) {
+      if (scopeIs(sc, prefixes[i])) return true;
+    }
+    return false;
+  }
 
   function scopeIs(sc, prefix) {
     return sc === prefix || sc.indexOf(prefix + '.') === 0;
   }
 
-  // Extent of the string literal the colorizer places at/around offset pos.
-  // Returns {a, b} with [a, b) covering the whole literal including both
-  // quotes, {a, unmatched: true} when the start is detected but the colorizer
-  // finds no closing quote, or null when pos is not on/in a string. Tokenized
-  // line by line, so multiline strings and escaped quotes behave exactly as
-  // colored.
-  function findStringExtent(tab, pos) {
+  // Extent of the string literal or |pipe-quoted symbol| the colorizer places
+  // at/around offset pos. Returns {a, b} with [a, b) covering the whole
+  // literal including both quotes/bars, {a, unmatched: true} when the start is
+  // detected but the colorizer finds no closing quote, or null when pos is not
+  // on/in one. Tokenized line by line, so multiline literals and escaped
+  // quotes behave exactly as colored.
+  function findQuotedExtent(tab, pos) {
     var g = grammarForTab(tab);
     if (!g) return null;
     var val = tab.textarea.value;
@@ -577,19 +600,19 @@
     }
     if (!tok) return null;
     var sc = tok.scope || '';
-    var kind = scopeIs(sc, STR_BEGIN) ? 'begin'
-             : scopeIs(sc, STR_END) ? 'end' : null;
+    var kind = anyScopeIs(sc, [STR_BEGIN, PIPE_BEGIN]) ? 'begin'
+             : anyScopeIs(sc, [STR_END, PIPE_END]) ? 'end' : null;
     if (!kind) {
-      // Not a quote token: inside the literal if the colorizer's tokenizer
-      // state at pos is a string (covers content and in-string escapes).
+      // Not a delimiter token: inside the literal if the colorizer's tokenizer
+      // state at pos is a string or a pipe symbol (covers content and escapes).
       var pre = g.tokenizeLine(lines[lineIdx].slice(0, col), stateInCur);
       var stk = pre.state && pre.state.stack;
       var top = stk && stk.length ? stk[stk.length - 1] : null;
-      if (top && top.rule && typeof top.rule.name === 'string' &&
-          top.rule.name.indexOf('string.') === 0) kind = 'content';
+      var rn = top && top.rule && typeof top.rule.name === 'string' ? top.rule.name : '';
+      if (rn.indexOf('string.') === 0 || rn.indexOf('variable.other.pipequoted') === 0) kind = 'content';
     }
     if (!kind) return null;
-    // ---- locate the opening quote token ----
+    // ---- locate the opening quote / vertical bar ----
     var aTok = null, aLine = -1;
     if (kind === 'begin') { aTok = tok; aLine = lineIdx; }
     else {
@@ -597,7 +620,7 @@
         var btoks = infos[i].tokens;
         var limit = (i === lineIdx) ? col : lines[i].length + 1;
         for (t = btoks.length - 1; t >= 0; t--) {
-          if (btoks[t].end <= limit && scopeIs(btoks[t].scope || '', STR_BEGIN)) {
+          if (btoks[t].end <= limit && anyScopeIs(btoks[t].scope || '', [STR_BEGIN, PIPE_BEGIN])) {
             aTok = btoks[t]; aLine = i; break;
           }
         }
@@ -605,14 +628,14 @@
     }
     if (!aTok) return null;
     var a = infos[aLine].off + aTok.start;
-    // ---- locate the closing quote token ----
+    // ---- locate the closing quote / vertical bar ----
     var bTok = null, bLine = -1;
     if (kind === 'end') { bTok = tok; bLine = lineIdx; }
     else {
       var startCol = (kind === 'begin') ? aTok.end : col;
       var toks2 = cur.tokens;
       for (t = 0; t < toks2.length; t++) {
-        if (toks2[t].start >= startCol && scopeIs(toks2[t].scope || '', STR_END)) {
+        if (toks2[t].start >= startCol && anyScopeIs(toks2[t].scope || '', [STR_END, PIPE_END])) {
           bTok = toks2[t]; bLine = lineIdx; break;
         }
       }
@@ -622,7 +645,7 @@
           var r2 = g.tokenizeLine(lines[i], fwState);
           fwState = r2.state;
           for (t = 0; t < r2.tokens.length; t++) {
-            if (scopeIs(r2.tokens[t].scope || '', STR_END)) {
+            if (anyScopeIs(r2.tokens[t].scope || '', [STR_END, PIPE_END])) {
               bTok = r2.tokens[t]; bLine = i; infos[i] = { off: fwOff, tokens: r2.tokens }; break;
             }
           }
@@ -634,16 +657,86 @@
     return { a: a, b: infos[bLine].off + bTok.end };
   }
 
-  // Ctrl+Shift+[: select the whole string literal at/in which the caret sits.
+  // Ctrl+Shift+[: select the whole string literal or |pipe-quoted symbol| at/in
+  // which the caret sits.
   function selectString(tab) {
     var ta = tab.textarea;
     var pos = ta.selectionStart;
-    var m = findStringExtent(tab, pos);
-    if (!m && pos > 0) m = findStringExtent(tab, pos - 1);
-    if (!m) { setMessage('No string at the caret'); return; }
+    var m = findQuotedExtent(tab, pos);
+    if (!m && pos > 0) m = findQuotedExtent(tab, pos - 1);
+    if (!m) { setMessage('No string or |symbol| at the caret'); return; }
     if (m.unmatched) { setMessage('String has no closing quote'); return; }
     ta.focus();
     ta.setSelectionRange(m.a, m.b);
+    updateStatus();
+  }
+
+  // Scroll the caret of a tab into view (approximate, integer line heights).
+  function scrollCaretIntoView(tab) {
+    var ta = tab.textarea;
+    var pos = ta.selectionStart;
+    var before = ta.value.slice(0, pos);
+    var lineIdx = (before.match(/\n/g) || []).length;
+    var lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 18;
+    var y = lineIdx * lineHeight;
+    if (y < ta.scrollTop + lineHeight) ta.scrollTop = Math.max(0, y - lineHeight);
+    else if (y > ta.scrollTop + ta.clientHeight - 2 * lineHeight) ta.scrollTop = y - ta.clientHeight + 2 * lineHeight;
+  }
+
+  // Jump (without selecting) to the bracket paired with the one at the caret.
+  // Pressing Ctrl+] again returns to the exact position the jump started from.
+  function jumpToMatchingBracket(tab) {
+    var ta = tab.textarea;
+    var pos = ta.selectionStart;
+    if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
+      var back = tab.jumpBack;
+      tab.jumpBack = null;
+      ta.focus();
+      ta.setSelectionRange(back.fromStart, back.fromEnd);
+      scrollCaretIntoView(tab);
+      updateStatus();
+      updateBracketMatch(tab);
+      return;
+    }
+    var m = findBracketMatch(ta.value, pos, bracketLineComment(tab));
+    if (!m) { setMessage('No bracket at the caret'); return; }
+    if (m.unmatched || m.b == null) { setMessage('No matching bracket'); return; }
+    // caret at the opening side jumps to the closing bracket, and vice versa
+    var target = (pos <= m.a + 1) ? m.b : m.a;
+    tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
+    ta.focus();
+    ta.setSelectionRange(target, target);
+    scrollCaretIntoView(tab);
+    updateStatus();
+    updateBracketMatch(tab);
+  }
+
+  // Jump (without selecting) to the other quote of the string literal or
+  // |pipe-quoted symbol| at the caret. Pressing Ctrl+[ again returns to the
+  // exact position the jump started from.
+  function jumpToMatchingQuote(tab) {
+    var ta = tab.textarea;
+    var pos = ta.selectionStart;
+    if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
+      var back = tab.jumpBack;
+      tab.jumpBack = null;
+      ta.focus();
+      ta.setSelectionRange(back.fromStart, back.fromEnd);
+      scrollCaretIntoView(tab);
+      updateStatus();
+      return;
+    }
+    var m = findQuotedExtent(tab, pos);
+    if (!m && pos > 0) m = findQuotedExtent(tab, pos - 1);
+    if (!m) { setMessage('No string or |symbol| at the caret'); return; }
+    if (m.unmatched) { setMessage('String has no closing quote'); return; }
+    // at the closing delimiter → jump to the opening one; otherwise jump to
+    // the closing delimiter (the paired quote/bar)
+    var target = (pos >= m.b - 1) ? m.a : m.b - 1;
+    tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
+    ta.focus();
+    ta.setSelectionRange(target, target);
+    scrollCaretIntoView(tab);
     updateStatus();
   }
 
@@ -808,6 +901,7 @@
       kind = 'type';
     }
     commitUndo(tab, kind);
+    tab.jumpBack = null; // text changed: previous jump origin is stale
     updateDirty(tab);
     clearTimeout(tab.hlTimer);
     tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, HL_DEBOUNCE_MS);
@@ -1224,6 +1318,8 @@
       case 'redo': tab.textarea.focus(); redo(tab); break;
       case 'selectmatch': selectToMatchingBracket(tab); break;
       case 'selectstring': selectString(tab); break;
+      case 'jumpmatch': jumpToMatchingBracket(tab); break;
+      case 'jumpstring': jumpToMatchingQuote(tab); break;
       case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
       case 'copy': tab.textarea.focus(); document.execCommand('copy'); break;
       case 'paste':
@@ -1280,6 +1376,8 @@
       else if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); if (activeTab) redo(activeTab); }
       else if (mod && e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) selectToMatchingBracket(activeTab); }
       else if (mod && e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) selectString(activeTab); }
+      else if (mod && !e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) jumpToMatchingBracket(activeTab); }
+      else if (mod && !e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) jumpToMatchingQuote(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
