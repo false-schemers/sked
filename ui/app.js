@@ -266,8 +266,11 @@
     return tab;
   }
 
-  function closeTab(tab) {
-    if (tab.dirty && !confirm('"' + tab.title + '" has unsaved changes.\nClose it and discard the changes?')) return;
+  async function closeTab(tab) {
+    if (tab.dirty) {
+      var okc = await showConfirm('"' + tab.title + '" has unsaved changes.\nClose it and discard the changes?');
+      if (!okc) return;
+    }
     var idx = tabs.indexOf(tab);
     tabs.splice(idx, 1);
     tab.el.remove();
@@ -995,6 +998,96 @@
 
   /* ================= status bar / title ================= */
 
+  /* ================= in-page modal dialogs ================= */
+  /* window.alert/confirm/prompt are titled "localhost:PORT says" in the
+     WebUI window (Chromium shows the page origin, and that cannot be
+     customized). Sked therefore draws its own modal dialogs, titled with
+     the application name. */
+
+  function skedDialog(opts) {
+    // opts: { message, title, kind: 'alert'|'confirm'|'prompt', value,
+    //         okLabel, cancelLabel }
+    return new Promise(function (resolve) {
+      var veil = document.createElement('div');
+      veil.className = 'sked-dialog-veil';
+      var box = document.createElement('div');
+      box.className = 'sked-dialog';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      var titleBar = document.createElement('div');
+      titleBar.className = 'sked-dialog-title';
+      titleBar.textContent = opts.title || 'Sked';
+      var body = document.createElement('div');
+      body.className = 'sked-dialog-body';
+      body.textContent = opts.message == null ? '' : String(opts.message);
+      box.appendChild(titleBar);
+      box.appendChild(body);
+      var input = null;
+      if (opts.kind === 'prompt') {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'sked-dialog-input';
+        input.value = opts.value == null ? '' : String(opts.value);
+        box.appendChild(input);
+      }
+      var btns = document.createElement('div');
+      btns.className = 'sked-dialog-buttons';
+      var settled = false;
+      function done(result) {
+        if (settled) return;
+        settled = true;
+        veil.remove();
+        if (activeTab) activeTab.textarea.focus();
+        resolve(result);
+      }
+      var cancel = null;
+      if (opts.kind !== 'alert') {
+        cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = opts.cancelLabel || 'Cancel';
+        cancel.addEventListener('click', function () { done(opts.kind === 'prompt' ? null : false); });
+        btns.appendChild(cancel);
+      }
+      var ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'sked-dialog-ok';
+      ok.textContent = opts.okLabel || 'OK';
+      ok.addEventListener('click', function () { done(opts.kind === 'prompt' ? input.value : true); });
+      btns.appendChild(ok);
+      box.appendChild(btns);
+      veil.appendChild(box);
+      document.body.appendChild(veil);
+      veil.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          done(opts.kind === 'confirm' ? false : opts.kind === 'prompt' ? null : true);
+        } else if (e.key === 'Enter' && (opts.kind !== 'prompt' || e.target === input)) {
+          e.preventDefault();
+          ok.click();
+        } else if (e.key === 'Tab') {
+          // keep focus inside the dialog
+          e.preventDefault();
+          var focusables = input ? [input].concat(cancel ? [cancel, ok] : [ok])
+                                 : (cancel ? [cancel, ok] : [ok]);
+          var idx = focusables.indexOf(document.activeElement);
+          var next = focusables[(idx + (e.shiftKey ? focusables.length - 1 : 1)) % focusables.length];
+          next.focus();
+        }
+      });
+      if (input) { input.focus(); input.select(); } else { ok.focus(); }
+    });
+  }
+
+  function showAlert(message, title) {
+    return skedDialog({ message: message, title: title, kind: 'alert' });
+  }
+  function showConfirm(message, title) {
+    return skedDialog({ message: message, title: title, kind: 'confirm' });
+  }
+  function showPrompt(message, value, title) {
+    return skedDialog({ message: message, title: title, kind: 'prompt', value: value });
+  }
+
   function setMessage(msg) {
     document.getElementById('st-msg').textContent = msg || '';
     if (msg) {
@@ -1312,10 +1405,10 @@
     onTabInput(tab);
   }
 
-  function gotoLine() {
+  async function gotoLine() {
     var tab = activeTab;
     if (!tab) return;
-    var answer = prompt('Go to line:', '1');
+    var answer = await showPrompt('Go to line:', '1');
     if (!answer) return;
     var n = parseInt(answer, 10);
     if (isNaN(n) || n < 1) return;
@@ -1503,11 +1596,11 @@
       case 'linenumbers': settings.lineNumbers = !settings.lineNumbers; applySettings(); break;
       case 'statusbar': settings.statusBar = !settings.statusBar; applySettings(); break;
       case 'about':
-        alert('Sked — a Notepad-like tabbed editor with syntax coloring.\n\n' +
-              'C99 + WebUI shell, zero-dependency JS frontend.\n' +
-              'Grammars are data-only JSON files in grammars/.\n' +
-              'Running mode: ' + Bridge.mode() +
-              (configFilePath ? '\nConfig file: ' + configFilePath : ''));
+        showAlert('Sked — a Notepad-like tabbed editor with syntax coloring.\n\n' +
+                  'C99 + WebUI shell, zero-dependency JS frontend.\n' +
+                  'Grammars are data-only JSON files in grammars/.\n' +
+                  'Running mode: ' + Bridge.mode() +
+                  (configFilePath ? '\nConfig file: ' + configFilePath : ''));
         break;
     }
   }
@@ -1659,6 +1752,9 @@
                (rc === null ? 'recent list unavailable' : rc.length + ' recent file(s)') +
                (configFilePath ? ' — ' + configFilePath : ''));
   }
+
+  // bridge.js reports errors through this instead of window.alert
+  window.skedAlert = showAlert;
 
   startup();
 })();

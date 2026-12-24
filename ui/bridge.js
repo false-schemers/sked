@@ -16,6 +16,13 @@
 (function (global) {
   'use strict';
 
+  // Report errors with the in-page Sked dialog (titled "Sked") once the
+  // app is up; window.alert (titled "localhost:PORT says") only as fallback.
+  function alertBox(msg) {
+    if (typeof global.skedAlert === 'function') global.skedAlert(msg);
+    else alert(msg);
+  }
+
   var mode = 'unknown';
 
   // The UI page lives in ui/, but grammars/, themes/ and the dev-server API
@@ -123,10 +130,10 @@
         var data = await callNative('read_file', path);
         var obj = null;
         try { obj = JSON.parse(data); } catch (e) {}
-        if (!obj || !obj.ok) { alert('Could not read file:\n' + path); return null; }
+        if (!obj || !obj.ok) { alertBox('Could not read file:\n' + path); return null; }
         return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data) };
       } catch (e) {
-        alert('Could not open the file dialog:\n' + ((e && e.message) || e));
+        alertBox('Could not open the file dialog:\n' + ((e && e.message) || e));
         return null;
       }
     }
@@ -168,10 +175,10 @@
         var res = await callNative('write_file', path, bytesToB64(bytes));
         var obj = null;
         try { obj = JSON.parse(res); } catch (e) {}
-        if (!obj || !obj.ok) { alert('Could not save file:\n' + path); return null; }
+        if (!obj || !obj.ok) { alertBox('Could not save file:\n' + path); return null; }
         return { path: path, name: baseName(path) };
       } catch (e) {
-        alert('Could not save:\n' + ((e && e.message) || e));
+        alertBox('Could not save:\n' + ((e && e.message) || e));
         return null;
       }
     }
