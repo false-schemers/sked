@@ -73,16 +73,16 @@
       "include": "#shared-label"
     },
     {
-      "include": "#quoted-atom"
+      "include": "#quoted-datum"
+    },
+    {
+      "include": "#quasiquote-datum"
     },
     {
       "include": "#box-atom"
     },
     {
       "include": "#vector"
-    },
-    {
-      "include": "#quoted-list"
     },
     {
       "include": "#list-paren"
@@ -142,6 +142,18 @@
             },
             {
               "include": "#datum-comment-bracket"
+            },
+            {
+              "include": "#datum-comment-brace"
+            },
+            {
+              "include": "#datum-comment-string"
+            },
+            {
+              "include": "#datum-comment-pipe"
+            },
+            {
+              "include": "#datum-comment-char"
             }
           ]
         },
@@ -164,6 +176,18 @@
             },
             {
               "include": "#datum-comment-bracket"
+            },
+            {
+              "include": "#datum-comment-brace"
+            },
+            {
+              "include": "#datum-comment-string"
+            },
+            {
+              "include": "#datum-comment-pipe"
+            },
+            {
+              "include": "#datum-comment-char"
             }
           ]
         },
@@ -186,6 +210,18 @@
             },
             {
               "include": "#datum-comment-bracket"
+            },
+            {
+              "include": "#datum-comment-brace"
+            },
+            {
+              "include": "#datum-comment-string"
+            },
+            {
+              "include": "#datum-comment-pipe"
+            },
+            {
+              "include": "#datum-comment-char"
             }
           ]
         },
@@ -196,7 +232,7 @@
           "patterns": [
             {
               "match": "\\\\.",
-              "name": "comment"
+              "name": "comment.block.datum.scheme"
             }
           ]
         },
@@ -207,12 +243,12 @@
           "patterns": [
             {
               "match": "\\\\.",
-              "name": "comment"
+              "name": "comment.block.datum.scheme"
             }
           ]
         },
         {
-          "match": "#;\\s*(?:#\\\\[^\\s()\\[\\]\";]+|#(?:t|f|true|false)|#(?:e|i|b|o|d|x)?[0-9a-zA-Z!$%&*/:<=>?@^_~.+-]+|[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]|\\.\\.\\.)",
+          "match": "#;\\s*(?:#\\\\[^\\s()\\[\\]\";]+|#(?:t|f|true|false)|[0-9][a-zA-Z!$%&*/:<=>?@^_~0-9.+-]*|#(?:e|i|b|o|d|x)?[0-9a-zA-Z!$%&*/:<=>?@^_~.+-]+|[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]|\\.\\.\\.)",
           "name": "comment.block.datum.scheme"
         }
       ]
@@ -236,6 +272,18 @@
         },
         {
           "include": "#datum-comment-bracket"
+        },
+        {
+          "include": "#datum-comment-brace"
+        },
+        {
+          "include": "#datum-comment-string"
+        },
+        {
+          "include": "#datum-comment-pipe"
+        },
+        {
+          "include": "#datum-comment-char"
         }
       ]
     },
@@ -258,6 +306,18 @@
         },
         {
           "include": "#datum-comment-bracket"
+        },
+        {
+          "include": "#datum-comment-brace"
+        },
+        {
+          "include": "#datum-comment-string"
+        },
+        {
+          "include": "#datum-comment-pipe"
+        },
+        {
+          "include": "#datum-comment-char"
         }
       ]
     },
@@ -335,16 +395,16 @@
           "include": "#shared-label"
         },
         {
-          "include": "#quoted-atom"
+          "include": "#quoted-datum"
+        },
+        {
+          "include": "#quasiquote-datum"
         },
         {
           "include": "#box-atom"
         },
         {
           "include": "#vector"
-        },
-        {
-          "include": "#quoted-list"
         },
         {
           "include": "#list-paren"
@@ -430,16 +490,16 @@
           "include": "#shared-label"
         },
         {
-          "include": "#quoted-atom"
+          "include": "#quoted-datum"
+        },
+        {
+          "include": "#quasiquote-datum"
         },
         {
           "include": "#box-atom"
         },
         {
           "include": "#vector"
-        },
-        {
-          "include": "#quoted-list"
         },
         {
           "include": "#list-paren"
@@ -576,15 +636,7 @@
       "name": "keyword.control.shared.scheme"
     },
     "quoted-atom": {
-      "match": "(')(\\s*)([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)",
-      "captures": {
-        "1": {
-          "name": "constant.language.quoted.scheme"
-        },
-        "3": {
-          "name": "constant.language.quoted.scheme"
-        }
-      },
+      "match": "(')\\s*(#\\\\(?:alarm|backspace|delete|escape|newline|null|return|space|tab|vtab|page|x[0-9a-fA-F]+|.)(?=$|[\\s()\\[\\];'\\\"`])|[^\\s()\\[\\]{}\\\";,'`|]+)",
       "name": "constant.language.quoted.scheme"
     },
     "box-atom": {
@@ -642,16 +694,16 @@
           "include": "#shared-label"
         },
         {
-          "include": "#quoted-atom"
+          "include": "#quoted-datum"
+        },
+        {
+          "include": "#quasiquote-datum"
         },
         {
           "include": "#box-atom"
         },
         {
           "include": "#vector"
-        },
-        {
-          "include": "#quoted-list"
         },
         {
           "include": "#list-paren"
@@ -671,76 +723,75 @@
       ]
     },
     "quoted-list": {
-      "begin": "(['`])(\\s*)(#?\\()",
-      "beginCaptures": {
-        "1": {
-          "name": "constant.language.quoted.scheme"
-        },
-        "3": {
-          "name": "constant.language.quoted.scheme"
-        }
-      },
-      "end": "(\\))",
-      "endCaptures": {
-        "1": {
-          "name": "constant.language.quoted.scheme"
-        }
-      },
-      "name": "meta.expression.quoted.scheme",
       "patterns": [
         {
-          "include": "#comment"
+          "begin": "(')\\s*((?:#(?:u8|v)?|#&)?\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            },
+            "2": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "name": "constant.language.quoted.scheme",
+          "patterns": [
+            {
+              "include": "#constant-content"
+            }
+          ]
         },
         {
-          "include": "#block-comment"
+          "begin": "(')\\s*(\\[)",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            },
+            "2": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "name": "constant.language.quoted.scheme",
+          "patterns": [
+            {
+              "include": "#constant-content"
+            }
+          ]
         },
         {
-          "include": "#datum-comment"
-        },
-        {
-          "include": "#string"
-        },
-        {
-          "include": "#pipe-symbol"
-        },
-        {
-          "include": "#character"
-        },
-        {
-          "include": "#boolean"
-        },
-        {
-          "include": "#number"
-        },
-        {
-          "include": "#shared-label"
-        },
-        {
-          "include": "#quoted-atom"
-        },
-        {
-          "include": "#box-atom"
-        },
-        {
-          "include": "#vector"
-        },
-        {
-          "include": "#quoted-list"
-        },
-        {
-          "include": "#list-paren"
-        },
-        {
-          "include": "#list-bracket"
-        },
-        {
-          "include": "#quote-punctuation"
-        },
-        {
-          "include": "#dot"
-        },
-        {
-          "include": "#identifier-constant"
+          "begin": "(')\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            },
+            "2": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "end": "(\\})",
+          "endCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "name": "constant.language.quoted.scheme",
+          "patterns": [
+            {
+              "include": "#constant-content"
+            }
+          ]
         }
       ]
     },
@@ -793,16 +844,16 @@
           "include": "#shared-label"
         },
         {
-          "include": "#quoted-atom"
+          "include": "#quoted-datum"
+        },
+        {
+          "include": "#quasiquote-datum"
         },
         {
           "include": "#box-atom"
         },
         {
           "include": "#vector"
-        },
-        {
-          "include": "#quoted-list"
         },
         {
           "include": "#list-paren"
@@ -873,16 +924,16 @@
           "include": "#shared-label"
         },
         {
-          "include": "#quoted-atom"
+          "include": "#quoted-datum"
+        },
+        {
+          "include": "#quasiquote-datum"
         },
         {
           "include": "#box-atom"
         },
         {
           "include": "#vector"
-        },
-        {
-          "include": "#quoted-list"
         },
         {
           "include": "#list-paren"
@@ -932,13 +983,775 @@
       "match": "[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*",
       "name": "variable.other.scheme"
     },
-    "identifier-constant": {
-      "match": "[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*",
-      "name": "constant.language.other.scheme"
-    },
     "illegal": {
       "match": "[\\])]",
       "name": "invalid.illegal.parenthesis.scheme"
+    },
+    "quoted-datum": {
+      "patterns": [
+        {
+          "include": "#quoted-string"
+        },
+        {
+          "include": "#quoted-pipe"
+        },
+        {
+          "include": "#quoted-list"
+        },
+        {
+          "include": "#quoted-atom"
+        }
+      ]
+    },
+    "quoted-string": {
+      "begin": "(')\\s*(\")",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        },
+        "2": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\")",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.language.quoted.scheme"
+        }
+      ]
+    },
+    "quoted-pipe": {
+      "begin": "(')\\s*(\\|)",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        },
+        "2": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\|)",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.language.quoted.scheme"
+        }
+      ]
+    },
+    "constant-content": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "match": "(?<=[\\s(\\[{])\\.(?=[\\s)\\]}])",
+          "name": "constant.language.quoted.scheme"
+        },
+        {
+          "include": "#constant-string"
+        },
+        {
+          "include": "#constant-pipe"
+        },
+        {
+          "include": "#constant-char"
+        },
+        {
+          "include": "#constant-paren"
+        },
+        {
+          "include": "#constant-bracket"
+        },
+        {
+          "include": "#constant-brace"
+        }
+      ]
+    },
+    "constant-paren": {
+      "begin": "(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#constant-content"
+        }
+      ]
+    },
+    "constant-bracket": {
+      "begin": "(\\[)",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\])",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#constant-content"
+        }
+      ]
+    },
+    "constant-brace": {
+      "begin": "(\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\})",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#constant-content"
+        }
+      ]
+    },
+    "constant-string": {
+      "begin": "(\")",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\")",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.language.quoted.scheme"
+        }
+      ]
+    },
+    "constant-pipe": {
+      "begin": "(\\|)",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\|)",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.language.quoted.scheme"
+        }
+      ]
+    },
+    "constant-char": {
+      "match": "#\\\\(?:alarm|backspace|delete|escape|newline|null|return|space|tab|vtab|page|x[0-9a-fA-F]+|.)(?=$|[\\s()\\[\\];'\\\"`])",
+      "name": "constant.language.quoted.scheme"
+    },
+    "quasiquote-datum": {
+      "patterns": [
+        {
+          "include": "#quoted-string"
+        },
+        {
+          "include": "#quoted-pipe"
+        },
+        {
+          "include": "#quasiquoted-list"
+        },
+        {
+          "include": "#quasiquoted-atom"
+        }
+      ]
+    },
+    "quasiquoted-list": {
+      "patterns": [
+        {
+          "begin": "(`)\\s*((?:#(?:u8|v)?|#&)?\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            },
+            "2": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "name": "constant.language.quoted.scheme",
+          "patterns": [
+            {
+              "include": "#quasi-constant-content"
+            }
+          ]
+        },
+        {
+          "begin": "(`)\\s*(\\[)",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            },
+            "2": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "name": "constant.language.quoted.scheme",
+          "patterns": [
+            {
+              "include": "#quasi-constant-content"
+            }
+          ]
+        },
+        {
+          "begin": "(`)\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            },
+            "2": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "end": "(\\})",
+          "endCaptures": {
+            "1": {
+              "name": "constant.language.quoted.scheme"
+            }
+          },
+          "name": "constant.language.quoted.scheme",
+          "patterns": [
+            {
+              "include": "#quasi-constant-content"
+            }
+          ]
+        }
+      ]
+    },
+    "quasiquoted-atom": {
+      "match": "(`)\\s*(#\\\\(?:alarm|backspace|delete|escape|newline|null|return|space|tab|vtab|page|x[0-9a-fA-F]+|.)(?=$|[\\s()\\[\\];'\\\"`])|[^\\s()\\[\\]{}\\\";,'`|]+)",
+      "name": "constant.language.quoted.scheme"
+    },
+    "quasi-constant-content": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "match": "(?<=[\\s(\\[{])\\.(?=[\\s)\\]}])",
+          "name": "constant.language.quoted.scheme"
+        },
+        {
+          "include": "#unquoted-datum"
+        },
+        {
+          "include": "#constant-string"
+        },
+        {
+          "include": "#constant-pipe"
+        },
+        {
+          "include": "#constant-char"
+        },
+        {
+          "include": "#quasi-constant-paren"
+        },
+        {
+          "include": "#quasi-constant-bracket"
+        },
+        {
+          "include": "#quasi-constant-brace"
+        },
+        {
+          "include": "#quoted-datum"
+        },
+        {
+          "include": "#quasiquote-datum"
+        },
+        {
+          "include": "#quote-punctuation"
+        }
+      ]
+    },
+    "quasi-constant-paren": {
+      "begin": "(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#quasi-constant-content"
+        }
+      ]
+    },
+    "quasi-constant-bracket": {
+      "begin": "(\\[)",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\])",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#quasi-constant-content"
+        }
+      ]
+    },
+    "quasi-constant-brace": {
+      "begin": "(\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "end": "(\\})",
+      "endCaptures": {
+        "1": {
+          "name": "constant.language.quoted.scheme"
+        }
+      },
+      "name": "constant.language.quoted.scheme",
+      "patterns": [
+        {
+          "include": "#quasi-constant-content"
+        }
+      ]
+    },
+    "unquoted-datum": {
+      "patterns": [
+        {
+          "begin": "(,@?)\\s*((?:#(?:u8|v)?|#&)?\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "punctuation.section.expression.begin.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#definition"
+            },
+            {
+              "include": "#definition-curried"
+            },
+            {
+              "include": "#string"
+            },
+            {
+              "include": "#pipe-symbol"
+            },
+            {
+              "include": "#character"
+            },
+            {
+              "include": "#boolean"
+            },
+            {
+              "include": "#number"
+            },
+            {
+              "include": "#shared-label"
+            },
+            {
+              "include": "#quoted-datum"
+            },
+            {
+              "include": "#quasiquote-datum"
+            },
+            {
+              "include": "#box-atom"
+            },
+            {
+              "include": "#vector"
+            },
+            {
+              "include": "#list-paren"
+            },
+            {
+              "include": "#list-bracket"
+            },
+            {
+              "include": "#keyword"
+            },
+            {
+              "include": "#quote-punctuation"
+            },
+            {
+              "include": "#dot"
+            },
+            {
+              "include": "#identifier"
+            }
+          ]
+        },
+        {
+          "begin": "(,@?)\\s*(\\[)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#definition"
+            },
+            {
+              "include": "#definition-curried"
+            },
+            {
+              "include": "#string"
+            },
+            {
+              "include": "#pipe-symbol"
+            },
+            {
+              "include": "#character"
+            },
+            {
+              "include": "#boolean"
+            },
+            {
+              "include": "#number"
+            },
+            {
+              "include": "#shared-label"
+            },
+            {
+              "include": "#quoted-datum"
+            },
+            {
+              "include": "#quasiquote-datum"
+            },
+            {
+              "include": "#box-atom"
+            },
+            {
+              "include": "#vector"
+            },
+            {
+              "include": "#list-paren"
+            },
+            {
+              "include": "#list-bracket"
+            },
+            {
+              "include": "#keyword"
+            },
+            {
+              "include": "#quote-punctuation"
+            },
+            {
+              "include": "#dot"
+            },
+            {
+              "include": "#identifier"
+            }
+          ]
+        },
+        {
+          "begin": "(,@?)\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            }
+          },
+          "end": "(\\})",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#definition"
+            },
+            {
+              "include": "#definition-curried"
+            },
+            {
+              "include": "#string"
+            },
+            {
+              "include": "#pipe-symbol"
+            },
+            {
+              "include": "#character"
+            },
+            {
+              "include": "#boolean"
+            },
+            {
+              "include": "#number"
+            },
+            {
+              "include": "#shared-label"
+            },
+            {
+              "include": "#quoted-datum"
+            },
+            {
+              "include": "#quasiquote-datum"
+            },
+            {
+              "include": "#box-atom"
+            },
+            {
+              "include": "#vector"
+            },
+            {
+              "include": "#list-paren"
+            },
+            {
+              "include": "#list-bracket"
+            },
+            {
+              "include": "#keyword"
+            },
+            {
+              "include": "#quote-punctuation"
+            },
+            {
+              "include": "#dot"
+            },
+            {
+              "include": "#identifier"
+            }
+          ]
+        },
+        {
+          "match": "(,@?)\\s*(#\\\\(?:alarm|backspace|delete|escape|newline|null|return|space|tab|vtab|page|x[0-9a-fA-F]+|.)(?=$|[\\s()\\[\\];'\\\"`]))",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "constant.character.escape.scheme"
+            }
+          }
+        },
+        {
+          "match": "(,@?)\\s*(#(?:t|true)(?=$|[\\s()\\[\\];'\\\"`]))",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "constant.language.boolean.true.scheme"
+            }
+          }
+        },
+        {
+          "match": "(,@?)\\s*(#(?:f|false)(?=$|[\\s()\\[\\];'\\\"`]))",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "constant.language.boolean.false.scheme"
+            }
+          }
+        },
+        {
+          "match": "(,@?)\\s*([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)(?=$|[\\s()\\[\\];'\\\"`])",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.quoted.begin.scheme"
+            },
+            "2": {
+              "name": "variable.other.scheme"
+            }
+          }
+        }
+      ]
+    },
+    "datum-comment-brace": {
+      "begin": "\\{",
+      "end": "\\}",
+      "name": "comment.block.datum.scheme",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#datum-comment"
+        },
+        {
+          "include": "#datum-comment-paren"
+        },
+        {
+          "include": "#datum-comment-bracket"
+        },
+        {
+          "include": "#datum-comment-brace"
+        },
+        {
+          "include": "#datum-comment-string"
+        },
+        {
+          "include": "#datum-comment-pipe"
+        },
+        {
+          "include": "#datum-comment-char"
+        }
+      ]
+    },
+    "datum-comment-string": {
+      "begin": "(\")",
+      "end": "(\")",
+      "name": "comment.block.datum.scheme",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "comment.block.datum.scheme"
+        }
+      ]
+    },
+    "datum-comment-pipe": {
+      "begin": "(\\|)",
+      "end": "(\\|)",
+      "name": "comment.block.datum.scheme",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "comment.block.datum.scheme"
+        }
+      ]
+    },
+    "datum-comment-char": {
+      "match": "#\\\\(?:alarm|backspace|delete|escape|newline|null|return|space|tab|vtab|page|x[0-9a-fA-F]+|.)(?=$|[\\s()\\[\\];'\\\"`])",
+      "name": "comment.block.datum.scheme"
+    },
+    "identifier-constant": {
+      "match": "[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-](?![a-zA-Z0-9!$%&*/:<=>?@^_~.+-])|[+-][a-zA-Z!$%&*/:<=>?@^_~+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]?\\.[a-zA-Z!$%&*/:<=>?@^_~.+-][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*",
+      "name": "constant.language.other.scheme"
     }
   }
 }
