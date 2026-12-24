@@ -208,6 +208,7 @@
       gutter.scrollTop = ta.scrollTop;
     });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
+    ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
     ta.addEventListener('click', updateStatus);
     ta.addEventListener('keyup', updateStatus);
 
@@ -459,6 +460,193 @@
     }
   }
 
+  // Language-sensitive double-click. Plain Text keeps the native word
+  // selection. In grammar mode: double-clicking a bracket selects through its
+  // matching bracket (like Ctrl+Shift+]); double-clicking an "atom" (symbol,
+  // number, boolean, character literal...) selects the whole token that the
+  // grammar's own tokenizer produces for it — the atomic scope prefixes are
+  // declared by the grammar file (atomScopes in scheme.json), not hard-wired.
+  function onEditorDblClick(tab) {
+    var g = grammarForTab(tab);
+    if (!g) return; // plain text mode: nothing to do
+    var ta = tab.textarea;
+    var val = ta.value;
+    var s = ta.selectionStart, en = ta.selectionEnd;
+    var isBr = function (c) {
+      return c === '(' || c === ')' || c === '[' || c === ']' || c === '{' || c === '}';
+    };
+    // --- double-click on a bracket: select the range through its match ---
+    var bp = -1;
+    if (en === s + 1 && isBr(val.charAt(s))) bp = s;            // browser picked the bracket char
+    else if (en === s && isBr(val.charAt(s))) bp = s;          // empty selection on a bracket
+    else if (en === s && s > 0 && isBr(val.charAt(s - 1))) bp = s - 1;
+    if (bp >= 0) {
+      var m = findBracketMatch(val, bp, bracketLineComment(tab));
+      if (m && !m.unmatched && m.b != null) {
+        var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
+        ta.setSelectionRange(lo, hi + 1);
+        updateStatus();
+        updateBracketMatch(tab);
+      }
+      return; // unmatched or in string/comment: keep the browser's selection
+    }
+    // --- double-click on a string quote: select the whole string literal ---
+    if ((en === s + 1 && val.charAt(s) === '"') || (en === s && val.charAt(s) === '"')) {
+      var sm = findStringExtent(tab, s);
+      if (sm) {
+        if (!sm.unmatched) {
+          ta.setSelectionRange(sm.a, sm.b);
+          updateStatus();
+        }
+        return; // unmatched/in-comment quote: keep the browser's selection
+      }
+    }
+    // --- double-click on an atom: extend to the whole atomic token ---
+    var atomScopes = g.json.atomScopes;
+    if (!atomScopes) return;
+    var lineStart = s === 0 ? 0 : val.lastIndexOf('\n', s - 1) + 1;
+    var lineEnd = val.indexOf('\n', en);
+    if (lineEnd === -1) lineEnd = val.length;
+    if (en > lineEnd) return; // multi-line selection: not a plain double-click
+    var line = val.slice(lineStart, lineEnd);
+    var lineIdx = (val.slice(0, lineStart).match(/\n/g) || []).length;
+    var st = (tab.lineCache && tab.lineCache[lineIdx] && tab.lineCache[lineIdx].stateIn) || EMPTY_STATE;
+    var r;
+    try { r = g.tokenizeLine(line, st); } catch (e) { return; }
+    var relS = s - lineStart, relE = en - lineStart;
+    if (relE === relS) relE = relS + 1; // probe the character right of the caret
+    for (var i = 0; i < r.tokens.length; i++) {
+      var t = r.tokens[i];
+      if (t.end <= relS || t.start >= relE) continue; // no overlap with the click
+      var sc = t.scope || '';
+      for (var k = 0; k < atomScopes.length; k++) {
+        if (sc === atomScopes[k] || sc.indexOf(atomScopes[k] + '.') === 0) {
+          ta.setSelectionRange(lineStart + t.start, lineStart + t.end);
+          updateStatus();
+          return;
+        }
+      }
+    }
+    // whitespace, string interior, comment... keep the native selection
+  }
+
+  /* ================= string selection (colorizer-driven) ================= */
+  // TextMate standard scope prefixes the colorizer emits for string
+  // delimiters. Whether something IS a string is decided by the grammar's own
+  // tokenizer — quotes in comments, #\" character literals and escaped
+  // quotes inside strings never produce these tokens.
+  var STR_BEGIN = 'punctuation.definition.string.begin';
+  var STR_END = 'punctuation.definition.string.end';
+
+  function scopeIs(sc, prefix) {
+    return sc === prefix || sc.indexOf(prefix + '.') === 0;
+  }
+
+  // Extent of the string literal the colorizer places at/around offset pos.
+  // Returns {a, b} with [a, b) covering the whole literal including both
+  // quotes, {a, unmatched: true} when the start is detected but the colorizer
+  // finds no closing quote, or null when pos is not on/in a string. Tokenized
+  // line by line, so multiline strings and escaped quotes behave exactly as
+  // colored.
+  function findStringExtent(tab, pos) {
+    var g = grammarForTab(tab);
+    if (!g) return null;
+    var val = tab.textarea.value;
+    if (pos < 0 || pos >= val.length) return null;
+    var lines = val.split('\n');
+    var n = lines.length;
+    var lineIdx = 0, lineStart = 0, i;
+    for (i = 0; i < pos; i++) if (val.charAt(i) === '\n') { lineIdx++; lineStart = i + 1; }
+    var col = pos - lineStart;
+    // tokenize lines 0..lineIdx, remembering tokens and absolute line offsets
+    var infos = new Array(lineIdx + 1);
+    var state = EMPTY_STATE, stateInCur = EMPTY_STATE;
+    var off = 0;
+    for (i = 0; i <= lineIdx; i++) {
+      var r = g.tokenizeLine(lines[i], state);
+      infos[i] = { off: off, tokens: r.tokens };
+      if (i === lineIdx) stateInCur = state;
+      state = r.state;
+      off += lines[i].length + 1;
+    }
+    // token under pos
+    var cur = infos[lineIdx];
+    var tok = null, t;
+    for (t = 0; t < cur.tokens.length; t++) {
+      if (cur.tokens[t].start <= col && col < cur.tokens[t].end) { tok = cur.tokens[t]; break; }
+    }
+    if (!tok) return null;
+    var sc = tok.scope || '';
+    var kind = scopeIs(sc, STR_BEGIN) ? 'begin'
+             : scopeIs(sc, STR_END) ? 'end' : null;
+    if (!kind) {
+      // Not a quote token: inside the literal if the colorizer's tokenizer
+      // state at pos is a string (covers content and in-string escapes).
+      var pre = g.tokenizeLine(lines[lineIdx].slice(0, col), stateInCur);
+      var stk = pre.state && pre.state.stack;
+      var top = stk && stk.length ? stk[stk.length - 1] : null;
+      if (top && top.rule && typeof top.rule.name === 'string' &&
+          top.rule.name.indexOf('string.') === 0) kind = 'content';
+    }
+    if (!kind) return null;
+    // ---- locate the opening quote token ----
+    var aTok = null, aLine = -1;
+    if (kind === 'begin') { aTok = tok; aLine = lineIdx; }
+    else {
+      for (i = lineIdx; i >= 0 && aLine < 0; i--) {
+        var btoks = infos[i].tokens;
+        var limit = (i === lineIdx) ? col : lines[i].length + 1;
+        for (t = btoks.length - 1; t >= 0; t--) {
+          if (btoks[t].end <= limit && scopeIs(btoks[t].scope || '', STR_BEGIN)) {
+            aTok = btoks[t]; aLine = i; break;
+          }
+        }
+      }
+    }
+    if (!aTok) return null;
+    var a = infos[aLine].off + aTok.start;
+    // ---- locate the closing quote token ----
+    var bTok = null, bLine = -1;
+    if (kind === 'end') { bTok = tok; bLine = lineIdx; }
+    else {
+      var startCol = (kind === 'begin') ? aTok.end : col;
+      var toks2 = cur.tokens;
+      for (t = 0; t < toks2.length; t++) {
+        if (toks2[t].start >= startCol && scopeIs(toks2[t].scope || '', STR_END)) {
+          bTok = toks2[t]; bLine = lineIdx; break;
+        }
+      }
+      if (!bTok) { // continue on following lines, carrying the tokenizer state
+        var fwState = state, fwOff = off;
+        for (i = lineIdx + 1; i < n && !bTok; i++) {
+          var r2 = g.tokenizeLine(lines[i], fwState);
+          fwState = r2.state;
+          for (t = 0; t < r2.tokens.length; t++) {
+            if (scopeIs(r2.tokens[t].scope || '', STR_END)) {
+              bTok = r2.tokens[t]; bLine = i; infos[i] = { off: fwOff, tokens: r2.tokens }; break;
+            }
+          }
+          fwOff += lines[i].length + 1;
+        }
+      }
+    }
+    if (!bTok) return { a: a, unmatched: true };
+    return { a: a, b: infos[bLine].off + bTok.end };
+  }
+
+  // Ctrl+Shift+[: select the whole string literal at/in which the caret sits.
+  function selectString(tab) {
+    var ta = tab.textarea;
+    var pos = ta.selectionStart;
+    var m = findStringExtent(tab, pos);
+    if (!m && pos > 0) m = findStringExtent(tab, pos - 1);
+    if (!m) { setMessage('No string at the caret'); return; }
+    if (m.unmatched) { setMessage('String has no closing quote'); return; }
+    ta.focus();
+    ta.setSelectionRange(m.a, m.b);
+    updateStatus();
+  }
+
   function selectToMatchingBracket(tab) {
     var ta = tab.textarea;
     var m = findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
@@ -569,6 +757,7 @@
       out += '<div class="l">' + (htmlLines[k] || ' ') + '</div>';
     }
     tab.codeEl.innerHTML = out;
+    syncScrollPad(tab);
     tab.pre.scrollTop = tab.textarea.scrollTop;
     tab.pre.scrollLeft = tab.textarea.scrollLeft;
     updateGutter(tab);
@@ -577,11 +766,39 @@
 
   function updateGutter(tab) {
     var count = tab.textarea.value.split('\n').length;
-    if (count === tab.lineCount) return;
-    tab.lineCount = count;
-    var s = '';
-    for (var i = 1; i <= count; i++) s += i + '\n';
-    tab.gutter.textContent = s;
+    // In word-wrap mode one logical line can span several visual rows, so the
+    // gutter numbers must be laid out to the measured heights of the
+    // highlight layer's rows (requires real layout; falls back to plain text
+    // when heights are unavailable, e.g. under jsdom).
+    var heights = null;
+    if (settings.wordWrap) {
+      var ldivs = tab.codeEl.children;
+      if (count > 0 && ldivs.length === count && ldivs[0].offsetHeight > 0) {
+        heights = [];
+        for (var i = 0; i < ldivs.length; i++) heights.push(ldivs[i].offsetHeight);
+      }
+    }
+    if (!heights) {
+      if (count === tab.lineCount && !tab._gutterMeasured) return;
+      tab.lineCount = count;
+      tab._gutterMeasured = false;
+      var s = '';
+      for (var j = 1; j <= count; j++) s += j + '\n';
+      tab.gutter.textContent = s;
+    } else {
+      tab.lineCount = count;
+      tab._gutterMeasured = true;
+      var g = tab.gutter;
+      g.textContent = '';
+      for (var k = 0; k < count; k++) {
+        var d = document.createElement('div');
+        d.className = 'gl';
+        d.style.height = heights[k] + 'px';
+        d.textContent = String(k + 1);
+        g.appendChild(d);
+      }
+    }
+    tab.gutter.scrollTop = tab.textarea.scrollTop;
   }
 
   function onTabInput(tab, e) {
@@ -611,10 +828,26 @@
     tab.wrapEl.classList.toggle('wrap', settings.wordWrap);
     tab.textarea.setAttribute('wrap', settings.wordWrap ? 'soft' : 'off');
     tab.gutter.classList.toggle('hidden', !settings.lineNumbers);
+    syncScrollPad(tab);
+    updateGutter(tab);
+  }
+
+  // In word-wrap mode the textarea shows a classic scrollbar which narrows its
+  // wrapping width; pad the highlight layer by the same amount so both layers
+  // wrap at identical positions (otherwise they drift apart line by line).
+  function syncScrollPad(tab) {
+    var ta = tab.textarea;
+    var sbw = ta.offsetWidth - ta.clientWidth;
+    if (sbw < 0) sbw = 0;
+    tab.pre.style.paddingRight = (8 + sbw) + 'px';
   }
 
   function applySettings() {
     document.documentElement.style.setProperty('--editor-font-size', settings.fontSize + 'px');
+    // Integer line height keeps the textarea, the highlight layer and the
+    // gutter in exact vertical lock-step (see style.css).
+    document.documentElement.style.setProperty('--editor-line-height',
+      Math.round(settings.fontSize * 1.35) + 'px');
     document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
     for (var i = 0; i < tabs.length; i++) applySettingsToTab(tabs[i]);
     applyTheme();
@@ -990,6 +1223,7 @@
       case 'undo': tab.textarea.focus(); undo(tab); break;
       case 'redo': tab.textarea.focus(); redo(tab); break;
       case 'selectmatch': selectToMatchingBracket(tab); break;
+      case 'selectstring': selectString(tab); break;
       case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
       case 'copy': tab.textarea.focus(); document.execCommand('copy'); break;
       case 'paste':
@@ -1045,6 +1279,7 @@
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (activeTab) undo(activeTab); }
       else if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); if (activeTab) redo(activeTab); }
       else if (mod && e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) selectToMatchingBracket(activeTab); }
+      else if (mod && e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) selectString(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
@@ -1076,6 +1311,17 @@
         var buf = await file.arrayBuffer();
         var dec = decodeBytes(new Uint8Array(buf));
         createTab({ title: file.name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+      }
+    });
+  }
+
+  function initLayoutResync() {
+    // Window resizing changes wrap widths and scrollbar presence; keep the
+    // highlight layer, gutter and textarea aligned.
+    window.addEventListener('resize', function () {
+      for (var i = 0; i < tabs.length; i++) {
+        syncScrollPad(tabs[i]);
+        updateGutter(tabs[i]);
       }
     });
   }
@@ -1125,6 +1371,7 @@
     initKeys();
     initFindBar();
     initDragDrop();
+    initLayoutResync();
     initUnloadGuard();
     document.getElementById('newtab').addEventListener('click', cmdNew);
 

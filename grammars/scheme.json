@@ -12,6 +12,15 @@
     "sld"
   ],
   "lineComment": ";",
+  "atomScopes": [
+    "variable.other",
+    "variable.parameter",
+    "support.function.newdef",
+    "keyword.control",
+    "constant.numeric",
+    "constant.language",
+    "constant.character"
+  ],
   "brackets": [
     [
       "(",

@@ -8,6 +8,12 @@
   --ui-font: "Segoe UI", Tahoma, Arial, sans-serif;
   --editor-font: Consolas, "Courier New", monospace;
   --editor-font-size: 14px;
+  /* Line height MUST be an integer pixel value and identical on the gutter,
+     the highlight layer and the textarea: fractional values (e.g. 1.35 x 14px
+     = 18.9px) get rounded differently by the textarea's internal editor and
+     the pre's divs, making caret and rendered text drift apart over hundreds
+     of lines. applySettings() recomputes this whenever the font size changes. */
+  --editor-line-height: 19px;
   --gutter-bg: #f7f7f7;
   --gutter-text: #999;
 }
@@ -107,30 +113,58 @@ body {
 .gutter {
   flex: 0 0 auto; background: var(--gutter-bg); color: var(--gutter-text);
   text-align: right; padding: 4px 6px 4px 10px; overflow: hidden;
+  /* extra invisible scroll range — see .code-wrap pre below */
+  padding-bottom: calc(4px + 2 * var(--editor-line-height) + 24px);
   font-family: var(--editor-font); font-size: var(--editor-font-size);
-  line-height: 1.35; user-select: none; border-right: 1px solid #e5e5e5;
+  line-height: var(--editor-line-height);
+  font-variant-ligatures: none; font-kerning: none;
+  user-select: none; border-right: 1px solid #e5e5e5;
   white-space: pre;
 }
+.gutter .gl { overflow: hidden; }
 .gutter.hidden { display: none; }
 .code-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
 .code-wrap pre, .code-wrap textarea {
   position: absolute; inset: 0; margin: 0; border: 0; outline: none;
   padding: 4px 8px;
   font-family: var(--editor-font); font-size: var(--editor-font-size);
-  line-height: 1.35; tab-size: 4;
+  line-height: var(--editor-line-height); tab-size: 4;
+  font-variant-ligatures: none; font-kerning: none;
   white-space: pre; overflow: auto;
-  word-wrap: normal;
+  word-wrap: normal; overflow-wrap: normal;
 }
-.code-wrap.wrap pre, .code-wrap.wrap textarea { white-space: pre-wrap; word-wrap: break-word; }
-.code-wrap pre { z-index: 1; pointer-events: none; overflow: hidden; }
+/* the UA stylesheet forces monospace on <code>; keep it identical to the
+   textarea's font so glyph widths match exactly */
+.code-wrap pre code { font: inherit; font-family: inherit; letter-spacing: inherit; }
+/* exact integer-height rows in the highlight layer (no-wrap mode) */
+.code-wrap pre .l { height: var(--editor-line-height); }
+.code-wrap.wrap pre .l { height: auto; }
+.code-wrap.wrap pre, .code-wrap.wrap textarea {
+  white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
+}
+.code-wrap pre {
+  z-index: 1; pointer-events: none; overflow: hidden;
+  /* The textarea can scroll further than its plain content height: Chromium
+     textareas allow about one extra line past the end, and a horizontal
+     scrollbar (long lines) shrinks their client height, extending the range
+     further. The pre and the gutter have no scrollbars, so without extra
+     scroll range they clamp early near the end of the file and the rendered
+     text ends up to a line above the caret / selection. The extra bottom
+     padding is invisible (overflow: hidden) and simply guarantees
+     pre.scrollTop can always equal textarea.scrollTop. */
+  padding-bottom: calc(4px + 2 * var(--editor-line-height) + 24px);
+}
 .code-wrap textarea {
   z-index: 2; resize: none; background: transparent; color: transparent;
   caret-color: #000;
 }
-.code-wrap textarea::selection { background: rgba(0,120,215,.35); color: transparent; }
-/* plain mode (no grammar): normal visible text */
+.code-wrap:not(.plain) textarea::selection { background: rgba(0,120,215,.35); color: transparent; }
+/* plain mode (no grammar, or very large files): the textarea itself paints the
+   text, so keep the default opaque-selection look with readable text */
 .code-wrap.plain pre { display: none; }
 .code-wrap.plain textarea { color: inherit; background: #fff; }
+.code-wrap.plain textarea::selection { background: #0078d7; color: #fff; }
+body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #fff; }
 
 /* --- status bar --- */
 #statusbar {
