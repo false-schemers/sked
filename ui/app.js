@@ -30,6 +30,7 @@
     wordWrap: false,
     lineNumbers: true,
     statusBar: true,
+    selectionEmbellishment: false,
     indentSize: 2
   };
   var findState = { visible: false, withReplace: false };
@@ -64,7 +65,8 @@
       var m = parseInt(raw, 10);
       return (m === 2 || m === 4 || m === 8) ? m : undefined;
     }
-    if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar') {
+    if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
+        key === 'selectionEmbellishment') {
       if (raw === 'true' || raw === '1') return true;
       if (raw === 'false' || raw === '0') return false;
       return undefined;
@@ -976,6 +978,13 @@
     tab.wrapEl.classList.toggle('wrap', settings.wordWrap);
     tab.textarea.setAttribute('wrap', settings.wordWrap ? 'soft' : 'off');
     tab.gutter.classList.toggle('hidden', !settings.lineNumbers);
+    // Edge/Chromium show a "Rewrite with Copilot"/dictate affordance on
+    // text selections in editable fields unless writing suggestions are
+    // turned off; the HTML writingsuggestions attribute is the standard
+    // switch for that. Default: suppressed. The View menu's "Selection
+    // Embellishment" item flips it.
+    if (settings.selectionEmbellishment) tab.textarea.removeAttribute('writingsuggestions');
+    else tab.textarea.setAttribute('writingsuggestions', 'false');
     syncScrollPad(tab);
     updateGutter(tab);
   }
@@ -997,6 +1006,11 @@
     document.documentElement.style.setProperty('--editor-line-height',
       Math.round(settings.fontSize * 1.35) + 'px');
     document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
+    var finps = document.querySelectorAll('#findbar input');
+    for (var j = 0; j < finps.length; j++) {
+      if (settings.selectionEmbellishment) finps[j].removeAttribute('writingsuggestions');
+      else finps[j].setAttribute('writingsuggestions', 'false');
+    }
     for (var i = 0; i < tabs.length; i++) applySettingsToTab(tabs[i]);
     applyTheme();
     saveSettings();
@@ -1034,6 +1048,7 @@
         input.type = 'text';
         input.className = 'sked-dialog-input';
         input.value = opts.value == null ? '' : String(opts.value);
+        if (!settings.selectionEmbellishment) input.setAttribute('writingsuggestions', 'false');
         box.appendChild(input);
       }
       var btns = document.createElement('div');
@@ -1482,6 +1497,7 @@
           if (menu.dataset.menu === 'language') buildLanguageMenu(menu);
           if (menu.dataset.menu === 'theme') buildThemeMenu(menu);
           if (menu.dataset.menu === 'format') buildFormatMenu(menu);
+          if (menu.dataset.menu === 'view') buildViewMenu(menu);
           if (menu.dataset.menu === 'file') { buildNewMenu(); buildRecentMenu(); }
           menu.classList.add('open');
         }
@@ -1552,6 +1568,23 @@
     }
   }
 
+  function buildViewMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    function add(cmd, label, on) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cmd = cmd;
+      if (on) b.className = 'check';
+      b.textContent = label;
+      dd.appendChild(b);
+    }
+    add('linenumbers', 'Line Numbers', settings.lineNumbers);
+    add('statusbar', 'Status Bar', settings.statusBar);
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    add('selembell', 'Selection Embellishment', settings.selectionEmbellishment);
+  }
+
   function buildFormatMenu(menu) {
     var dd = menu.querySelector('.menu-dropdown');
     dd.innerHTML = '';
@@ -1582,7 +1615,7 @@
 
   function runCommand(cmd) {
     var tab = activeTab;
-    if (!tab && ['new', 'open', 'about'].indexOf(cmd) === -1 &&
+    if (!tab && ['new', 'open', 'about', 'selembell'].indexOf(cmd) === -1 &&
         cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
@@ -1646,6 +1679,13 @@
       case 'fontsmaller': settings.fontSize = Math.max(8, settings.fontSize - 1); applySettings(); break;
       case 'linenumbers': settings.lineNumbers = !settings.lineNumbers; applySettings(); break;
       case 'statusbar': settings.statusBar = !settings.statusBar; applySettings(); break;
+      case 'selembell':
+        settings.selectionEmbellishment = !settings.selectionEmbellishment;
+        applySettings();
+        setMessage(settings.selectionEmbellishment
+          ? 'Selection embellishment on — the browser may show its selection popups'
+          : 'Selection embellishment off — browser selection popups suppressed');
+        break;
       case 'about':
         showAlert('Sked — a Notepad-like tabbed editor with syntax coloring.\n\n' +
                   'C99 + WebUI shell, zero-dependency JS frontend.\n' +
