@@ -28,6 +28,12 @@ static int g_nsettings = 0;
 static char *g_recent[SKED_RECENT_MAX];
 static int g_nrecent = 0;
 
+#define SKED_SELECTION_MAX 64
+/* Raw [selection] lines, stored verbatim (comments included) and in order,
+ * so hand-written command definitions and their comments survive rewrites. */
+static char *g_selection[SKED_SELECTION_MAX];
+static int g_nselection = 0;
+
 static char g_store[CONFIG_PATH_MAX] = "";
 
 /* ---------------- small helpers ---------------- */
@@ -77,6 +83,8 @@ static void clear_all(void) {
     g_nsettings = 0;
     for (i = 0; i < g_nrecent; i++) free(g_recent[i]);
     g_nrecent = 0;
+    for (i = 0; i < g_nselection; i++) free(g_selection[i]);
+    g_nselection = 0;
 }
 
 /* ---------------- save / load ---------------- */
@@ -85,6 +93,8 @@ static void save(void) {
     FILE *f;
     int i;
     if (!g_store[0]) return; /* memory-only mode */
+    f = fopen_utf8(g_store, "rb");
+    if (f) { fclose(f); config_reload_selection(); } /* never clobber hand edits */
     f = fopen_utf8(g_store, "wb");
     if (!f) return;          /* persistence is best-effort, never fatal */
     fputs("# Sked configuration file\n"
@@ -92,7 +102,8 @@ static void save(void) {
           "# Sked reads this file at startup and rewrites it when you change\n"
           "# settings in the editor. To change settings by hand, edit the\n"
           "# values below and restart Sked. Unknown keys are preserved when\n"
-          "# the editor writes the file; hand-written comments are not.\n"
+          "# the editor writes the file; hand-written comments are not —\n"
+          "# except inside [selection], which is kept exactly as written.\n"
           "#\n"
           "# [settings] keys (all values are strings):\n"
           "#   theme        file name of a stylesheet in themes/\n"
@@ -104,6 +115,20 @@ static void save(void) {
           "#   statusBar    true | false\n"
           "#   selectionEmbellishment  true | false (allow the browser's\n"
           "#                selection popups, e.g. Rewrite with Copilot)\n"
+          "#   selectionTimeout  seconds an external [selection] command\n"
+          "#                may run before it is killed (0 = no limit)\n"
+          "#\n"
+          "# [selection] configures the Selection menu, one command per line\n"
+          "# (this section is preserved verbatim, comments included):\n"
+          "#   <id>: <Menu Name> [<Shortcut>] = <definition>\n"
+          "# The id is a number starting from 0 and sets the menu order;\n"
+          "# the shortcut is optional, shown as written and bound as that\n"
+          "# key combo, e.g. [Ctrl+Alt+U]; the definition is either a\n"
+          "# predefined symbol — lowercase, uppercase, titlecase, trim-eol,\n"
+          "# trim, sort-asc, sort-desc, reverse-lines — or an external\n"
+          "# command line in double quotes (a filter: the selection is sent\n"
+          "# to its stdin and its stdout replaces the selection), e.g.\n"
+          "#   2: Sort numeric [Ctrl+Alt+S] = \"sort -n\"\n"
           "#\n"
           "# [recent] holds the Open Recent list, one path per line,\n"
           "# most recently used first (at most 10); the editor manages it.\n"
@@ -111,16 +136,61 @@ static void save(void) {
     fputs("[settings]\n", f);
     for (i = 0; i < g_nsettings; i++)
         fprintf(f, "%s = %s\n", g_settings[i].key, g_settings[i].value);
+    fputs("\n[selection]\n", f);
+    for (i = 0; i < g_nselection; i++)
+        fprintf(f, "%s\n", g_selection[i]);
     fputs("\n[recent]\n", f);
     for (i = 0; i < g_nrecent; i++)
         fprintf(f, "%s\n", g_recent[i]);
     fclose(f);
 }
 
+/* Re-read ONLY the [selection] section from the store file. Hand edits to
+ * the section therefore show up live (the UI re-reads the config whenever
+ * the Selection menu opens), and a settings/recent rewrite can never
+ * clobber freshly hand-written command lines. If the file cannot be read,
+ * what is in memory stays (e.g. the first-run seeds before the file
+ * exists); a file without a [selection] section yields an empty list. */
+void config_reload_selection(void) {
+    FILE *f;
+    char line[CONFIG_PATH_MAX];
+    int section = 0, first = 1, n = 0, i;
+    char *tmp[SKED_SELECTION_MAX];
+    if (!g_store[0]) return;
+    f = fopen_utf8(g_store, "rb");
+    if (!f) return;
+    while (fgets(line, (int)sizeof line, f)) {
+        char *s = line;
+        if (first) {
+            first = 0;
+            if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB &&
+                (unsigned char)s[2] == 0xBF) s += 3;
+        }
+        s = trim(s);
+        if (!*s) continue;
+        if (*s == '[') {
+            if (strcmp(s, "[settings]") == 0) section = 1;
+            else if (strcmp(s, "[recent]") == 0) section = 2;
+            else if (strcmp(s, "[selection]") == 0) section = 3;
+            else section = 0;
+            continue;
+        }
+        if (section == 3 && n < SKED_SELECTION_MAX) {
+            char *copy = rdup(s);
+            if (!copy) break;
+            tmp[n++] = copy;
+        }
+    }
+    fclose(f);
+    for (i = 0; i < g_nselection; i++) free(g_selection[i]);
+    for (i = 0; i < n; i++) g_selection[i] = tmp[i];
+    g_nselection = n;
+}
+
 static int load(void) {
     FILE *f;
     char line[CONFIG_PATH_MAX];
-    int section = 0; /* 0 = none yet, 1 = settings, 2 = recent */
+    int section = 0; /* 0 = none yet, 1 = settings, 2 = recent, 3 = selection */
     int first = 1;
     clear_all();
     if (!g_store[0]) return 0;
@@ -135,11 +205,22 @@ static int load(void) {
                 (unsigned char)s[2] == 0xBF) s += 3;
         }
         s = trim(s);
-        if (!*s || *s == '#' || *s == ';') continue;
+        if (!*s) continue;
         if (*s == '[') {
             if (strcmp(s, "[settings]") == 0) section = 1;
             else if (strcmp(s, "[recent]") == 0) section = 2;
+            else if (strcmp(s, "[selection]") == 0) section = 3;
             else section = 0; /* unknown section: ignored on read */
+            continue;
+        }
+        if (*s == '#' || *s == ';') {
+            /* comments are dropped everywhere except inside [selection],
+               which the editor preserves verbatim */
+            if (section == 3 && g_nselection < SKED_SELECTION_MAX) {
+                char *copy = rdup(s);
+                if (!copy) break;
+                g_selection[g_nselection++] = copy;
+            }
             continue;
         }
         if (section == 1) {
@@ -167,6 +248,13 @@ static int load(void) {
                 if (!copy) break;
                 g_recent[g_nrecent++] = copy;
             }
+        } else if (section == 3) {
+            /* stored verbatim, comments included, order preserved */
+            if (*s && g_nselection < SKED_SELECTION_MAX) {
+                char *copy = rdup(s);
+                if (!copy) break;
+                g_selection[g_nselection++] = copy;
+            }
         }
     }
     fclose(f);
@@ -174,6 +262,18 @@ static int load(void) {
 }
 
 /* ---------------- public API ---------------- */
+
+/* First run (no config file yet): seed the [selection] section with the
+ * two default transforms and create the file. The defaults live in the
+ * GENERATED FILE only — the editor itself hardwires nothing: an existing
+ * config without a [selection] section gets an empty Selection menu. */
+void config_defaults_first_run(void) {
+    if (g_nselection == 0 && g_nsettings == 0 && g_nrecent == 0) {
+        g_selection[g_nselection++] = rdup("0: Convert to lowercase = lowercase");
+        g_selection[g_nselection++] = rdup("1: Convert to UPPERCASE = uppercase");
+        save();
+    }
+}
 
 int config_init(const char *store_path) {
     if (store_path && *store_path) {
@@ -358,6 +458,27 @@ char *config_settings_json(void) {
         if (!ok_) { free(out); return NULL; }
     }
     if (!jappend(&out, &used, &cap, "}")) { free(out); return NULL; }
+    out[used] = '\0';
+    return out;
+}
+
+char *config_selection_json(void) {
+    size_t cap = 128, used = 1;
+    char *out = (char *)malloc(cap);
+    int i;
+    if (!out) return NULL;
+    out[0] = '[';
+    for (i = 0; i < g_nselection; i++) {
+        char *esc = json_escape(g_selection[i]);
+        int ok_;
+        if (!esc) { free(out); return NULL; }
+        if (i > 0 && !jappend(&out, &used, &cap, ",")) { free(esc); free(out); return NULL; }
+        ok_ = jappend(&out, &used, &cap, "\"") && jappend(&out, &used, &cap, esc) &&
+              jappend(&out, &used, &cap, "\"");
+        free(esc);
+        if (!ok_) { free(out); return NULL; }
+    }
+    if (!jappend(&out, &used, &cap, "]")) { free(out); return NULL; }
     out[used] = '\0';
     return out;
 }

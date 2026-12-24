@@ -34,6 +34,24 @@ Sked is a portable text editor prototype:
   other's recovery data. **File → Exit** (`Ctrl+Q`) closes the app through
   Sked's own dialog instead: it lists the unsaved files and offers
   Save All / Discard All / Cancel.
+- **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
+  Matching Bracket, Select String or `|Symbol|`, followed by commands
+  configured in the `[selection]` section of the config file, enabled only
+  when the selection is nonempty. Each config line has the form
+  `<id>: <Menu Name> [<Shortcut>] = <definition>`, where the id is a number
+  starting from 0 that sets the menu order, the optional shortcut is shown
+  exactly as written and bound as that key combo (e.g. `[Ctrl+Alt+U]`), and
+  the definition is either a predefined symbol — `lowercase`, `uppercase`,
+  `titlecase`, `trim-eol`, `trim`, `sort-asc`, `sort-desc`, `reverse-lines` —
+  or an external command line in double quotes (filters: the selection is
+  sent to the command's stdin and its stdout replaces the selection; coming
+  in the next phase, the lines are already accepted and listed). A transform
+  replaces the selection as a single undo step and keeps the result
+  selected. The two default commands are written into `~/.skedrc` when it is
+  created for the first time — nothing is hardwired: an empty or missing
+  `[selection]` section yields no commands. The section is preserved
+  verbatim (comments included) and hand edits show up the next time the
+  menu opens, without a restart.
 - **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at
   the caret (brackets inside strings, `|pipe-quoted symbols|` and comments
   are ignored — vertical bars act as double quotes for symbols; unmatched
@@ -143,6 +161,16 @@ indentSize = 2             # Tab/Shift-Tab indent: 2, 4 or 8 spaces
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
+selectionTimeout = 20     # seconds an external [selection] command may run
+                          # before it is killed (0 = no limit)
+
+[selection]               # Selection menu commands, one per line, verbatim
+0: Convert to lowercase = lowercase
+1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
+                          # <id>: <Menu Name> [<Shortcut>] = <symbol>
+                          # symbols: lowercase, uppercase, titlecase,
+                          # trim-eol, trim, sort-asc, sort-desc, reverse-lines
+                          # or = "command line" (external filter)
 selectionEmbellishment = false  # true allows the browser's selection
                                 # popups (e.g. Rewrite with Copilot)
 

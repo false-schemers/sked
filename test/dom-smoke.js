@@ -379,7 +379,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   schemeBtn3.dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(50);
   ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'back in Scheme mode for string tests');
-  ok(!!q('.menu[data-menu=edit] .menu-dropdown [data-cmd=selectstring]'), 'Edit menu has Select String entry');
+  ok(!!q('.menu[data-menu=selection] .menu-dropdown [data-cmd=selectstring]'), 'Selection menu has Select String entry');
 
   await typeIn('(display "foo bar" x)');
   // (display "foo bar" x): opening " at 9, closing " at 17, literal = 9..18
@@ -868,6 +868,98 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(Array.isArray(remirrored) && remirrored.length === 1 && remirrored[0].title === 'restored-1.scm',
      'the restored buffer is re-mirrored by its new owner (persistence chain intact)');
   await window.fetch('/api/recovery', { method: 'POST', body: '' }); // clean up
+
+  // --- Selection menu (phase 1): fixed group + configured transforms ---
+  const menuOrder = qa('.menu').map(m => m.dataset.menu);
+  ok(menuOrder.indexOf('selection') === menuOrder.indexOf('edit') + 1, 'Selection menu sits immediately right of Edit');
+  const editCmds = [...q('.menu[data-menu=edit]').querySelectorAll('.menu-dropdown button')].map(b => b.dataset.cmd);
+  ok(editCmds.indexOf('selectall') === -1 && editCmds.indexOf('selectmatch') === -1 && editCmds.indexOf('selectstring') === -1,
+     'Select All / bracket / string selection moved out of the Edit menu');
+  // configure the [selection] section through the dev backend
+  await window.fetch('/api/selection', { method: 'POST', body: JSON.stringify(
+    ['2: Sort Lines A→Z = sort-asc', '0: Convert to lowercase = lowercase',
+     '1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase', '# a comment', '3: Reverse (external) = "rev"']) });
+  const selMenu = q('.menu[data-menu=selection]');
+  const openSelMenu = async () => {
+    selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+    await sleep(80); // includes the async config refresh
+  };
+  const selItems = () => [...selMenu.querySelectorAll('.menu-dropdown button')];
+  await openSelMenu();
+  let items = selItems();
+  const labels = items.map(b => b.textContent.replace(/Ctrl\+Shift\+\]|Ctrl\+Shift\+\[|Ctrl\+Alt\+U|Ctrl\+A/g, '').trim());
+  ok(labels.join('|') === 'Select All|Select to Matching Bracket|Select String or |Symbol||Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse (external)',
+     'Selection menu shows fixed group + configured commands in ascending id order (' + labels.join('|') + ')');
+  ok(items.some(b => /Convert to UPPERCASE/.test(b.textContent) && /Ctrl\+Alt\+U/.test(b.textContent)),
+     'the configured shortcut is shown in the menu exactly as written');
+  ok(items[0].disabled !== true, 'Select All enabled with a tab open');
+  const transformBtns = items.slice(3);
+  ok(transformBtns.length === 4 && transformBtns.every(b => b.disabled), 'configured commands disabled while the selection is empty');
+  selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true })); // close
+  await sleep(30);
+  // prepare a selection and run a transform
+  const taS = q('.editor-surface.active textarea');
+  taS.value = 'Beta\nalpha';
+  taS.dispatchEvent(new window.Event('input', { bubbles: true })); // so undo tracks it
+  taS.setSelectionRange(0, taS.value.length);
+  await sleep(50);
+  await openSelMenu();
+  items = selItems();
+  ok(items.slice(3).every(b => !b.disabled), 'configured commands enabled with a nonempty selection');
+  items.find(b => /UPPERCASE/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  ok(taS.value === 'BETA\nALPHA', 'Convert to UPPERCASE transformed the selection');
+  ok(taS.selectionStart === 0 && taS.selectionEnd === taS.value.length, 'result stays selected');
+  ok(/UPPERCASE applied/.test(q('#st-msg').textContent), 'status bar confirms the transform');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(60);
+  ok(taS.value === 'Beta\nalpha', 'one undo step restores the original text');
+  // the configured keyboard shortcut: fires with a nonempty selection...
+  taS.setSelectionRange(0, taS.value.length);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'u', code: 'KeyU', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
+  await sleep(60);
+  ok(taS.value === 'BETA\nALPHA', 'Ctrl+Alt+U binding applies the UPPERCASE command');
+  taS.setSelectionRange(1, 1); // empty selection: the binding must stay silent
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'u', code: 'KeyU', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
+  await sleep(40);
+  ok(taS.value === 'BETA\nALPHA', 'selection shortcut does nothing when the selection is empty');
+  // Select All from the Selection menu
+  taS.setSelectionRange(0, 0);
+  await openSelMenu();
+  selItems().find(b => b.dataset.cmd === 'selectall').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(40);
+  ok(taS.selectionStart === 0 && taS.selectionEnd === taS.value.length, 'Select All selects the whole buffer');
+  // custom label transform works and sorts
+  taS.value = 'zeta\nalpha\nMid';
+  taS.setSelectionRange(0, taS.value.length);
+  await sleep(30);
+  await openSelMenu();
+  selItems().find(b => /Sort Lines A→Z/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(60);
+  ok(taS.value === 'Mid\nalpha\nzeta', 'custom-labelled sort transform applied');
+  // external command line: parsed and listed; execution arrives in the next phase
+  taS.setSelectionRange(0, taS.value.length);
+  await sleep(30);
+  await openSelMenu();
+  const beforeExt = taS.value;
+  selItems().find(b => /Reverse \(external\)/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(40);
+  ok(/next Sked version/.test(q('#st-msg').textContent) && taS.value === beforeExt,
+     'external command line is listed and reports that filters arrive in the next phase');
+  // empty config -> no transform group at all (nothing is hardwired)
+  await window.fetch('/api/selection', { method: 'POST', body: JSON.stringify([]) });
+  taS.setSelectionRange(0, taS.value.length);
+  await openSelMenu();
+  ok(selItems().length === 3, 'an empty [selection] section yields only the fixed group (no hardwired defaults)');
+  selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true })); // close
+  await sleep(30);
+  // legacy phase-1 lines are still accepted (auto-numbered after explicit ids)
+  await window.fetch('/api/selection', { method: 'POST', body: JSON.stringify(['lowercase', '1: Sort Lines = sort-asc']) });
+  await openSelMenu();
+  ok(selItems().length === 5 && /Sort Lines/.test(selItems()[3].textContent) && /Convert to lowercase/.test(selItems()[4].textContent),
+     'legacy bare-symbol lines still work, auto-numbered after explicit ids (got: ' + selItems().map(b => b.textContent).join('|') + ')');
+  selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
 
   console.log('\n' + (checks - failures) + '/' + checks + ' DOM smoke checks passed');
   process.exit(failures ? 1 : 0);

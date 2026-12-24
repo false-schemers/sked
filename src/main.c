@@ -449,21 +449,24 @@ static void cb_recent_clear(webui_event_t *e) {
 }
 
 static void cb_get_config(webui_event_t *e) {
+    config_reload_selection(); /* hand-edited [selection] lines show up live */
     char *settings = config_settings_json();
     char *recent = config_recent_json();
+    char *selection = config_selection_json();
     char *path = json_escape(config_path());
     size_t len = (settings ? strlen(settings) : 2) + (recent ? strlen(recent) : 2) +
-                 (path ? strlen(path) : 0) + 64;
+                 (selection ? strlen(selection) : 2) +
+                 (path ? strlen(path) : 0) + 80;
     char *json = (char *)malloc(len);
-    if (!settings || !recent || !path || !json) {
-        free(settings); free(recent); free(path); free(json);
+    if (!settings || !recent || !selection || !path || !json) {
+        free(settings); free(recent); free(selection); free(path); free(json);
         webui_return_string(e, "{\"ok\":false}");
         return;
     }
-    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s}",
-             path, settings, recent);
+    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"selection\":%s}",
+             path, settings, recent, selection);
     webui_return_string(e, json);
-    free(settings); free(recent); free(path); free(json);
+    free(settings); free(recent); free(selection); free(path); free(json);
 }
 
 /* ---------------- unsaved-buffer recovery ----------------
@@ -864,9 +867,11 @@ int main(int argc, char **argv) {
         config_store_path(store, sizeof store);
         had_config = config_init(store);
         if (!had_config) {
-            /* first run with the config file: pull in the old MRU list */
+            /* first run with the config file: pull in the old MRU list and
+               create ~/.skedrc with the default [selection] commands */
             legacy_recent_path(legacy, sizeof legacy);
             if (legacy[0]) config_import_recent_file(legacy);
+            config_defaults_first_run();
         }
     }
     webui_bind(win, "recent_files", cb_recent_files);

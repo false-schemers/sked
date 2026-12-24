@@ -207,6 +207,79 @@ int main(void) {
            "UTF-8 BOM at the start of a hand-edited file is tolerated");
     }
 
+    /* [selection] section: verbatim, ordered, first-run defaults */
+    {
+        FILE *f;
+        char *js;
+        remove(tmp);
+        ok(config_init(tmp) == 0, "first run: no config file yet");
+        config_defaults_first_run();
+        f = fopen(tmp, "rb");
+        ok(f != NULL, "first run creates the config file");
+        if (f) {
+            char buf[4096];
+            size_t n = fread(buf, 1, sizeof buf - 1, f);
+            fclose(f);
+            buf[n] = 0;
+            ok(strstr(buf, "[selection]") != NULL &&
+               strstr(buf, "0: Convert to lowercase = lowercase") != NULL &&
+               strstr(buf, "1: Convert to UPPERCASE = uppercase") != NULL,
+               "generated first-run file configures the two defaults in the id: name = symbol format");
+        }
+        config_init(tmp); /* reload from disk */
+        js = config_selection_json();
+        ok(js && strcmp(js, "[\"0: Convert to lowercase = lowercase\",\"1: Convert to UPPERCASE = uppercase\"]") == 0,
+           "selection lines survive a reload in order");
+        free(js);
+        /* hand-edit: comments, shortcuts, quoted command line, UTF-8, order */
+        f = fopen(tmp, "wb");
+        fputs("[settings]\ntheme = x.css\n\n[selection]\n"
+              "# my commands\n"
+              "0: Klein [Ctrl+Alt+K] = lowercase\n"
+              "1: Sort \xC3\x84-Z = sort-asc\n"
+              "\n"
+              "2: Reverse = \"rev\"\n"
+              "\n[recent]\n/a.scm\n", f);
+        fclose(f);
+        config_init(tmp);
+        js = config_selection_json();
+        ok(js && strcmp(js,
+               "[\"# my commands\",\"0: Klein [Ctrl+Alt+K] = lowercase\",\"1: Sort \xC3\x84-Z = sort-asc\",\"2: Reverse = \\\"rev\\\"\"]") == 0,
+           "hand-written [selection] lines kept verbatim: comments, shortcut, quoted command, UTF-8, order");
+        free(js);
+        config_set("fontSize", "15"); /* forces a full rewrite of the file */
+        config_init(tmp);
+        js = config_selection_json();
+        ok(js && strcmp(js,
+               "[\"# my commands\",\"0: Klein [Ctrl+Alt+K] = lowercase\",\"1: Sort \xC3\x84-Z = sort-asc\",\"2: Reverse = \\\"rev\\\"\"]") == 0,
+           "[selection] survives an editor rewrite verbatim (comments included)");
+        free(js);
+        /* live re-read: a hand edit on disk is picked up without config_init */
+        f = fopen(tmp, "wb");
+        fputs("[settings]\ntheme = x.css\n\n[selection]\n"
+              "# my commands\n"
+              "0: Klein [Ctrl+Alt+K] = lowercase\n"
+              "1: Sort \xC3\x84-Z = sort-asc\n"
+              "2: Reverse = \"rev\"\n"
+              "3: Added later = uppercase\n"
+              "\n[recent]\n/a.scm\n", f);
+        fclose(f);
+        config_reload_selection();
+        js = config_selection_json();
+        ok(js && strstr(js, "3: Added later = uppercase") != NULL,
+           "config_reload_selection() picks up a hand edit on disk without a full reload");
+        free(js);
+        /* an existing config WITHOUT [selection] gains no hardwired defaults */
+        f = fopen(tmp, "wb");
+        fputs("[settings]\ntheme = y.css\n[recent]\n/b.scm\n", f);
+        fclose(f);
+        config_init(tmp);
+        config_defaults_first_run(); /* must not touch an existing config */
+        js = config_selection_json();
+        ok(js && strcmp(js, "[]") == 0, "existing config without [selection]: empty selection list, no hardwired defaults");
+        free(js);
+    }
+
     /* memory-only mode */
     config_init(NULL);
     config_set("theme", "x");

@@ -31,6 +31,7 @@
     lineNumbers: true,
     statusBar: true,
     selectionEmbellishment: false,
+    selectionTimeout: 20,
     indentSize: 2
   };
   var findState = { visible: false, withReplace: false };
@@ -64,6 +65,10 @@
     if (key === 'indentSize') {
       var m = parseInt(raw, 10);
       return (m === 2 || m === 4 || m === 8) ? m : undefined;
+    }
+    if (key === 'selectionTimeout') {
+      var t = parseInt(raw, 10);
+      return isNaN(t) ? undefined : Math.max(0, Math.min(3600, t));
     }
     if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
         key === 'selectionEmbellishment') {
@@ -1546,6 +1551,16 @@
   /* ================= menus ================= */
 
   function initMenus() {
+    // Clicking menu buttons and items must NOT move focus out of the
+    // editor: Chromium stops painting a textarea's ::selection the moment
+    // it blurs, so pulling down a menu used to make the selection
+    // visually disappear (bracket highlights stayed visible — they live in
+    // the highlight layer, not in the textarea). Preventing mousedown's
+    // default keeps keyboard focus — and the visible selection — in the
+    // editor while menus are opened and used.
+    document.getElementById('menubar').addEventListener('mousedown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('button')) e.preventDefault();
+    });
     var menus = document.querySelectorAll('.menu');
     menus.forEach(function (menu) {
       var btn = menu.querySelector(':scope > button');
@@ -1558,6 +1573,12 @@
           if (menu.dataset.menu === 'theme') buildThemeMenu(menu);
           if (menu.dataset.menu === 'format') buildFormatMenu(menu);
           if (menu.dataset.menu === 'view') buildViewMenu(menu);
+          if (menu.dataset.menu === 'selection') {
+            buildSelectionMenu(menu);
+            refreshSelectionCommands().then(function () {
+              if (menu.classList.contains('open')) buildSelectionMenu(menu);
+            });
+          }
           if (menu.dataset.menu === 'file') { buildNewMenu(); buildRecentMenu(); }
           menu.classList.add('open');
         }
@@ -1739,6 +1760,239 @@
     return out;
   }
 
+  /* ================= Selection menu ================= */
+  /* Fixed group: Select All, Select to Matching Bracket, Select String.
+     Below it the CONFIGURED commands from the [selection] section of the
+     config file, in ascending command-ID order, enabled only when the
+     selection is nonempty. Nothing is hardwired: the default commands
+     live in the ~/.skedrc that Sked creates on the first run — an empty
+     or missing [selection] section yields an empty group.
+     Line format (one command per line):
+       <id>: <Menu Name> [<Shortcut as written>] = <symbol | "command line">
+     The id is a number starting from 0 and determines menu order; the
+     shortcut text is shown exactly as written and bound as a key combo;
+     the definition is either a predefined symbol (lowercase, uppercase,
+     titlecase, trim-eol, trim, sort-asc, sort-desc, reverse-lines) or a
+     double-quoted external command line (filters: next phase). */
+
+  var SELECT_TRANSFORMS = {
+    'lowercase':     { label: 'Convert to lowercase',
+                       fn: function (t) { return t.toLowerCase(); } },
+    'uppercase':     { label: 'Convert to UPPERCASE',
+                       fn: function (t) { return t.toUpperCase(); } },
+    'titlecase':     { label: 'Convert to Title Case',
+                       fn: function (t) {
+                         return t.toLowerCase().replace(/(^|[\s([{])(\S)/g, function (m, a, b) { return a + b.toUpperCase(); });
+                       } },
+    'trim-eol':      { label: 'Trim Trailing Spaces',
+                       fn: function (t) { return t.split('\n').map(function (l) { return l.replace(/[ \t]+$/, ''); }).join('\n'); } },
+    'trim':          { label: 'Trim Leading and Trailing Spaces',
+                       fn: function (t) { return t.replace(/^\s+|\s+$/g, ''); } },
+    'sort-asc':      { label: 'Sort Lines Ascending',
+                       fn: function (t) { return t.split('\n').sort().join('\n'); } },
+    'sort-desc':     { label: 'Sort Lines Descending',
+                       fn: function (t) { return t.split('\n').sort().reverse().join('\n'); } },
+    'reverse-lines': { label: 'Reverse Line Order',
+                       fn: function (t) { return t.split('\n').reverse().join('\n'); } }
+  };
+
+  var selectionLines = [];    // raw [selection] lines from the config
+  var selectionCommands = []; // [{ id, label, shortcutText, binding, kind, symbol, template }]
+
+  /* ---- shortcut parsing: "Ctrl+Alt+U" -> {ctrl, shift, alt, key} ---- */
+
+  function parseShortcut(text) {
+    if (!text) return null;
+    var parts = String(text).split('+');
+    var binding = { ctrl: false, shift: false, alt: false, key: null };
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim();
+      var low = p.toLowerCase();
+      if (i < parts.length - 1) {
+        if (low === 'ctrl' || low === 'control') binding.ctrl = true;
+        else if (low === 'shift') binding.shift = true;
+        else if (low === 'alt') binding.alt = true;
+        else return null;
+      } else {
+        if (/^f([1-9]|1[0-2])$/.test(low)) binding.key = 'F' + low.slice(1);
+        else if (/^[a-z0-9]$/.test(low)) binding.key = low;
+        else if (low === 'del' || low === 'delete') binding.key = 'Delete';
+        else if (low === 'home') binding.key = 'Home';
+        else if (low === 'end') binding.key = 'End';
+        else return null;
+      }
+    }
+    return binding.key ? binding : null;
+  }
+
+  function matchShortcut(e, b) {
+    if (!!e.ctrlKey !== b.ctrl || !!e.altKey !== b.alt || !!e.shiftKey !== b.shift) return false;
+    var k = e.key;
+    if (b.key.length === 1) return k.toLowerCase() === b.key;
+    return k === b.key;
+  }
+
+  // Built-in key combos a selection shortcut must not steal.
+  function shortcutConflicts(b) {
+    if (!b.ctrl && !b.alt) return true; // bare keys / Shift+key belong to typing
+    var k = b.key;
+    if (b.ctrl && !b.alt) {
+      if (['z', 'y', 'x', 'c', 'v', 'a', 's', 'o', 'n', 'f', 'h', 'g', 'w', 'q'].indexOf(k) !== -1) return true;
+      if (b.shift && (k === 's')) return true;
+    }
+    if (!b.ctrl && !b.shift && (k === 'F3' || k === 'F5')) return true;
+    if (!b.ctrl && b.shift && k === 'F3') return true;
+    return false;
+  }
+
+  /* ---- [selection] line parsing ---- */
+
+  function parseSelectionConfig(lines) {
+    var byId = {}, unknown = [], warnings = [], legacy = [];
+    for (var i = 0; i < (lines || []).length; i++) {
+      var line = String(lines[i]).trim();
+      if (!line || line.charAt(0) === '#') continue;
+      var m = line.match(/^(\d+)\s*:\s*(.+)$/);
+      if (!m) { legacy.push(line); continue; } // old forms: handled below
+      var id = parseInt(m[1], 10);
+      var rest = m[2];
+      var eq = rest.indexOf('=');
+      if (eq === -1) { warnings.push('line without = ignored: ' + line); continue; }
+      var left = rest.slice(0, eq).trim();
+      var def = rest.slice(eq + 1).trim();
+      var shortcutText = null;
+      var bm = left.match(/^(.*?)\s*\[([^\]]+)\]\s*$/);
+      if (bm) { left = bm[1].trim(); shortcutText = bm[2].trim(); }
+      var label = left;
+      var cmd = { id: id, label: label, shortcutText: shortcutText, binding: null,
+                  kind: null, symbol: null, template: null };
+      if (def.length >= 2 && def.charAt(0) === '"' && def.charAt(def.length - 1) === '"') {
+        cmd.kind = 'external';
+        cmd.template = def.slice(1, -1);
+        if (!cmd.label) cmd.label = cmd.template;
+      } else if (SELECT_TRANSFORMS[def]) {
+        cmd.kind = 'transform';
+        cmd.symbol = def;
+        if (!cmd.label) cmd.label = SELECT_TRANSFORMS[def].label;
+      } else {
+        unknown.push(def);
+        continue;
+      }
+      if (cmd.shortcutText) {
+        cmd.binding = parseShortcut(cmd.shortcutText);
+        if (!cmd.binding) {
+          warnings.push('bad shortcut "' + cmd.shortcutText + '" for selection command ' + id);
+        } else if (shortcutConflicts(cmd.binding)) {
+          cmd.binding = null;
+          warnings.push('shortcut "' + cmd.shortcutText + '" for selection command ' + id + ' conflicts with a built-in shortcut');
+        }
+      }
+      if (byId[id]) warnings.push('duplicate selection command id ' + id + ' — the last line wins');
+      byId[id] = cmd;
+    }
+    /* legacy phase-1 forms: a bare symbol or "transform <id> = <label>" */
+    var nextId = 0;
+    for (var k in byId) { if (byId.hasOwnProperty(k)) nextId = Math.max(nextId, parseInt(k, 10) + 1); }
+    for (var j = 0; j < legacy.length; j++) {
+      var lm = legacy[j].match(/^transform\s+([A-Za-z0-9_-]+)\s*(?:=\s*(.+))?$/) ||
+               legacy[j].match(/^([A-Za-z0-9_-]+)\s*$/);
+      if (!lm) { warnings.push('unparseable [selection] line ignored: ' + legacy[j]); continue; }
+      if (!SELECT_TRANSFORMS[lm[1]]) { unknown.push(lm[1]); continue; }
+      byId[nextId] = { id: nextId, label: (lm[2] && lm[2].trim()) || SELECT_TRANSFORMS[lm[1]].label,
+                       shortcutText: null, binding: null, kind: 'transform', symbol: lm[1], template: null };
+      nextId++;
+    }
+    var ids = Object.keys(byId).map(function (x) { return parseInt(x, 10); })
+                     .sort(function (a, b) { return a - b; });
+    var out = [];
+    for (var n = 0; n < ids.length; n++) out.push(byId[ids[n]]);
+    return { commands: out, unknown: unknown, warnings: warnings };
+  }
+
+  function applySelectionConfig(lines) {
+    selectionLines = Array.isArray(lines) ? lines : [];
+    var parsed = parseSelectionConfig(selectionLines);
+    selectionCommands = parsed.commands;
+    var msgs = [];
+    if (parsed.unknown.length) msgs.push('Unknown [selection] command(s): ' + parsed.unknown.join(', '));
+    for (var i = 0; i < parsed.warnings.length; i++) msgs.push(parsed.warnings[i]);
+    if (msgs.length) setMessage(msgs.join(' — '));
+  }
+
+  // Re-read the [selection] section from the backend so hand-edited config
+  // lines show up the next time the menu opens (no restart needed here).
+  async function refreshSelectionCommands() {
+    var cfg = await Bridge.getConfig();
+    if (cfg && Array.isArray(cfg.selection)) applySelectionConfig(cfg.selection);
+  }
+
+  function buildSelectionMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    var tab = activeTab;
+    var hasTab = !!tab;
+    var hasSel = hasTab && tab.textarea.selectionStart !== tab.textarea.selectionEnd;
+    function sep() {
+      dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    }
+    function add(cmd, label, shortcut, enabled) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cmd = cmd;
+      b.textContent = label;
+      if (shortcut) {
+        var sp = document.createElement('span');
+        sp.className = 'shortcut';
+        sp.textContent = shortcut;
+        b.appendChild(sp);
+      }
+      if (!enabled) b.disabled = true;
+      dd.appendChild(b);
+    }
+    add('selectall', 'Select All', 'Ctrl+A', hasTab);
+    add('selectmatch', 'Select to Matching Bracket', 'Ctrl+Shift+]', hasTab);
+    add('selectstring', 'Select String or |Symbol|', 'Ctrl+Shift+[', hasTab);
+    if (selectionCommands.length) {
+      sep();
+      for (var i = 0; i < selectionCommands.length; i++) {
+        add('sel:' + i, selectionCommands[i].label, selectionCommands[i].shortcutText, hasSel);
+      }
+    }
+  }
+
+  function runSelectionCommand(idx) {
+    var tab = activeTab;
+    var c = selectionCommands[idx];
+    if (!tab || !c) return;
+    var ta = tab.textarea;
+    var start = ta.selectionStart, end = ta.selectionEnd;
+    if (start === end) return;
+    if (c.kind === 'external') {
+      setMessage('External command filters arrive in the next Sked version: ' + c.label);
+      return;
+    }
+    var sel = ta.value.slice(start, end);
+    var result;
+    try { result = SELECT_TRANSFORMS[c.symbol].fn(sel); }
+    catch (e) { setMessage(c.label + ' failed: ' + ((e && e.message) || e)); return; }
+    if (typeof result !== 'string' || result === sel) { setMessage(c.label + ': no change'); return; }
+    ta.setRangeText(result, start, end, 'select'); // one undo step, result stays selected
+    onTabInput(tab);
+    setMessage(c.label + ' applied');
+  }
+
+  // Keyboard binding for configured selection commands: fires only when a
+  // tab is open and the selection is nonempty (same rule as the menu).
+  function runSelectionShortcut(e) {
+    if (!activeTab) return false;
+    if (activeTab.textarea.selectionStart === activeTab.textarea.selectionEnd) return false;
+    for (var i = 0; i < selectionCommands.length; i++) {
+      var b = selectionCommands[i].binding;
+      if (b && matchShortcut(e, b)) { runSelectionCommand(i); return true; }
+    }
+    return false;
+  }
+
   /* ================= commands ================= */
 
   function runCommand(cmd) {
@@ -1747,6 +2001,7 @@
         cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
+    if (cmd.indexOf('sel:') === 0) { runSelectionCommand(parseInt(cmd.slice(4), 10)); return; }
     if (cmd.indexOf('recent:') === 0) {
       var r = cmd.slice(7);
       if (r === 'clear') {
@@ -1856,6 +2111,7 @@
       else if (mod && !e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) jumpToMatchingQuote(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
+      else if (runSelectionShortcut(e)) { e.preventDefault(); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
     });
   }
@@ -1952,6 +2208,7 @@
     loadSettings();
     await Bridge.init();
     var cfg = await loadBackendSettings();
+    if (cfg && Array.isArray(cfg.selection)) applySelectionConfig(cfg.selection);
     await loadExtensions();
     applySettings();
     initMenus();

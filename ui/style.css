@@ -58,6 +58,10 @@ body {
   padding: 4px 10px; font: inherit; color: inherit; cursor: pointer; white-space: nowrap;
 }
 .menu-dropdown button:hover { background: var(--ui-accent); color: #fff; }
+.menu-dropdown button:disabled, .menu-dropdown button:disabled:hover {
+  color: #999; background: transparent; cursor: default;
+}
+body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabled:hover { color: #777; }
 .menu-dropdown button .shortcut { color: #888; }
 .menu-dropdown button:hover .shortcut { color: #eee; }
 .menu-dropdown .sep { height: 1px; background: var(--ui-border); margin: 2px 4px; }

@@ -38,15 +38,19 @@ const MIME = {
 const STATE_FILE = path.join(ROOT, '.sked-state.json');
 let recent = [];
 let settings = {};
-let recovery = null; // unsaved-buffer recovery data (mirrors ~/.sked-recovery.json)
+let recovery = null; // unsaved-buffer recovery data (mirrors ~/.sked-recovery-<pid>.json)
+// [selection] lines: like the native app, the defaults exist only in the
+// freshly generated config, so a brand-new dev state starts with them.
+let selection = ['0: Convert to lowercase = lowercase', '1: Convert to UPPERCASE = uppercase'];
 try {
   const v = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
   if (Array.isArray(v.recent)) recent = v.recent.filter(x => typeof x === 'string').slice(0, 10);
   if (v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings)) settings = v.settings;
   if (Array.isArray(v.recovery)) recovery = v.recovery;
-} catch (e) { /* first run or unreadable: start empty */ }
+  if (Array.isArray(v.selection)) selection = v.selection.filter(x => typeof x === 'string');
+} catch (e) { /* first run or unreadable: start with the selection defaults */ }
 function stateSave() {
-  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ settings: settings, recent: recent, recovery: recovery })); } catch (e) {}
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ settings: settings, recent: recent, recovery: recovery, selection: selection })); } catch (e) {}
 }
 function readBody(req, cb) {
   let body = '';
@@ -72,7 +76,21 @@ const server = http.createServer((req, res) => {
 
   // /api/config -> {"ok":true,"path":...,"settings":{...},"recent":[...]}
   if (url.pathname === '/api/config') {
-    sendJson(res, { ok: true, path: '.sked-state.json (dev server)', settings: settings, recent: recent });
+    sendJson(res, { ok: true, path: '.sked-state.json (dev server)', settings: settings, recent: recent, selection: selection });
+    return;
+  }
+
+  // /api/selection: POST a JSON array of raw [selection] lines (replaces
+  // the section; the dev-server equivalent of hand-editing ~/.skedrc).
+  if (url.pathname === '/api/selection' && req.method === 'POST') {
+    readBody(req, body => {
+      try {
+        const v = JSON.parse(body);
+        selection = Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 64) : [];
+      } catch (e) { selection = []; }
+      stateSave();
+      sendJson(res, { ok: true, selection: selection });
+    });
     return;
   }
 
@@ -81,6 +99,7 @@ const server = http.createServer((req, res) => {
     settings = {};
     recent = [];
     recovery = null;
+    selection = ['0: Convert to lowercase = lowercase', '1: Convert to UPPERCASE = uppercase']; // mirrors a fresh native ~/.skedrc
     stateSave();
     sendJson(res, { ok: true, settings: settings, recent: recent });
     return;
