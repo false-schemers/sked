@@ -4,6 +4,8 @@
  * Three run modes, tried in order:
  *  1. WebUI  (window.webui present): native C bindings in main.c
  *       read_file / write_file / list_dir / open_dialog / save_dialog / startup_files
+ *       recent_files / recent_touch / recent_remove / recent_clear
+ *       get_config / set_setting
  *  2. Dev server (/api/list responds): server.js, a dependency-free Node
  *     static server that mimics the bridge for browser development.
  *  3. Plain static hosting: grammars/index.json + themes/index.json
@@ -31,19 +33,50 @@
   // version, bound functions are exposed either as globals (v2.x/v3
   // examples: my_function(args).then(...)) or via webui.call(name, ...).
   // Support both.
-  function callNative(name) {
+  async function callNative(name) {
     var args = Array.prototype.slice.call(arguments, 1);
-    if (window.webui && typeof window.webui.call === 'function') {
-      return window.webui.call.apply(window.webui, [name].concat(args));
+    // The WebUI client opens its WebSocket asynchronously just after the
+    // page loads; calls made before the handshake completes are rejected
+    // with "WebSocket is not connected". Wait (bounded) for the connection
+    // instead of failing startup.
+    for (var attempt = 0; ; attempt++) {
+      try {
+        if (window.webui && typeof window.webui.call === 'function') {
+          return await window.webui.call.apply(window.webui, [name].concat(args));
+        }
+        if (typeof window[name] === 'function') {
+          return await window[name].apply(window, args);
+        }
+        throw new Error('webui function not available: ' + name);
+      } catch (e) {
+        var msg = String((e && e.message) || e);
+        if (attempt < 50 && /not connected/i.test(msg)) {
+          await new Promise(function (r) { setTimeout(r, 100); });
+          continue;
+        }
+        throw e;
+      }
     }
-    if (typeof window[name] === 'function') {
-      return window[name].apply(window, args);
-    }
-    return Promise.reject('webui function not available: ' + name);
   }
 
   async function init() {
     mode = detect();
+    if (mode === 'unknown') {
+      // Native (WebUI) mode: /webui.js defines window.webui from a
+      // DOMContentLoaded listener, but our own startup() runs while the
+      // document is still being parsed — so at this moment window.webui
+      // may simply not exist YET. Wait for DOMContentLoaded (with a short
+      // timeout in case it already fired) before deciding we are not native.
+      if (document.readyState !== 'complete') {
+        await new Promise(function (resolve) {
+          var done = false;
+          function fin() { if (!done) { done = true; resolve(); } }
+          document.addEventListener('DOMContentLoaded', fin, { once: true });
+          setTimeout(fin, 500);
+        });
+        mode = detect();
+      }
+    }
     if (mode === 'unknown') {
       try {
         var r = await fetch(rootUrl('api/list?dir=grammars'), { method: 'GET' });
@@ -60,8 +93,11 @@
 
   async function listDir(dir) {
     if (mode === 'webui') {
-      var res = await callNative('list_dir', dir);
-      try { return JSON.parse(res); } catch (e) { return []; }
+      try {
+        var res = await callNative('list_dir', dir);
+        var parsed = JSON.parse(res);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) { return []; }
     }
     if (mode === 'devserver') {
       var r = await fetch(rootUrl('api/list?dir=' + encodeURIComponent(dir)));
@@ -81,13 +117,18 @@
   // Returns { name, path (nullable), bytes: Uint8Array } or null if cancelled.
   async function openFile() {
     if (mode === 'webui') {
-      var path = await callNative('open_dialog');
-      if (!path) return null;
-      var data = await callNative('read_file', path);
-      var obj = null;
-      try { obj = JSON.parse(data); } catch (e) {}
-      if (!obj || !obj.ok) { alert('Could not read file:\n' + path); return null; }
-      return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data) };
+      try {
+        var path = await callNative('open_dialog', document.title || '');
+        if (!path) return null;
+        var data = await callNative('read_file', path);
+        var obj = null;
+        try { obj = JSON.parse(data); } catch (e) {}
+        if (!obj || !obj.ok) { alert('Could not read file:\n' + path); return null; }
+        return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data) };
+      } catch (e) {
+        alert('Could not open the file dialog:\n' + ((e && e.message) || e));
+        return null;
+      }
     }
     // Browser: File System Access API when available, else <input type=file>.
     if (window.showOpenFilePicker) {
@@ -118,16 +159,21 @@
   // Returns { path (nullable), name } or null if cancelled.
   async function saveFile(suggestedName, bytes, existingPath, existingHandle) {
     if (mode === 'webui') {
-      var path = existingPath;
-      if (!path) {
-        path = await callNative('save_dialog', suggestedName || 'untitled.txt');
-        if (!path) return null;
+      try {
+        var path = existingPath;
+        if (!path) {
+          path = await callNative('save_dialog', suggestedName || 'untitled.txt', document.title || '');
+          if (!path) return null;
+        }
+        var res = await callNative('write_file', path, bytesToB64(bytes));
+        var obj = null;
+        try { obj = JSON.parse(res); } catch (e) {}
+        if (!obj || !obj.ok) { alert('Could not save file:\n' + path); return null; }
+        return { path: path, name: baseName(path) };
+      } catch (e) {
+        alert('Could not save:\n' + ((e && e.message) || e));
+        return null;
       }
-      var res = await callNative('write_file', path, bytesToB64(bytes));
-      var obj = null;
-      try { obj = JSON.parse(res); } catch (e) {}
-      if (!obj || !obj.ok) { alert('Could not save file:\n' + path); return null; }
-      return { path: path, name: baseName(path) };
     }
     // Browser: File System Access API when available (real "Save"),
     // else fall back to a download (Notepad-style "Save As" always downloads).
@@ -177,6 +223,98 @@
     } catch (e) { return []; }
   }
 
+  /* ---------- recent files (MRU list, persisted by the backend) ---------- */
+
+  // All four calls resolve to the updated list of paths (most recent first,
+  // max 10) — or to NULL when the backend did not answer at all (binding
+  // missing from an old sked.exe, server gone, plain static hosting...),
+  // so callers can tell "no support" from "empty list". In native mode the
+  // C side keeps the list in sked-recent.txt next to the executable; with
+  // the dev server the server keeps it.
+  async function recentCall(name, path) {
+    try {
+      if (mode === 'webui') {
+        var res = path === undefined ? await callNative(name) : await callNative(name, path);
+        var a = JSON.parse(res);
+        return Array.isArray(a) ? a : null;
+      }
+      if (mode === 'devserver') {
+        var url = 'api/recent' +
+          (name === 'recent_touch' ? '/touch?path=' + encodeURIComponent(path)
+           : name === 'recent_remove' ? '/remove?path=' + encodeURIComponent(path)
+           : name === 'recent_clear' ? '/clear' : '');
+        var r = await fetch(rootUrl(url));
+        if (!r.ok) return null;
+        var a2 = await r.json();
+        return Array.isArray(a2) ? a2 : null;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function recentFiles() { return recentCall('recent_files'); }
+  function recentTouch(path) { return path ? recentCall('recent_touch', path) : Promise.resolve(null); }
+  function recentRemove(path) { return path ? recentCall('recent_remove', path) : Promise.resolve(null); }
+  function recentClear() { return recentCall('recent_clear'); }
+
+  // The whole backend config: { ok, path, settings: {key: value, ...},
+  // recent: [path, ...] } — or null when there is no config backend
+  // (plain static hosting, or an sked.exe built before get_config existed).
+  async function getConfig() {
+    try {
+      if (mode === 'webui') {
+        var res = await callNative('get_config');
+        var obj = JSON.parse(res);
+        return obj && obj.ok ? obj : null;
+      }
+      if (mode === 'devserver') {
+        var r = await fetch(rootUrl('api/config'));
+        if (!r.ok) return null;
+        var obj2 = await r.json();
+        return obj2 && obj2.ok ? obj2 : null;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  // Persist one setting (key, value-as-string) in the backend config.
+  // Resolves true when it was stored, false otherwise (the caller then
+  // still has localStorage as a fallback).
+  async function setSetting(key, value) {
+    try {
+      if (mode === 'webui') {
+        var res = await callNative('set_setting', String(key), String(value));
+        var obj = JSON.parse(res);
+        return !!(obj && obj.ok);
+      }
+      if (mode === 'devserver') {
+        var r = await fetch(rootUrl('api/setting?key=' + encodeURIComponent(key) +
+                                    '&value=' + encodeURIComponent(String(value))));
+        if (!r.ok) return false;
+        var obj2 = await r.json();
+        return !!(obj2 && obj2.ok);
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  // Open a file by its stored path (Open Recent). Returns
+  // { name, path, bytes } or null when the file cannot be read.
+  async function openByPath(path) {
+    try {
+      var obj = null;
+      if (mode === 'webui') {
+        obj = JSON.parse(await callNative('read_file', path));
+      } else if (mode === 'devserver') {
+        var r = await fetch(rootUrl('api/read?path=' + encodeURIComponent(path)));
+        if (!r.ok) return null;
+        obj = await r.json();
+      }
+      if (obj && obj.ok) return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data) };
+    } catch (e) {}
+    return null;
+  }
+
   /* ---------- helpers ---------- */
 
   function baseName(p) {
@@ -208,6 +346,13 @@
     openFile: openFile,
     saveFile: saveFile,
     startupFiles: startupFiles,
+    recentFiles: recentFiles,
+    recentTouch: recentTouch,
+    recentRemove: recentRemove,
+    recentClear: recentClear,
+    getConfig: getConfig,
+    setSetting: setSetting,
+    openByPath: openByPath,
     baseName: baseName,
     b64ToBytes: b64ToBytes,
     bytesToB64: bytesToB64

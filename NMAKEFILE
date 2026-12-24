@@ -64,8 +64,8 @@ WEBUI_LIB = $(BUILDDIR)\webui-2-static.lib
 
 all: sked.exe
 
-sked.exe: checkwebui src\main.c $(WEBUI_LIB)
-	$(CC) $(CFLAGS) /I"$(WEBUI_INC)" src\main.c /Fe:sked.exe $(LINKFLAGS) $(WEBUI_LIB) $(LIBS)
+sked.exe: checkwebui src\main.c src\config.c src\config.h src\utf8file.h $(WEBUI_LIB)
+	$(CC) $(CFLAGS) /I"$(WEBUI_INC)" src\main.c src\config.c /Fe:sked.exe $(LINKFLAGS) $(WEBUI_LIB) $(LIBS)
 	@echo Built sked.exe - run it from the repository root: sked.exe [files...]
 
 checkwebui:
@@ -103,6 +103,11 @@ run: sked.exe
 
 test:
 	node test\run-tests.js
+	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
+	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config-test.obj" /c test\config-test.c
+	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config.obj" /c src\config.c
+	$(CC) /nologo "$(BUILDDIR)\config-test.obj" "$(BUILDDIR)\config.obj" /Fe"$(BUILDDIR)\config-test.exe"
+	@"$(BUILDDIR)\config-test.exe"
 
 clean:
 	@if exist sked.exe del /q sked.exe

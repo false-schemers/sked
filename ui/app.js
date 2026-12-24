@@ -46,6 +46,51 @@
   }
   function saveSettings() {
     try { localStorage.setItem('sked.settings', JSON.stringify(settings)); } catch (e) {}
+    persistBackendSettings();
+  }
+
+  /* ---- backend config file (~/.skedrc): settings as strings ---- */
+
+  var configFilePath = null; // shown in Help > About when available
+
+  // Coerce a config-file string to the type each setting uses; returns
+  // undefined for unknown keys so hand-added extras in the file are ignored.
+  function coerceSetting(key, raw) {
+    if (key === 'fontSize') {
+      var n = parseInt(raw, 10);
+      return isNaN(n) ? undefined : Math.max(8, Math.min(40, n));
+    }
+    if (key === 'indentSize') {
+      var m = parseInt(raw, 10);
+      return (m === 2 || m === 4 || m === 8) ? m : undefined;
+    }
+    if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar') {
+      if (raw === 'true' || raw === '1') return true;
+      if (raw === 'false' || raw === '0') return false;
+      return undefined;
+    }
+    if (key === 'theme') return String(raw);
+    return undefined;
+  }
+
+  // Native/dev-server mode: the config file is the source of truth, so
+  // values from ~/.skedrc (possibly edited by hand) override localStorage.
+  async function loadBackendSettings() {
+    var cfg = await Bridge.getConfig();
+    if (!cfg) return null;
+    configFilePath = cfg.path || null;
+    if (cfg.settings) {
+      for (var k in cfg.settings) {
+        var v = coerceSetting(k, cfg.settings[k]);
+        if (v !== undefined) settings[k] = v;
+      }
+    }
+    return cfg;
+  }
+
+  // Write every setting to the backend config file (fire-and-forget).
+  function persistBackendSettings() {
+    for (var k in settings) Bridge.setSetting(k, String(settings[k]));
   }
 
   /* ================= encoding ================= */
@@ -988,9 +1033,34 @@
 
   function cmdNew() { createTab({}); }
 
+  // While a file dialog is open the UI is covered by a mostly-transparent
+  // veil that swallows mouse and keyboard, so the dialog behaves modally
+  // even though on Windows it lives outside the browser window.
+  function dialogVeil(on) {
+    var v = document.getElementById('dialog-veil');
+    if (!v) return;
+    if (on) {
+      v.style.display = 'block';
+      try { v.focus(); } catch (e) {}
+    } else {
+      v.style.display = 'none';
+      if (activeTab) activeTab.textarea.focus();
+    }
+  }
+
   async function cmdOpen() {
-    var f = await Bridge.openFile();
+    var f = null;
+    dialogVeil(true);
+    try { f = await Bridge.openFile(); } finally { dialogVeil(false); }
     if (!f) return;
+    openFileObject(f);
+    if (f.path) Bridge.recentTouch(f.path);
+    setMessage('Opened ' + f.name);
+  }
+
+  // Shared by Open... and Open Recent: show opened file content in a tab
+  // (reusing the active tab when it is a pristine untitled buffer).
+  function openFileObject(f) {
     var dec = decodeBytes(f.bytes);
     var cur = activeTab;
     var reuse = cur && !cur.dirty && !cur.path && !cur.handle && /^untitled-/.test(cur.title);
@@ -1002,6 +1072,7 @@
       tab.textarea.value = dec.text;
       tab.grammarOverride = null;
       tab.bracketMatch = null;
+      tab.jumpBack = null;
       initUndo(tab);
       markClean(tab);
       renderTabBar();
@@ -1009,6 +1080,70 @@
     } else {
       tab = createTab({ title: f.name, path: f.path, handle: f.handle, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
     }
+    return tab;
+  }
+
+  /* ---- Open Recent: MRU list kept by the backend (max 10, persisted) ---- */
+
+  var recentPaths = [];
+
+  // Rebuilt every time the File menu opens (the list lives in the backend
+  // and can change between sessions).
+  async function buildRecentMenu() {
+    var list = document.getElementById('recent-list');
+    if (!list) return;
+    var paths = await Bridge.recentFiles();
+    recentPaths = paths || [];
+    list.innerHTML = '';
+    if (paths === null || !recentPaths.length) {
+      // null = the backend did not answer at all: say so instead of
+      // pretending the list is merely empty
+      var empty = document.createElement('button');
+      empty.type = 'button';
+      empty.className = 'recent-empty';
+      empty.disabled = true;
+      empty.textContent = paths === null
+        ? (Bridge.mode() === 'webui'
+           ? '(not supported by this sked.exe — rebuild it with nmake)'
+           : '(not available in ' + Bridge.mode() + ' mode)')
+        : '(Empty)';
+      list.appendChild(empty);
+      return;
+    }
+    recentPaths.forEach(function (p, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cmd = 'recent:' + i;
+      b.textContent = p;
+      b.title = p;
+      list.appendChild(b);
+    });
+    list.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    var clr = document.createElement('button');
+    clr.type = 'button';
+    clr.dataset.cmd = 'recent:clear';
+    clr.textContent = 'Clear Recent Files';
+    list.appendChild(clr);
+  }
+
+  async function openRecentFile(path) {
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].path === path) { // already open: just switch to its tab
+        activateTab(tabs[i]);
+        Bridge.recentTouch(path);
+        setMessage('Switched to ' + tabs[i].title);
+        return;
+      }
+    }
+    var f = await Bridge.openByPath(path);
+    if (!f) {
+      // missing or unreadable: drop it from the list so it self-heals
+      setMessage('Could not open ' + Bridge.baseName(path) + ' — removed from Open Recent');
+      Bridge.recentRemove(path);
+      return;
+    }
+    openFileObject(f);
+    Bridge.recentTouch(path);
     setMessage('Opened ' + f.name);
   }
 
@@ -1020,13 +1155,17 @@
     }
     var usePath = saveAs ? null : tab.path;
     var useHandle = saveAs ? null : tab.handle;
-    var res = await Bridge.saveFile(suggested, bytes, usePath, useHandle);
+    var res = null;
+    dialogVeil(true);
+    try { res = await Bridge.saveFile(suggested, bytes, usePath, useHandle); }
+    finally { dialogVeil(false); }
     if (!res) return false;
     tab.path = res.path;
     tab.handle = res.handle || null;
     tab.title = res.name || tab.title;
     markClean(tab);
     rehighlight(tab, true);
+    if (tab.path) Bridge.recentTouch(tab.path);
     setMessage('Saved ' + tab.title);
     return true;
   }
@@ -1205,10 +1344,18 @@
           if (menu.dataset.menu === 'language') buildLanguageMenu(menu);
           if (menu.dataset.menu === 'theme') buildThemeMenu(menu);
           if (menu.dataset.menu === 'format') buildFormatMenu(menu);
+          if (menu.dataset.menu === 'file') buildRecentMenu();
           menu.classList.add('open');
         }
       });
     });
+    var recentBtn = document.getElementById('recent-btn');
+    if (recentBtn) {
+      recentBtn.addEventListener('click', function (e) {
+        e.stopPropagation(); // keep the File menu open, toggle the flyout
+        document.getElementById('recent-host').classList.toggle('open');
+      });
+    }
     document.addEventListener('click', closeMenus);
     document.getElementById('menubar').addEventListener('click', function (e) {
       var cmd = e.target.closest && e.target.closest('button[data-cmd]');
@@ -1221,6 +1368,8 @@
 
   function closeMenus() {
     document.querySelectorAll('.menu.open').forEach(function (m) { m.classList.remove('open'); });
+    var rh = document.getElementById('recent-host');
+    if (rh) rh.classList.remove('open'); // submenu state resets with the menu
   }
 
   function buildLanguageMenu(menu) {
@@ -1291,7 +1440,19 @@
 
   function runCommand(cmd) {
     var tab = activeTab;
-    if (!tab && ['new', 'open', 'about'].indexOf(cmd) === -1 && cmd.indexOf('theme:') !== 0) return;
+    if (!tab && ['new', 'open', 'about'].indexOf(cmd) === -1 &&
+        cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0) return;
+    if (cmd.indexOf('recent:') === 0) {
+      var r = cmd.slice(7);
+      if (r === 'clear') {
+        Bridge.recentClear();
+        setMessage('Recent files list cleared');
+      } else {
+        var idx = parseInt(r, 10);
+        if (!isNaN(idx) && recentPaths[idx] != null) openRecentFile(recentPaths[idx]);
+      }
+      return;
+    }
     if (cmd.indexOf('lang:') === 0) {
       var v = cmd.slice(5);
       tab.grammarOverride = v === 'auto' ? null : v;
@@ -1345,7 +1506,8 @@
         alert('Sked — a Notepad-like tabbed editor with syntax coloring.\n\n' +
               'C99 + WebUI shell, zero-dependency JS frontend.\n' +
               'Grammars are data-only JSON files in grammars/.\n' +
-              'Running mode: ' + Bridge.mode());
+              'Running mode: ' + Bridge.mode() +
+              (configFilePath ? '\nConfig file: ' + configFilePath : ''));
         break;
     }
   }
@@ -1463,6 +1625,7 @@
   async function startup() {
     loadSettings();
     await Bridge.init();
+    var cfg = await loadBackendSettings();
     await loadExtensions();
     applySettings();
     initMenus();
@@ -1472,12 +1635,15 @@
     initLayoutResync();
     initUnloadGuard();
     document.getElementById('newtab').addEventListener('click', cmdNew);
+    var veil = document.getElementById('dialog-veil');
+    if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
     var files = await Bridge.startupFiles();
     if (files.length) {
       for (var i = 0; i < files.length; i++) {
         var dec = decodeBytes(files[i].bytes);
         createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+        if (files[i].path) Bridge.recentTouch(files[i].path);
       }
     } else {
       var tab = createTab({ text: DEMO_TEXT, title: 'untitled-1' });
@@ -1487,7 +1653,11 @@
       tab._dirtyRendered = false;
     }
     updateStatus();
-    setMessage('Ready — ' + Bridge.mode() + ' mode, ' + registry.grammars.length + ' grammar(s), ' + themeNames.length + ' theme(s)');
+    var rc = cfg ? (cfg.recent || []) : await Bridge.recentFiles(); // also tells the user the backend answered
+    setMessage('Ready — ' + Bridge.mode() + ' mode, ' + registry.grammars.length + ' grammar(s), ' +
+               themeNames.length + ' theme(s), ' +
+               (rc === null ? 'recent list unavailable' : rc.length + ' recent file(s)') +
+               (configFilePath ? ' — ' + configFilePath : ''));
   }
 
   startup();

@@ -62,6 +62,33 @@ body {
 .menu-dropdown .radio::before { content: "◉ "; }
 .menu-dropdown .radio-off::before { content: "○ "; }
 
+/* Open Recent submenu (inside the File dropdown) */
+#recent-host { position: relative; }
+#recent-btn .shortcut { color: #888; }
+#recent-btn:hover .shortcut { color: #eee; }
+.menu-submenu {
+  display: none; position: absolute; top: -3px; left: 100%; z-index: 60;
+  background: #fafafa; border: 1px solid var(--ui-border);
+  box-shadow: 2px 2px 6px rgba(0,0,0,.2); min-width: 200px; max-width: 480px; padding: 2px;
+}
+#recent-host:hover .menu-submenu, #recent-host.open .menu-submenu { display: block; }
+.menu-submenu button {
+  display: block; width: 100%; border: 0; background: transparent;
+  text-align: left; padding: 4px 10px; font: inherit; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 476px;
+}
+.menu-submenu button:hover { background: var(--ui-accent); color: #fff; }
+.menu-submenu .recent-empty, .menu-submenu .recent-empty:hover {
+  color: #999; cursor: default; background: transparent;
+}
+.menu-submenu .sep { height: 1px; background: var(--ui-border); margin: 2px 4px; }
+
+/* Covers the editor while a native file dialog is open (dialog modality) */
+#dialog-veil {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 1000;
+  background: rgba(0, 0, 0, .05); cursor: wait; outline: none;
+}
+
 /* --- tab bar --- */
 #tabbar {
   display: flex; align-items: flex-end; background: var(--ui-bg);
@@ -185,6 +212,7 @@ body.dark {
 }
 body.dark .menu > button:hover, body.dark .menu.open > button { background: #444; }
 body.dark .menu-dropdown { background: #333; }
+body.dark .menu-submenu { background: #333; }
 body.dark .tab { background: #3a3a3a; }
 body.dark .tab.active { background: #1e1e1e; }
 body.dark #findbar input[type=text] { background: #333; color: #ddd; border-color: #555; }

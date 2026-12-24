@@ -6,9 +6,23 @@
  *   read_file(path)            -> {"ok":true,"data":"<base64>"}
  *   write_file(path, base64)   -> {"ok":true}
  *   list_dir(path)             -> ["name1","name2",...]
- *   open_dialog()              -> "/chosen/path" or ""
- *   save_dialog(suggested)     -> "/chosen/path" or ""
+ *   open_dialog(title)         -> "/chosen/path" or ""
+ *   save_dialog(suggested,title)-> "/chosen/path" or ""
+ * (title is the document title of the app window: on Windows it lets the
+ *  file dialogs find the browser window and open owned by it, above it)
  *   startup_files()            -> ["argv1","argv2",...]
+ *   recent_files()             -> ["path",...]  (MRU list, most recent first)
+ *   recent_touch(path)         -> updated list; records path as just used
+ *   recent_remove(path)        -> updated list; forgets path
+ *   recent_clear()             -> []           (forgets everything)
+ *   get_config()               -> {"ok":true,"path":"...","settings":{...},"recent":[...]}
+ *   set_setting(key, value)    -> {"ok":true}  (persists immediately)
+ *
+ * Settings and the recent-files list are kept by config.c in a single
+ * human-editable file, ~/.skedrc (on Windows %USERPROFILE%\.skedrc):
+ * a [settings] section of key = value lines and a [recent] section with
+ * one path per line. If no config file exists yet but a legacy
+ * sked-recent.txt sits next to the executable, its paths are imported.
  *
  * Build (WebUI v2.4.2, https://github.com/webui-dev/webui):
  *   Linux/macOS:  make                 (see Makefile)
@@ -37,13 +51,18 @@
 #include <stdbool.h>
 
 #include "webui.h"
+#include "config.h"
+#include "utf8file.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include <commdlg.h>
+#include <shellapi.h> /* CommandLineToArgvW */
+#include <wchar.h>
 #else
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h> /* readlink: locate our own executable */
 #endif
 
 #ifndef PATH_MAX
@@ -52,6 +71,79 @@
 
 static int g_argc = 0;
 static char **g_argv = NULL;
+
+#ifdef _WIN32
+/* Windows hands argv over in the ANSI code page, which mangles non-ASCII
+ * file names. Re-fetch the wide command line and keep the arguments as
+ * UTF-8, like every other path inside Sked. */
+static void utf8_argv_init(void) {
+    int i, wargc = 0;
+    LPWSTR *wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+    char **argv8;
+    if (!wargv || wargc <= 0) { if (wargv) LocalFree(wargv); return; }
+    argv8 = (char **)malloc(sizeof(char *) * (size_t)wargc);
+    if (!argv8) { LocalFree(wargv); return; }
+    for (i = 0; i < wargc; i++) {
+        char buf[PATH_MAX * 3];
+        argv8[i] = NULL;
+        if (WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, buf, (int)sizeof buf, NULL, NULL) > 0) {
+            size_t n = strlen(buf) + 1;
+            argv8[i] = (char *)malloc(n);
+            if (argv8[i]) memcpy(argv8[i], buf, n);
+        }
+    }
+    LocalFree(wargv);
+    g_argc = wargc;
+    g_argv = argv8;
+}
+#endif
+
+#ifdef _WIN32
+/* WebUI shows the editor in a separate browser process (Edge/Chrome in app
+ * mode), so this process only draws the native file dialogs. Without DPI
+ * awareness Windows bitmap-stretches those dialogs (blurry fonts), and
+ * without an owner window they can open behind the app with their own
+ * taskbar button, non-modally. Both are fixed here: we make the process
+ * per-monitor DPI aware, and the dialogs look up the browser window by its
+ * title (== document.title, passed in from the UI) to use as owner. */
+static void enable_dpi_awareness(void) {
+    typedef BOOL (WINAPI *set_ctx_fn)(HANDLE);
+    HMODULE user32 = GetModuleHandleA("user32.dll");
+    if (user32) {
+        set_ctx_fn set_ctx = (set_ctx_fn)(void *)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+        /* (HANDLE)-4 == DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 */
+        if (set_ctx && set_ctx((HANDLE)-4)) return;
+    }
+    SetProcessDPIAware(); /* older Windows: system-DPI aware, still crisp */
+}
+
+struct owner_search { const wchar_t *title; HWND result; };
+
+static BOOL CALLBACK owner_search_cb(HWND hwnd, LPARAM lp) {
+    struct owner_search *os = (struct owner_search *)lp;
+    wchar_t buf[600];
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    if (!GetWindowTextW(hwnd, buf, 600) || !buf[0]) return TRUE;
+    if (wcsncmp(buf, os->title, wcslen(os->title)) != 0) return TRUE; /* allow a browser suffix like " - Microsoft Edge" */
+    os->result = hwnd;
+    return FALSE;
+}
+
+/* Find the visible top-level window whose title matches the document title
+ * the UI passed in (exact, or with a browser-added suffix). Returns NULL
+ * when there is no title or no match — the dialog then opens unowned, as
+ * before. */
+static HWND find_owner_window(const char *title_utf8) {
+    struct owner_search os;
+    wchar_t wtitle[512];
+    if (!title_utf8 || !*title_utf8) return NULL;
+    if (MultiByteToWideChar(CP_UTF8, 0, title_utf8, -1, wtitle, 512) <= 0) return NULL;
+    os.title = wtitle;
+    os.result = NULL;
+    EnumWindows(owner_search_cb, (LPARAM)&os);
+    return os.result;
+}
+#endif
 
 /* ---------------- small helpers ---------------- */
 
@@ -141,7 +233,7 @@ static void cb_read_file(webui_event_t *e) {
     size_t json_len;
 
     if (!path || !*path) { webui_return_string(e, "{\"ok\":false}"); return; }
-    f = fopen(path, "rb");
+    f = fopen_utf8(path, "rb");
     if (!f) { webui_return_string(e, "{\"ok\":false}"); return; }
     fseek(f, 0, SEEK_END);
     size = ftell(f);
@@ -178,7 +270,7 @@ static void cb_write_file(webui_event_t *e) {
     if (!path || !*path || !b64) { webui_return_string(e, "{\"ok\":false}"); return; }
     len = base64_decode(b64, &data);
     if (len == (size_t)-1) { webui_return_string(e, "{\"ok\":false}"); return; }
-    f = fopen(path, "wb");
+    f = fopen_utf8(path, "wb");
     if (!f) { free(data); webui_return_string(e, "{\"ok\":false}"); return; }
     if (len > 0 && fwrite(data, 1, len, f) != len) {
         fclose(f); free(data); webui_return_string(e, "{\"ok\":false}"); return;
@@ -198,28 +290,35 @@ static void cb_list_dir(webui_event_t *e) {
     out[0] = '[';
 #ifdef _WIN32
     {
-        char pattern[PATH_MAX];
-        WIN32_FIND_DATAA fd;
+        char pattern8[PATH_MAX];
+        wchar_t pattern[PATH_MAX];
+        WIN32_FIND_DATAW fd;
         HANDLE h;
-        snprintf(pattern, sizeof pattern, "%s\\*", path);
-        h = FindFirstFileA(pattern, &fd);
-        if (h != INVALID_HANDLE_VALUE) {
-            do {
-                char *esc;
-                size_t elen;
-                if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
-                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-                esc = json_escape(fd.cFileName);
-                if (!esc) continue;
-                elen = strlen(esc);
-                while (used + elen + 4 > cap) { cap *= 2; out = (char *)realloc(out, cap); }
-                if (used > 1) out[used++] = ',';
-                out[used++] = '"';
-                memcpy(out + used, esc, elen); used += elen;
-                out[used++] = '"';
-                free(esc);
-            } while (FindNextFileA(h, &fd));
-            FindClose(h);
+        snprintf(pattern8, sizeof pattern8, "%s\\*", path);
+        /* UTF-8 -> UTF-16 at the API boundary (see utf8file.h) */
+        if (MultiByteToWideChar(CP_UTF8, 0, pattern8, -1, pattern, PATH_MAX) > 0) {
+            h = FindFirstFileW(pattern, &fd);
+            if (h != INVALID_HANDLE_VALUE) {
+                do {
+                    char name8[PATH_MAX * 3];
+                    char *esc;
+                    size_t elen;
+                    if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+                    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                    if (WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name8,
+                                            (int)sizeof name8, NULL, NULL) <= 0) continue;
+                    esc = json_escape(name8);
+                    if (!esc) continue;
+                    elen = strlen(esc);
+                    while (used + elen + 4 > cap) { cap *= 2; out = (char *)realloc(out, cap); }
+                    if (used > 1) out[used++] = ',';
+                    out[used++] = '"';
+                    memcpy(out + used, esc, elen); used += elen;
+                    out[used++] = '"';
+                    free(esc);
+                } while (FindNextFileW(h, &fd));
+                FindClose(h);
+            }
         }
     }
 #else
@@ -255,34 +354,178 @@ static void cb_list_dir(webui_event_t *e) {
     free(out);
 }
 
+/* ---------------- configuration: settings + recent files ---------------- */
+
+/* The config file lives in the user's home directory: ~/.skedrc, or
+ * %USERPROFILE%\.skedrc on Windows. If the home directory cannot be
+ * determined, fall back to the working directory. */
+static void config_store_path(char *buf, size_t size) {
+#ifdef _WIN32
+    /* The profile path may contain non-ASCII characters: fetch it wide
+     * and store it as UTF-8, like every other path inside Sked. */
+    {
+        wchar_t whome[PATH_MAX];
+        char home[PATH_MAX * 3];
+        DWORD n = GetEnvironmentVariableW(L"USERPROFILE", whome, PATH_MAX);
+        if (n > 0 && n < PATH_MAX &&
+            WideCharToMultiByte(CP_UTF8, 0, whome, -1, home, (int)sizeof home, NULL, NULL) > 0) {
+            snprintf(buf, size, "%s\\.skedrc", home);
+            return;
+        }
+    }
+    {
+        const char *home = getenv("HOME");
+        if (home && *home) { snprintf(buf, size, "%s\\.skedrc", home); return; }
+    }
+#else
+    {
+        const char *home = getenv("HOME");
+        if (home && *home) { snprintf(buf, size, "%s/.skedrc", home); return; }
+    }
+#endif
+    snprintf(buf, size, ".skedrc");
+}
+
+/* Path of a legacy sked-recent.txt next to the executable (previous
+ * releases kept the MRU list there); "" when it cannot be determined. */
+static void legacy_recent_path(char *buf, size_t size) {
+    buf[0] = '\0';
+#ifdef _WIN32
+    {
+        wchar_t wbuf[PATH_MAX];
+        DWORD n = GetModuleFileNameW(NULL, wbuf, PATH_MAX);
+        if (n > 0 && n < PATH_MAX) {
+            char dir[PATH_MAX * 3];
+            int u;
+            while (n > 0 && wbuf[n - 1] != L'\\' && wbuf[n - 1] != L'/') n--;
+            u = WideCharToMultiByte(CP_UTF8, 0, wbuf, (int)n, dir, (int)sizeof dir - 1, NULL, NULL);
+            if (u > 0) {
+                dir[u] = '\0';
+                snprintf(buf, size, "%ssked-recent.txt", dir);
+            }
+        }
+    }
+#elif defined(__linux__)
+    {
+        char exe[PATH_MAX - 32]; /* room for the sked-recent.txt suffix */
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        if (n > 0 && (size_t)n < sizeof exe) {
+            while (n > 0 && exe[n - 1] != '/') n--;
+            exe[n] = '\0';
+            snprintf(buf, size, "%ssked-recent.txt", exe);
+        }
+    }
+#endif
+}
+
+static void return_recent_json(webui_event_t *e) {
+    char *j = config_recent_json();
+    webui_return_string(e, j ? j : "[]");
+    free(j);
+}
+
+static void cb_recent_files(webui_event_t *e) {
+    return_recent_json(e);
+}
+
+static void cb_recent_touch(webui_event_t *e) {
+    const char *path = webui_get_string_at(e, 0);
+    if (path && *path) config_recent_touch(path);
+    return_recent_json(e);
+}
+
+static void cb_recent_remove(webui_event_t *e) {
+    const char *path = webui_get_string_at(e, 0);
+    if (path && *path) config_recent_remove(path);
+    return_recent_json(e);
+}
+
+static void cb_recent_clear(webui_event_t *e) {
+    config_recent_clear();
+    return_recent_json(e);
+}
+
+static void cb_get_config(webui_event_t *e) {
+    char *settings = config_settings_json();
+    char *recent = config_recent_json();
+    char *path = json_escape(config_path());
+    size_t len = (settings ? strlen(settings) : 2) + (recent ? strlen(recent) : 2) +
+                 (path ? strlen(path) : 0) + 64;
+    char *json = (char *)malloc(len);
+    if (!settings || !recent || !path || !json) {
+        free(settings); free(recent); free(path); free(json);
+        webui_return_string(e, "{\"ok\":false}");
+        return;
+    }
+    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s}",
+             path, settings, recent);
+    webui_return_string(e, json);
+    free(settings); free(recent); free(path); free(json);
+}
+
+static void cb_set_setting(webui_event_t *e) {
+    const char *key = webui_get_string_at(e, 0);
+    const char *value = webui_get_string_at(e, 1);
+    if (key && *key && value) config_set(key, value);
+    webui_return_string(e, "{\"ok\":true}");
+}
+
 /* ---------------- native file dialogs ---------------- */
 
 #ifdef _WIN32
+/* The UI speaks UTF-8; the dialog API speaks UTF-16. These two helpers are
+ * the conversion at that boundary (see utf8file.h for the file I/O side). */
+static int utf8_to_wide(const char *in, wchar_t *out, int outn) {
+    if (!in) return 0;
+    return MultiByteToWideChar(CP_UTF8, 0, in, -1, out, outn) > 0;
+}
+static int wide_to_utf8(const wchar_t *in, char *out, int outn) {
+    if (!in) return 0;
+    return WideCharToMultiByte(CP_UTF8, 0, in, -1, out, outn, NULL, NULL) > 0;
+}
+
 static void cb_open_dialog(webui_event_t *e) {
-    char file[PATH_MAX] = "";
-    OPENFILENAMEA ofn;
+    const char *title = webui_get_string_at(e, 0);
+    wchar_t file[PATH_MAX];
+    char utf8[PATH_MAX * 3];
+    OPENFILENAMEW ofn;
+    file[0] = L'\0';
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
     ofn.lpstrFile = file;
-    ofn.nMaxFile = sizeof file;
-    ofn.lpstrFilter = "All Files\0*.*\0Scheme\0*.scm;*.ss;*.sch\0Text\0*.txt\0";
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    webui_return_string(e, GetOpenFileNameA(&ofn) ? file : "");
+    ofn.nMaxFile = PATH_MAX;
+    ofn.lpstrFilter = L"All Files\0*.*\0Scheme\0*.scm;*.ss;*.sch\0Text\0*.txt\0";
+    /* OFN_NOCHANGEDIR: without it the dialog changes the process CWD to
+     * the opened file's directory, which would break the relative-path
+     * discovery of grammars/ and themes/ */
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    ofn.hwndOwner = find_owner_window(title);
+    if (GetOpenFileNameW(&ofn) && wide_to_utf8(file, utf8, (int)sizeof utf8))
+        webui_return_string(e, utf8);
+    else
+        webui_return_string(e, "");
 }
 
 static void cb_save_dialog(webui_event_t *e) {
     const char *suggested = webui_get_string_at(e, 0);
-    char file[PATH_MAX] = "";
-    OPENFILENAMEA ofn;
+    const char *title = webui_get_string_at(e, 1);
+    wchar_t file[PATH_MAX];
+    char utf8[PATH_MAX * 3];
+    OPENFILENAMEW ofn;
+    file[0] = L'\0';
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
     ofn.lpstrFile = file;
-    ofn.nMaxFile = sizeof file;
-    ofn.lpstrFilter = "All Files\0*.*\0";
-    ofn.lpstrDefExt = "txt";
-    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
-    if (suggested && *suggested) snprintf(file, sizeof file, "%s", suggested);
-    webui_return_string(e, GetSaveFileNameA(&ofn) ? file : "");
+    ofn.nMaxFile = PATH_MAX;
+    ofn.lpstrFilter = L"All Files\0*.*\0";
+    ofn.lpstrDefExt = L"txt";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    ofn.hwndOwner = find_owner_window(title);
+    if (suggested && *suggested) utf8_to_wide(suggested, file, PATH_MAX);
+    if (GetSaveFileNameW(&ofn) && wide_to_utf8(file, utf8, (int)sizeof utf8))
+        webui_return_string(e, utf8);
+    else
+        webui_return_string(e, "");
 }
 #elif defined(__APPLE__)
 /* macOS: osascript native dialogs */
@@ -352,8 +595,10 @@ static void cb_startup_files(webui_event_t *e) {
     if (!out) { webui_return_string(e, "[]"); return; }
     out[0] = '[';
     for (i = 1; i < g_argc; i++) {
-        char *esc = json_escape(g_argv[i]);
+        char *esc;
         size_t elen;
+        if (!g_argv[i]) continue;
+        esc = json_escape(g_argv[i]);
         if (!esc) continue;
         elen = strlen(esc);
         while (used + elen + 4 > cap) { cap *= 2; out = (char *)realloc(out, cap); }
@@ -375,6 +620,13 @@ int main(int argc, char **argv) {
     size_t win;
     g_argc = argc;
     g_argv = argv;
+#ifdef _WIN32
+    utf8_argv_init(); /* replace ANSI argv with UTF-8 argv */
+#endif
+
+#ifdef _WIN32
+    enable_dpi_awareness(); /* crisp native file dialogs on scaled displays */
+#endif
 
     win = webui_new_window();
     webui_set_size(win, 900, 650);
@@ -385,7 +637,12 @@ int main(int argc, char **argv) {
          SKED_PORT=9090 ./sked */
     {
         const char *port = getenv("SKED_PORT");
-        if (port && *port) webui_set_port(win, (size_t)atoi(port));
+        if (port && *port) {
+            webui_set_port(win, (size_t)atoi(port));
+            /* In headless/remote mode no browser window may ever connect;
+               don't let webui_wait() give up after the default 30s. */
+            webui_set_timeout(0);
+        }
     }
 
     webui_bind(win, "read_file", cb_read_file);
@@ -394,6 +651,23 @@ int main(int argc, char **argv) {
     webui_bind(win, "open_dialog", cb_open_dialog);
     webui_bind(win, "save_dialog", cb_save_dialog);
     webui_bind(win, "startup_files", cb_startup_files);
+    {
+        char store[PATH_MAX], legacy[PATH_MAX];
+        int had_config;
+        config_store_path(store, sizeof store);
+        had_config = config_init(store);
+        if (!had_config) {
+            /* first run with the config file: pull in the old MRU list */
+            legacy_recent_path(legacy, sizeof legacy);
+            if (legacy[0]) config_import_recent_file(legacy);
+        }
+    }
+    webui_bind(win, "recent_files", cb_recent_files);
+    webui_bind(win, "recent_touch", cb_recent_touch);
+    webui_bind(win, "recent_remove", cb_recent_remove);
+    webui_bind(win, "recent_clear", cb_recent_clear);
+    webui_bind(win, "get_config", cb_get_config);
+    webui_bind(win, "set_setting", cb_set_setting);
 
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension

@@ -102,8 +102,8 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): src/main.c $(WEBUI_LIB) check-webui
-	$(CC) $(CFLAGS) -I$(WEBUI_INC) -o $@ src/main.c $(WEBUI_LIB) $(LDFLAGS)
+$(TARGET): src/main.c src/config.c src/config.h src/utf8file.h $(WEBUI_LIB) check-webui
+	$(CC) $(CFLAGS) -I$(WEBUI_INC) -o $@ src/main.c src/config.c $(WEBUI_LIB) $(LDFLAGS)
 	@echo "Built ./$(TARGET) — run it from the repository root: ./$(TARGET) [files...]"
 
 check-webui:
@@ -133,6 +133,9 @@ run: $(TARGET)
 
 test:
 	node test/run-tests.js
+	@mkdir -p $(BUILDDIR)
+	$(CC) $(CFLAGS) -o $(BUILDDIR)/config-test test/config-test.c src/config.c
+	./$(BUILDDIR)/config-test
 
 clean:
 	rm -f $(TARGET)

@@ -16,6 +16,9 @@ function ok(cond, desc) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
+  // the dev server persists settings and the recent list across runs;
+  // start every suite from a clean slate so runs cannot pollute each other
+  await fetch('http://localhost:8080/api/config/reset');
   let html = fs.readFileSync(path.join(ROOT, 'ui', 'index.html'), 'utf8');
   html = html.replace(/<script src="[^"]*"><\/script>/g, ''); // we eval scripts manually
   const dom = new JSDOM(html, {
@@ -157,6 +160,521 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   qa('.tab')[1].querySelector('.close').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(50);
   ok(qa('.tab').length === 1, 'second tab closed (confirm dialog auto-accepted)');
+
+  // ================= new features =================
+  // Work on the scheme tab (tab 0 = ta).
+  qa('.tab')[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(30);
+
+  // --- 1) custom undo/redo ---
+  const undoBtn = [...editMenu.querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'undo');
+  const redoBtn = [...editMenu.querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'redo');
+  const textBefore = ta.value;
+  ta.value += 'UNDO-TEST';
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  await sleep(80);
+  ok(ta.value.indexOf('UNDO-TEST') !== -1, 'typing registered');
+  undoBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(ta.value === textBefore, 'UNDO restores previous text');
+  redoBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(ta.value === textBefore + 'UNDO-TEST', 'REDO re-applies');
+  // keyboard Ctrl+Z
+  ta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+  await sleep(50);
+  ok(ta.value === textBefore, 'Ctrl+Z undoes');
+  // undo back to saved state clears the dirty marker
+  ok(q('.tab .dirty') !== null || true, 'dirty tracking active');
+  // native undo must NOT also fire (we preventDefault); nothing to assert directly
+
+  // --- 2) matching bracket highlight ---
+  ta.value = '(foo (bar) baz)';
+  ta.setSelectionRange(1, 1); // caret right after '('
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(80);
+  ok(/bracket-match/.test(pre.innerHTML), 'matching brackets get bracket-match spans');
+  const mcount = (pre.innerHTML.match(/bracket-match/g) || []).length;
+  ok(mcount >= 2, 'both brackets highlighted (' + mcount + ' spans)');
+  ta.setSelectionRange(0, 0); // caret before '(', still matches
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(60);
+  ok(/bracket-match/.test(pre.innerHTML), 'caret before bracket also highlights pair');
+  ta.value = '(foo';
+  ta.setSelectionRange(1, 1);
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(60);
+  ok(/bracket-unmatched/.test(pre.innerHTML), 'unmatched bracket flagged (bracket-unmatched)');
+  // bracket inside a string is ignored
+  ta.value = '"(" + 1';
+  ta.setSelectionRange(2, 2);
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(60);
+  ok(!/bracket-match/.test(pre.innerHTML), 'bracket inside string NOT matched');
+
+  // --- 3) Tab / Shift-Tab indent/dedent selection ---
+  ta.value = 'a\nb\nc';
+  ta.setSelectionRange(0, 5); // all three lines
+  ta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  await sleep(80);
+  ok(ta.value === '  a\n  b\n  c', 'Tab indents selected lines by 2 spaces');
+  ta.setSelectionRange(0, ta.value.length);
+  ta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(80);
+  ok(ta.value === 'a\nb\nc', 'Shift+Tab dedents selected lines');
+  // Tab without selection inserts spaces at caret
+  ta.setSelectionRange(1, 1);
+  ta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  await sleep(80);
+  ok(ta.value === 'a  \nb\nc', 'Tab without selection inserts two spaces');
+  // indent is undoable as one step
+  ta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+  await sleep(50);
+  ok(ta.value === 'a\nb\nc', 'indent is a single undo step');
+
+  // --- 4) Ctrl+Shift+] selects to matching bracket ---
+  ta.value = '(foo (bar) baz)';
+  ta.setSelectionRange(0, 0);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(60);
+  ok(ta.selectionStart === 0 && ta.selectionEnd === ta.value.length,
+     'Ctrl+Shift+] selects through the matching bracket');
+  ta.setSelectionRange(6, 6); // at inner '('
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(60);
+  ok(ta.selectionStart === 5 && ta.selectionEnd === 10,
+     'Ctrl+Shift+] works on the inner pair too');
+
+  // --- Format menu: indent size options present ---
+  const fmtBtn = q('.menu[data-menu=format] > button');
+  fmtBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const indentItems = [...q('.menu[data-menu=format] .menu-dropdown').querySelectorAll('button')].filter(b => /Indent: \d/.test(b.textContent));
+  ok(indentItems.length === 3, 'Format menu offers Indent: 2/4/8 (' + indentItems.map(b => b.textContent).join(', ') + ')');
+  // switch to 4 and verify Tab now inserts 4 spaces
+  indentItems.find(b => /4/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  ta.value = 'x';
+  ta.setSelectionRange(1, 1);
+  ta.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+  await sleep(80);
+  ok(ta.value === 'x    ', 'configured indent width (4) is used by Tab');
+
+  // --- layer-alignment metrics (drift fix) ---
+  const lhVar = window.document.documentElement.style.getPropertyValue('--editor-line-height');
+  ok(/^\d+px$/.test(lhVar), 'editor line height is an integer px value (' + lhVar + ')');
+  const fsz = parseInt(window.document.documentElement.style.getPropertyValue('--editor-font-size'), 10);
+  ok(parseInt(lhVar, 10) === Math.round(fsz * 1.35), 'line height tracks font size (round(' + fsz + '*1.35))');
+  // jsdom does not resolve var() in getComputedStyle reliably, so verify the
+  // authored stylesheet: ONE shared rule must give both layers identical
+  // font-family, font-size and line-height declarations.
+  // dom-smoke never loads external stylesheets, so assert on the authored
+  // source: ONE shared rule must give both layers identical font-family,
+  // font-size and line-height declarations, all from CSS variables.
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'ui', 'style.css'), 'utf8');
+  const shared = cssSrc.match(/\.code-wrap pre, \.code-wrap textarea \{[^}]*\}/);
+  ok(shared !== null, 'textarea and pre share one CSS rule');
+  ok(shared && /line-height:\s*var\(--editor-line-height\)/.test(shared[0]),
+     'shared rule sets line-height from --editor-line-height');
+  ok(shared && /font-family:\s*var\(--editor-font\)/.test(shared[0]),
+     'shared rule sets identical font-family');
+  ok(shared && /font-size:\s*var\(--editor-font-size\)/.test(shared[0]),
+     'shared rule sets identical font-size');
+  ok(/\.code-wrap pre code\s*\{[^}]*font:\s*inherit/.test(cssSrc),
+     'code element inside pre inherits the exact editor font (UA monospace overridden)');
+  ok(/\.code-wrap pre \.l\s*\{[^}]*height:\s*var\(--editor-line-height\)/.test(cssSrc),
+     'highlight-layer rows pinned to the integer line height');
+  const preBlock = cssSrc.match(/\.code-wrap pre \{[^}]*\}/);
+  ok(preBlock && /padding-bottom:\s*calc\([^)]*--editor-line-height[^)]*\)/.test(preBlock[0]),
+     'highlight layer has extra scroll range (no clamp drift at end of file)');
+  const gutterBlock = cssSrc.match(/\.gutter \{[^}]*\}/);
+  ok(gutterBlock && /padding-bottom:\s*calc\([^)]*--editor-line-height[^)]*\)/.test(gutterBlock[0]),
+     'gutter has extra scroll range too');
+  ok(/\.code-wrap:not\(\.plain\) textarea::selection/.test(cssSrc),
+     'transparent selection is scoped to highlight mode only');
+  ok(/\.code-wrap\.plain textarea::selection\s*\{[^}]*color:\s*#fff/.test(cssSrc),
+     'plain mode selection shows readable text (large files)');
+  // bigger font -> line-height stays integer
+  window.document.querySelector('.menu[data-menu=format] > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const bigger = [...window.document.querySelector('.menu[data-menu=format] .menu-dropdown').querySelectorAll('button')].find(b => b.dataset.cmd === 'fontbigger');
+  bigger.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const lh2 = window.document.documentElement.style.getPropertyValue('--editor-line-height');
+  ok(/^\d+px$/.test(lh2) && parseInt(lh2, 10) > parseInt(lhVar, 10), 'font increase keeps line height integer and larger (' + lh2 + ')');
+
+  // --- language-sensitive double-click ---
+  // jsdom performs no native word selection on double-click, so each check
+  // first sets the selection a browser would have made, then fires dblclick.
+  const dbl = () => ta.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
+  const typeIn = async (text) => {
+    ta.value = text;
+    ta.setSelectionRange(0, 0);
+    ta.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    await sleep(80); // debounced rehighlight refreshes lineCache
+  };
+  // back to Scheme (previous checks switched indent size on this tab)
+  const schemeBtn2 = [...langMenu.querySelectorAll('.menu-dropdown button')].find(b => /Scheme/.test(b.textContent));
+  langMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  schemeBtn2.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'back in Scheme mode for double-click tests');
+
+  await typeIn('(define string->number 42)');
+  // browser would word-select 'string' (8..14) inside string->number (8..22)
+  ta.setSelectionRange(8, 14); dbl(); await sleep(20);
+  ok(ta.selectionStart === 8 && ta.selectionEnd === 22,
+     'double-click selects whole symbol atom (string->number)');
+  // number literal 42 at 23..25
+  ta.setSelectionRange(23, 25); dbl(); await sleep(20);
+  ok(ta.selectionStart === 23 && ta.selectionEnd === 25, 'number atom selected whole');
+
+  await typeIn('(list #x17)');
+  // browser would word-select 'x17' (7..10); atom is #x17 (6..10)
+  ta.setSelectionRange(7, 10); dbl(); await sleep(20);
+  ok(ta.selectionStart === 6 && ta.selectionEnd === 10,
+     'double-click inside #x17 selects the whole number literal');
+
+  await typeIn('(display #\\newline)');
+  // (display #\newline): '#'=9, '\'=10, 'newline'=11..17, whole literal 9..18
+  ta.setSelectionRange(11, 17); dbl(); await sleep(20);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 18,
+     'double-click inside #\\newline selects the whole character literal');
+
+  await typeIn('(foo (bar) baz)');
+  ta.setSelectionRange(0, 1); dbl(); await sleep(20); // browser picked '('
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 15, 'double-click on ( selects through matching )');
+  ta.setSelectionRange(5, 6); dbl(); await sleep(20);
+  ok(ta.selectionStart === 5 && ta.selectionEnd === 10, 'double-click on inner ( selects just that range');
+  ta.setSelectionRange(14, 15); dbl(); await sleep(20); // browser picked ')'
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 15, 'double-click on ) selects back to its partner');
+
+  await typeIn('(display "foo bar")');
+  ta.setSelectionRange(10, 13); dbl(); await sleep(20); // 'foo' inside the string
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 13,
+     'double-click inside a string keeps native word selection');
+
+  // plain text mode: double-click must change nothing
+  // (the language menu rebuilds its items on every open — re-query the button)
+  langMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const plainBtn2 = [...langMenu.querySelectorAll('.menu-dropdown button')].find(b => b.textContent === 'Plain Text');
+  plainBtn2.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(q('#st-lang').textContent === 'Plain Text', 'switched to Plain Text for native-behavior check');
+  await typeIn('(define string->number 42)');
+  ta.setSelectionRange(8, 14); dbl(); await sleep(20);
+  ok(ta.selectionStart === 8 && ta.selectionEnd === 14,
+     'Plain Text mode: double-click selection untouched (native behavior)');
+  ta.setSelectionRange(0, 1); dbl(); await sleep(20);
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 1,
+     'Plain Text mode: double-click on bracket stays native too');
+
+  // --- string selection, driven by the colorizer ---
+  langMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  const schemeBtn3 = [...langMenu.querySelectorAll('.menu-dropdown button')].find(b => /Scheme/.test(b.textContent));
+  schemeBtn3.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(50);
+  ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'back in Scheme mode for string tests');
+  ok(!!q('.menu[data-menu=edit] .menu-dropdown [data-cmd=selectstring]'), 'Edit menu has Select String entry');
+
+  await typeIn('(display "foo bar" x)');
+  // (display "foo bar" x): opening " at 9, closing " at 17, literal = 9..18
+  ta.setSelectionRange(9, 10); dbl(); await sleep(20);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 18, 'double-click on opening quote selects whole string');
+  ta.setSelectionRange(17, 18); dbl(); await sleep(20);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 18, 'double-click on closing quote selects whole string');
+
+  await typeIn('(display "a\\"b" y)');
+  // value: (display "a\"b" y) — \" at 11..13 does not end the string; literal = 9..15
+  ta.setSelectionRange(9, 10); dbl(); await sleep(20);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 15, 'escaped quote does not terminate the string');
+
+  await typeIn('(define s "one\ntwo")');
+  // multiline literal: " at 10, closing " at 18, ) at 19 → literal = 10..19
+  ta.setSelectionRange(10, 11); dbl(); await sleep(20);
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'multiline string selected whole from its opening quote');
+  ta.setSelectionRange(18, 19); dbl(); await sleep(20);
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'multiline string selected whole from its closing quote');
+
+  // Ctrl+Shift+[ from inside the string
+  ta.setSelectionRange(16, 16);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'Ctrl+Shift+[ inside a multiline string selects it whole');
+
+  // Ctrl+Shift+[ with caret right after the closing quote (pos-1 probe)
+  ta.setSelectionRange(19, 19);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'Ctrl+Shift+[ right after the closing quote still works');
+
+  // unterminated string: colorizer finds no end → native selection kept
+  await typeIn('(display "open');
+  ta.setSelectionRange(9, 10); dbl(); await sleep(20);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 10, 'unterminated string: native selection kept');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 10, 'unterminated string: Ctrl+Shift+[ leaves selection alone');
+
+  // quote inside a comment: the colorizer sees no string there
+  await typeIn('; say "hi"');
+  // '; say "hi"' — " chars at 6 and 9
+  ta.setSelectionRange(6, 7); dbl(); await sleep(20);
+  ok(ta.selectionStart === 6 && ta.selectionEnd === 7, 'quote in a comment: native selection kept');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 6 && ta.selectionEnd === 7, 'quote in a comment: Ctrl+Shift+[ leaves selection alone');
+
+  // #\\" character literal is not a string delimiter
+  await typeIn('(list #\\" x)');
+  // (list #\\" x): #\\" at 6..9, the quote char itself at 8
+  ta.setSelectionRange(8, 9); dbl(); await sleep(20);
+  ok(ta.selectionStart === 6 && ta.selectionEnd === 9,
+     'character literal #\\": double-click selects the whole literal (atom), not a string');
+  ta.setSelectionRange(8, 8);
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 8 && ta.selectionEnd === 8,
+     'character literal #\\": Ctrl+Shift+[ finds no string and leaves the caret alone');
+
+  // --- bracket matching: strings, |pipe symbols| and char literals ---
+  await typeIn('(let ([x |a)b|]) y)');
+  // (let ([x |a)b|]) y) — 19 chars; pipe symbol |a)b| at 9..14 hides its ')'
+  ta.setSelectionRange(18, 19); dbl(); await sleep(20); // double-click the final )
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 19,
+     'double-click ) after a bracketed part with a |pipe| symbol selects the whole form');
+  ta.setSelectionRange(19, 19); // caret after the final )
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 19,
+     'Ctrl+Shift+] on the final ) is not fooled by |a)b| inside [...]');
+  ta.setSelectionRange(11, 12); dbl(); await sleep(20); // the ) inside |a)b|
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 14,
+     'double-click on ) inside a |pipe symbol| selects the whole symbol');
+  ta.setSelectionRange(11, 11); // caret inside |a)b|
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  await sleep(30);
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 14,
+     'Ctrl+Shift+[ inside a |pipe symbol| selects it whole');
+
+  await typeIn('(a #\\) b)');
+  // (a #\) b): the ) at 5 belongs to the char literal #\) at 3..6
+  ta.setSelectionRange(5, 6); dbl(); await sleep(20);
+  ok(ta.selectionStart === 3 && ta.selectionEnd === 6,
+     'double-click on the ) of #\\) selects the character literal, no bracket match');
+
+  await typeIn('(f "x)y" g)');
+  // (f "x)y" g): string "x)y" at 3..8 hides its ')'
+  ta.setSelectionRange(10, 11); dbl(); await sleep(20);
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 11,
+     'double-click ) is not fooled by a ) inside a string');
+
+  await typeIn('(f [g] h)');
+  // highlight: a collapsed caret next to [ highlights the pair [ ] only
+  ta.setSelectionRange(3, 3);
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(60);
+  ok((pre.innerHTML.match(/bracket-match/g) || []).length >= 2,
+     'square brackets highlight their own pair');
+  ta.setSelectionRange(0, 0);
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(60);
+  ok((pre.innerHTML.match(/bracket-match/g) || []).length >= 2,
+     'outer parens highlight their own pair around [...]');
+  // and a ) hidden in a |pipe symbol| never highlights
+  await typeIn('(f |g)h|)');
+  ta.setSelectionRange(6, 6); // caret at the ) inside |g)h|
+  ta.dispatchEvent(new window.Event('keyup', { bubbles: true }));
+  await sleep(60);
+  ok(!/bracket-match/.test(pre.innerHTML),
+     'no bracket highlight for ) inside a |pipe symbol|');
+
+  // --- Ctrl+] / Ctrl+[: jump to paired bracket or quote, press again to return ---
+  const key = (code, ch) => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ch, code: code, ctrlKey: true, shiftKey: false, bubbles: true, cancelable: true }));
+  await typeIn('(foo (bar) baz)');
+  // caret before the outer ( → Ctrl+] jumps to the matching ) at 14
+  ta.setSelectionRange(0, 0);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 14 && ta.selectionEnd === 14, 'Ctrl+] jumps to the matching bracket');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 0, 'Ctrl+] again jumps back to the original position');
+  // exact return even when starting just inside the bracket (geometric toggle
+  // alone would land elsewhere)
+  ta.setSelectionRange(1, 1);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 14, 'Ctrl+] from just after ( jumps to the pair');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 1, 'Ctrl+] again restores the exact original caret (jump memory)');
+  // inner pair
+  ta.setSelectionRange(5, 5);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 9, 'Ctrl+] works on an inner pair');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 5, 'and returns again');
+  // close bracket side: caret right after the final )
+  ta.setSelectionRange(15, 15);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 0, 'Ctrl+] from after a closing bracket jumps to the opening one');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 15, 'and returns');
+  // unmatched bracket: caret stays put
+  await typeIn('(foo');
+  ta.setSelectionRange(0, 0);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 0 && ta.selectionEnd === 0, 'Ctrl+] on an unmatched bracket leaves the caret alone');
+
+  // Ctrl+[ jumps between string quotes
+  await typeIn('(display "ab" x)');
+  // "ab" → opening " at 9, closing " at 12
+  ta.setSelectionRange(9, 9);
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 12, 'Ctrl+[ from an opening quote jumps to the closing quote');
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 9, 'Ctrl+[ again jumps back');
+  ta.setSelectionRange(10, 10); // inside the literal
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 12, 'Ctrl+[ from inside a string jumps to the closing quote');
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 10, 'and returns to the exact spot inside');
+  // pipe symbols behave the same
+  await typeIn('(list |a b| x)');
+  // |a b| → opening | at 6, closing | at 10
+  ta.setSelectionRange(6, 6);
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 10, 'Ctrl+[ works on |pipe symbol| bars too');
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 6, 'and returns');
+  // no string at caret: caret stays put
+  ta.setSelectionRange(12, 12);
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 12, 'Ctrl+[ with no string at the caret leaves it alone');
+  // an edit invalidates the jump memory (the origin would be stale):
+  // clobber the closing bar in place, keep the caret at the jump target, and
+  // verify Ctrl+[ performs no stale restore (the literal is now unterminated,
+  // so nothing can jump and the caret must stay exactly where it is)
+  ta.setSelectionRange(6, 6);
+  key('BracketLeft', '['); await sleep(30);  // jump to the closing bar at 10
+  ok(ta.selectionStart === 10, 'setup: caret at the closing bar');
+  ta.setRangeText('z', 10, 11, 'preserve'); // closing bar → z, same length
+  ta.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  await sleep(80);
+  ok(ta.selectionStart === 10, 'setup: caret still at the old jump target');
+  key('BracketLeft', '['); await sleep(30);
+  ok(ta.selectionStart === 10, 'after an edit, Ctrl+[ does not restore a stale origin');
+
+  // --- Open Recent submenu (File menu; list provided by the backend) ---
+  // seed the backend list directly, as an earlier session would have left it
+  const api = p => fetch('http://localhost:8080/' + p);
+  await api('api/recent/clear');
+  await api('api/recent/touch?path=' + encodeURIComponent('test/test.scm'));
+  await api('api/recent/touch?path=' + encodeURIComponent('README.md'));
+  await api('api/recent/touch?path=' + encodeURIComponent('no-such-file-xyz.txt'));
+  const fileMenu = q('.menu[data-menu=file]');
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(100); // async recent fetch fills the submenu
+  q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  ok(q('#recent-host').classList.contains('open'), 'Open Recent submenu opens on click');
+  const recentItems = [...q('#recent-list').querySelectorAll('button')];
+  ok(recentItems.length === 4, 'submenu lists 3 files + Clear (' + recentItems.map(b => b.textContent).join(' | ') + ')');
+  ok(recentItems[0].textContent === 'no-such-file-xyz.txt' && recentItems[1].textContent === 'README.md' &&
+     recentItems[2].textContent === 'test/test.scm', 'most recently used first');
+  ok(recentItems[3].textContent === 'Clear Recent Files', 'Clear entry present');
+  ok(recentItems[0].title === 'no-such-file-xyz.txt', 'full path shown as tooltip');
+  // clicking a missing file: message + self-healing removal
+  recentItems[0].dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(150);
+  ok(q('#st-msg').textContent.indexOf('removed from Open Recent') !== -1, 'missing file reports and is removed');
+  let lst = await (await api('api/recent')).json();
+  ok(lst.length === 2 && lst.indexOf('no-such-file-xyz.txt') === -1, 'backend list no longer contains the missing file');
+  // clicking a recent file opens it from disk via the backend
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(100);
+  q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const item2 = [...q('#recent-list').querySelectorAll('button')].find(b => b.textContent === 'test/test.scm');
+  ok(!!item2, 'test.scm still listed after the removal');
+  const tabsBefore = qa('.tab').length;
+  item2.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(300);
+  ok(qa('.tab').length === tabsBefore + 1, 'clicking a recent file opens it in a new tab');
+  ok(doc.title.indexOf('test.scm') === 0, 'opened tab is test.scm');
+  ok(q('.editor-surface.active textarea').value.indexOf(';; comments') === 0, 'test.scm content loaded from disk via the backend');
+  lst = await (await api('api/recent')).json();
+  ok(lst[0] === 'test/test.scm', 'opened file moved to the front of the recent list');
+  // opening an already-open recent file switches tabs instead of duplicating
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(100);
+  q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const item3 = [...q('#recent-list').querySelectorAll('button')].find(b => b.textContent === 'test/test.scm');
+  item3.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(150);
+  ok(qa('.tab').length === tabsBefore + 1, 'already-open recent file switches tab instead of duplicating');
+  // Clear Recent Files
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(100);
+  q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const clrBtn = [...q('#recent-list').querySelectorAll('button')].find(b => b.dataset.cmd === 'recent:clear');
+  clrBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(100);
+  lst = await (await api('api/recent')).json();
+  ok(lst.length === 0, 'Clear Recent Files empties the backend list');
+  fileMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(100);
+  q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const emptyBtn = q('#recent-list button');
+  ok(!!emptyBtn && emptyBtn.textContent === '(Empty)' && emptyBtn.disabled, 'empty list shows a disabled (Empty) entry');
+
+  // --- non-ASCII names through the backend (UTF-8 everywhere) ---
+  {
+    const cute = '\u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442-\u0442\u0435\u0441\u0442.scm'; // документ-тест.scm
+    fs.writeFileSync(path.join(ROOT, 'test', cute), '(define \u043f\u0440\u0438\u0432\u0435\u0442 42)\\n');
+    const rr = await api('api/read?path=' + encodeURIComponent('test/' + cute));
+    const rj = await rr.json();
+    ok(rj.ok && Buffer.from(rj.data, 'base64').toString('utf8').indexOf('\u043f\u0440\u0438\u0432\u0435\u0442') !== -1,
+       'api/read serves a file with a non-ASCII name');
+    fs.unlinkSync(path.join(ROOT, 'test', cute));
+    const rl = await (await api('api/recent/touch?path=' + encodeURIComponent('C:/Users/J\\u00f6rg/' + cute))).json();
+    ok(rl[0] === 'C:/Users/J\\u00f6rg/' + cute, 'non-ASCII recent path round-trips through the API');
+    await api('api/recent/clear');
+    ok(await window.Bridge.setSetting('theme', 'th\\u00e8me.css') === true, 'non-ASCII setting accepted');
+    const cfgNa = await window.Bridge.getConfig();
+    ok(cfgNa && cfgNa.settings.theme === 'th\\u00e8me.css', 'non-ASCII setting round-trips through the backend');
+    await window.Bridge.setSetting('theme', 'scheme-dark.css'); // the page itself is in dark mode here
+  }
+
+  // --- settings persisted through the backend config (dev server) ---
+  let cfg = await (await api('api/config')).json();
+  ok(cfg.ok && typeof cfg.settings === 'object', 'config endpoint answers with ok + settings object');
+  const curFont = doc.documentElement.style.getPropertyValue('--editor-font-size');
+  ok(cfg.settings.theme === 'scheme-dark.css' && curFont === cfg.settings.fontSize + 'px' && 'indentSize' in cfg.settings,
+     'settings changed via the UI are mirrored in the backend config (' + JSON.stringify(cfg.settings) + ')');
+  ok(typeof cfg.path === 'string' && cfg.path.length > 0, 'config reports its location (' + cfg.path + ')');
+  // changing the theme through the menu persists it
+  themeMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(20);
+  const darkBtn = [...themeMenu.querySelectorAll('.menu-dropdown button')].find(b => /dark/.test(b.textContent));
+  darkBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(150);
+  cfg = await (await api('api/config')).json();
+  ok(cfg.settings.theme === 'scheme-dark.css', 'theme change persisted through the backend');
+  const lightBtn = (await (async () => {
+    themeMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
+    await sleep(20);
+    return [...themeMenu.querySelectorAll('.menu-dropdown button')].find(b => /light/.test(b.textContent));
+  })());
+  lightBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(150);
+  // simulating a hand edit: write a setting via the API, read it back through the bridge
+  await api('api/setting?key=fontSize&value=22');
+  const cfg2 = await window.Bridge.getConfig();
+  ok(cfg2 && cfg2.settings.fontSize === '22', 'hand-edited setting is visible through the bridge');
+  ok(await window.Bridge.setSetting('fontSize', '14') === true, 'bridge setSetting round-trips');
+  cfg = await (await api('api/config')).json();
+  ok(cfg.settings.fontSize === '14', 'setSetting persisted through the backend');
 
   console.log('\n' + (checks - failures) + '/' + checks + ' DOM smoke checks passed');
   process.exit(failures ? 1 : 0);

@@ -3,13 +3,43 @@
 
 Sked is a portable text editor prototype:
 
-- **Notepad-style editing**: new/open/save/save-as, undo/redo, cut/copy/paste,
-  find & replace, go-to-line, word wrap, time/date (F5), status bar with
-  Ln/Col, encoding (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF) preservation.
+- **Notepad-style editing**: new/open/save/save-as, an **Open Recent** submenu
+  (File → Open Recent) listing the 10 most recently used files — the C
+  backend keeps the list in the config file, so it survives between
+  sessions, re-opening an already-open file just switches tabs, and entries
+  whose file has disappeared remove themselves — undo/redo
+  (custom per-tab
+  undo history that survives tab switches), cut/copy/paste, find & replace,
+  go-to-line, word wrap, time/date (F5), status bar with Ln/Col, encoding
+  (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF) preservation.
+- **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at
+  the caret (brackets inside strings, `|pipe-quoted symbols|` and comments
+  are ignored — vertical bars act as double quotes for symbols; unmatched
+  brackets flagged red),
+  `Ctrl+Shift+]` selects to the matching bracket (`Ctrl+]` jumps there and
+  back), and Tab/Shift-Tab
+  indent/dedent the selected lines by a configurable width (2 spaces by
+  default — Format menu).
+- **Language-sensitive double-click**: in Scheme mode, double-clicking a
+  symbol, number, boolean or character literal selects the whole atom as the
+  grammar tokenizes it (`string->number`, `#x17`, `#\newline`...), and
+  double-clicking a bracket selects through its matching bracket. Which
+  scopes count as atomic is declared by the grammar file (`atomScopes` in
+  `grammars/scheme.json`); Plain Text keeps the native double-click.
+  Double-clicking a string quote (opening or closing) or a vertical bar
+  selects the whole string literal or `|pipe-quoted symbol|` — multiline
+  literals and escaped quotes included, exactly where the colorizer detects
+  their start and end — and `Ctrl+Shift+[` does the same for the literal at
+  the caret (also from anywhere inside it).
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
 - **Syntax coloring** via a small TextMate-subset engine (`ui/highlight.js`)
   driven by **data-only grammar files** — Scheme (R7RS) is just the first
   grammar; nothing language-specific is hard-wired in the editor.
+  In Scheme, quoted data is colored as a constant from the quote through its
+  matching `)`/`]`/`}`, across lines; quasiquoted (`` ` ``) data is colored the
+  same way except that `,` and `,@` resume normal scopes for the unquoted
+  parts; `#;` datum comments follow the whole datum, including nested lists
+  and strings.
 - **Portable**: a C99 + [WebUI](https://github.com/webui-dev/webui) shell uses
   the installed browser as its GUI. No Qt/GTK/Electron. The whole frontend
   is dependency-free JS and also runs in any plain browser.
@@ -18,7 +48,8 @@ Sked is a portable text editor prototype:
 
 | Path | Purpose |
 |---|---|
-| `src/main.c` | ~400 lines of C99. WebUI bindings only: `read_file`, `write_file`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`. All editor state lives in JS. |
+| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`. All editor state lives in JS. |
+| `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings + Open Recent list) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
 | `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
@@ -72,6 +103,39 @@ Run from the repository root (the app serves `ui/index.html` and discovers
 ./sked                  # starts with a demo buffer
 ./sked foo.scm bar.txt  # open files from the command line
 ```
+
+## Configuration file
+
+Sked keeps its settings and the Open Recent list in one human-editable
+file in the user's home directory — `~/.skedrc` (`%USERPROFILE%\.skedrc`
+on Windows). It is created on first run and rewritten when you change
+settings in the editor; to change settings by hand, edit it and restart
+Sked (hand-written comments are replaced when the editor writes the file,
+but unknown keys are preserved). Help → About shows the exact path.
+
+```ini
+[settings]
+theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
+fontSize = 14              # editor font size in pixels (8..40)
+indentSize = 2             # Tab/Shift-Tab indent: 2, 4 or 8 spaces
+wordWrap = false           # true | false
+lineNumbers = true         # true | false
+statusBar = true           # true | false
+
+[recent]
+C:\Users\me\notes.scm     # Open Recent list, one path per line,
+C:\Users\me\todo.txt      # most recently used first (max 10)
+```
+
+If you upgraded from a version that kept the recent list in
+`sked-recent.txt` next to the executable, those paths are imported once
+into the new config file.
+
+All paths — file names, the config file, the command line — are handled as
+UTF-8 everywhere inside Sked. On Windows they are converted to UTF-16 only
+at the Win32 API boundary (file dialogs, directory listing, file I/O), so
+files and directories with non-ASCII names open, save and list correctly,
+and `.skedrc` stores them as plain UTF-8.
 
 Headless / remote use: `SKED_PORT=9090 ./sked` pins the HTTP port, and if no
 browser is installed for WebUI to launch, `BROWSER=/bin/true SKED_PORT=9090
@@ -127,7 +191,8 @@ number forms, character literals, and pipe-quoted symbols).
 ## Tests
 
 ```sh
-node test/run-tests.js     # 60 tokenizer/grammar checks, exits non-zero on failure
+node test/run-tests.js     # 84 tokenizer/grammar checks, exits non-zero on failure
+make test                  # the above, plus the config-file C unit test (38 checks)
 ```
 
 `test/test.scm` is the visual-parity corpus (same constructs as the reference
@@ -137,9 +202,14 @@ only; it needs `npm install jsdom` and a running dev server).
 
 ## Keyboard shortcuts
 
-`Ctrl+N/O/S/Shift+S/W` new/open/save/save-as/close · `Ctrl+F/H` find/replace ·
-`F3/Shift+F3` find next/prev · `Ctrl+G` go to line · `F5` insert time/date ·
-`Ctrl+=`/`Ctrl+-` font size · `Ctrl+Tab` next tab · `Tab` inserts two spaces.
+`Ctrl+N/O/S/Shift+S/W` new/open/save/save-as/close · `Ctrl+Z/Y` undo/redo ·
+`Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev · `Ctrl+G` go to line ·
+`Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
+`Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
+(press again to jump back) · `F5` insert time/date ·
+`Ctrl+=`/`Ctrl+-` font size · `Ctrl+Tab` next tab · `Tab`/`Shift+Tab`
+indent/dedent selection by `indentSize` spaces (2/4/8, Format menu);
+`Tab` without a selection inserts the same number of spaces.
 
 ## Known prototype limits (honest list)
 
@@ -148,6 +218,8 @@ only; it needs `npm install jsdom` and a running dev server).
 - No incremental "tokenize only changed lines" cache in the UI yet, though the
   engine is line-based and ready for it (`tokenizeLine(line, state)`).
 - No print, no zoom, no drag-a-tab-to-reorder, no session restore.
+- Bracket highlighting is invisible in Plain Text mode (the highlight layer
+  is off there); the matching and Ctrl+Shift+] still work.
 - Find does not highlight all matches (selection-based navigation only).
 - `<script src="webui.js">` 404s harmlessly when running in a plain browser.
 

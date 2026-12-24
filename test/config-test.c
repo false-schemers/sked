@@ -1,0 +1,222 @@
+/*
+ * config-test.c — standalone unit test for src/config.c (no WebUI needed).
+ * Built and run by `make test` (see Makefile / NMAKEFILE).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../src/config.h"
+
+static int checks = 0, failures = 0;
+
+static void ok(int cond, const char *desc) {
+    checks++;
+    printf("%s %s\n", cond ? "ok   " : "FAIL ", desc);
+    if (!cond) failures++;
+}
+
+static int file_contains(const char *path, const char *needle) {
+    FILE *f = fopen(path, "rb");
+    char buf[8192];
+    size_t n;
+    int found;
+    if (!f) return 0;
+    n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    found = strstr(buf, needle) != NULL;
+    return found;
+}
+
+int main(void) {
+    const char *tmp = "config-test-tmp.rc";
+    const char *legacy = "config-test-tmp-recent.txt";
+    remove(tmp);
+    remove(legacy);
+
+    /* missing file: memory-only start */
+    ok(config_init(tmp) == 0, "init on a missing file reports no existing file");
+    ok(config_get("theme") == NULL, "no settings in a fresh config");
+    ok(config_recent_count() == 0 && config_recent_get(0) == NULL &&
+       config_recent_get(-1) == NULL, "fresh recent list is empty, get is range-safe");
+
+    /* settings basics */
+    config_set("theme", "scheme-dark.css");
+    config_set("fontSize", "16");
+    ok(config_get("theme") && strcmp(config_get("theme"), "scheme-dark.css") == 0,
+       "set/get setting round-trips");
+    ok(config_get("fontSize") && strcmp(config_get("fontSize"), "16") == 0,
+       "second setting stored independently");
+    config_set("fontSize", "18");
+    ok(config_get("fontSize") && strcmp(config_get("fontSize"), "18") == 0,
+       "setting an existing key overwrites the value");
+    config_set("theme", NULL);
+    ok(config_get("theme") == NULL, "NULL value removes the key");
+    config_set("", "x"); config_set(NULL, "x");
+    ok(1, "empty/NULL keys are ignored without crashing");
+
+    /* file format: human-editable sections */
+    config_set("theme", "scheme-light.css");
+    ok(file_contains(tmp, "[settings]"), "file has a [settings] section");
+    ok(file_contains(tmp, "theme = scheme-light.css"), "settings written as 'key = value'");
+    ok(file_contains(tmp, "[recent]"), "file has a [recent] section");
+    ok(file_contains(tmp, "# Sked configuration file"), "file starts with a comment header");
+
+    /* recent list semantics (ported from the old recent-test) */
+    config_recent_touch("/a/one.scm");
+    config_recent_touch("/b/two.scm");
+    config_recent_touch("/c/three.scm");
+    ok(config_recent_count() == 3, "three entries after three touches");
+    ok(config_recent_get(0) && strcmp(config_recent_get(0), "/c/three.scm") == 0,
+       "most recent first");
+    config_recent_touch("/b/two.scm");
+    ok(config_recent_count() == 3 &&
+       config_recent_get(0) && strcmp(config_recent_get(0), "/b/two.scm") == 0,
+       "re-touch moves to front without duplicating");
+    config_recent_touch(NULL); config_recent_touch("");
+    ok(config_recent_count() == 3, "empty paths are ignored");
+    ok(file_contains(tmp, "/b/two.scm"), "recent paths land in the file");
+
+    /* cap */
+    {
+        int i; char buf[64];
+        for (i = 0; i < 15; i++) { sprintf(buf, "/f/%d.txt", i); config_recent_touch(buf); }
+    }
+    ok(config_recent_count() == SKED_RECENT_MAX, "list capped at 10");
+    ok(config_recent_get(0) && strcmp(config_recent_get(0), "/f/14.txt") == 0 &&
+       config_recent_get(9) && strcmp(config_recent_get(9), "/f/5.txt") == 0,
+       "newest kept, oldest dropped");
+
+    /* everything survives a reload */
+    config_set("indentSize", "4");
+    ok(config_init(tmp) == 1, "re-init reports an existing file");
+    ok(config_get("indentSize") && strcmp(config_get("indentSize"), "4") == 0 &&
+       config_get("theme") && strcmp(config_get("theme"), "scheme-light.css") == 0,
+       "settings survive a reload");
+    ok(config_recent_count() == 10 &&
+       config_recent_get(0) && strcmp(config_recent_get(0), "/f/14.txt") == 0 &&
+       config_recent_get(9) && strcmp(config_recent_get(9), "/f/5.txt") == 0,
+       "recent list survives a reload, order preserved");
+
+    /* remove / clear */
+    config_recent_remove("/f/14.txt");
+    ok(config_recent_count() == 9 &&
+       config_recent_get(0) && strcmp(config_recent_get(0), "/f/13.txt") == 0,
+       "remove deletes the entry");
+    config_recent_remove("/not/there.txt"); config_recent_remove(NULL);
+    ok(config_recent_count() == 9, "removing a missing path is a no-op");
+
+    /* hand editing: comments, CRLF, spacing, duplicates, unknown sections */
+    {
+        FILE *f = fopen(tmp, "wb");
+        fputs("# my own comment\r\n"
+              "[settings]\r\n"
+              "  theme=scheme-dark.css  \r\n"
+              "customKey = custom Value With Spaces\r\n"
+              "theme = scheme-light.css\r\n"
+              "[unknown-section]\r\n"
+              "junk = ignored\r\n"
+              "[recent]\r\n"
+              "/x/a.scm\r\n"
+              "\r\n"
+              "/x/b.scm\n"
+              "/x/a.scm\n", f);
+        fclose(f);
+    }
+    config_init(tmp);
+    ok(config_get("theme") && strcmp(config_get("theme"), "scheme-light.css") == 0,
+       "hand-edited file: spaces around = tolerated, duplicate key, last wins");
+    ok(config_get("customKey") && strcmp(config_get("customKey"), "custom Value With Spaces") == 0,
+       "hand-edited file: unknown keys with spaces in the value kept");
+    ok(config_recent_count() == 2 &&
+       config_recent_get(0) && strcmp(config_recent_get(0), "/x/a.scm") == 0 &&
+       config_recent_get(1) && strcmp(config_recent_get(1), "/x/b.scm") == 0,
+       "hand-edited file: CRLF, blank and duplicate recent lines handled");
+    config_set("wordWrap", "true"); /* forces a rewrite */
+    ok(file_contains(tmp, "customKey = custom Value With Spaces"),
+       "unknown hand-added key survives an editor rewrite");
+    ok(!file_contains(tmp, "junk"), "unknown section is dropped on rewrite");
+
+    /* JSON */
+    config_recent_clear();
+    config_recent_touch("C:\\dir\\quote\"d.scm");
+    {
+        char *j = config_recent_json();
+        ok(j && strcmp(j, "[\"C:\\\\dir\\\\quote\\\"d.scm\"]") == 0,
+           "recent JSON escapes backslashes and quotes");
+        free(j);
+    }
+    {
+        char *j = config_settings_json();
+        ok(j && j[0] == '{' && strstr(j, "\"theme\":\"scheme-light.css\"") != NULL &&
+           strstr(j, "\"wordWrap\":\"true\"") != NULL && j[strlen(j) - 1] == '}',
+           "settings JSON is an object of strings");
+        free(j);
+    }
+
+    /* clear, persisted */
+    config_recent_clear();
+    ok(config_recent_count() == 0, "clear empties the list");
+    config_init(tmp);
+    ok(config_recent_count() == 0, "clear is persisted");
+
+    /* legacy sked-recent.txt import (migration path) */
+    {
+        FILE *f = fopen(legacy, "wb");
+        fputs("/old/first.scm\n/old/second.scm\r\n\n/old/third.scm\n", f);
+        fclose(f);
+    }
+    config_recent_clear();
+    ok(config_import_recent_file(legacy) == 3, "legacy import adds three paths");
+    ok(config_recent_count() == 3 &&
+       config_recent_get(0) && strcmp(config_recent_get(0), "/old/first.scm") == 0 &&
+       config_recent_get(2) && strcmp(config_recent_get(2), "/old/third.scm") == 0,
+       "legacy import preserves most-recent-first order");
+    ok(config_import_recent_file(legacy) == 0 && config_recent_count() == 3,
+       "importing the same legacy file again adds nothing");
+
+    /* non-ASCII paths and values: kept as UTF-8 in memory and in the file */
+    {
+        /* документ.scm and C:/Users/Jörg/文档/test.scm, as UTF-8 bytes */
+        const char *jp = "/home/user/\xD0\xB4\xD0\xBE\xD0\xBA\xD1\x83\xD0\xBC\xD0\xB5\xD0\xBD\xD1\x82.scm";
+        const char *up = "C:\\Users\\J\xC3\xB6rg\\\\\\\\\\xE6\x96\x87\xE6\xA1\x88\\test.scm";
+        const char *th = "th\xC3\xA8me.css";
+        FILE *f;
+        config_recent_clear();
+        config_recent_touch(jp);
+        config_recent_touch(up);
+        config_set("theme", th);
+        ok(config_recent_count() == 2 && config_recent_get(0) &&
+           strcmp(config_recent_get(0), up) == 0 && strcmp(config_recent_get(1), jp) == 0,
+           "non-ASCII paths round-trip in memory");
+        ok(file_contains(tmp, jp) && file_contains(tmp, up),
+           "non-ASCII paths stored as raw UTF-8 bytes in the file");
+        config_init(tmp);
+        ok(config_recent_get(0) && strcmp(config_recent_get(0), up) == 0 &&
+           config_get("theme") && strcmp(config_get("theme"), th) == 0,
+           "non-ASCII paths and settings survive a reload");
+        /* UTF-8 BOM, as added by some Windows editors on save */
+        f = fopen(tmp, "wb");
+        fputs("\xEF\xBB\xBF# saved by an editor that adds a BOM\n[settings]\ntheme = bom-ok.css\n[recent]\n/with-bom.scm\n", f);
+        fclose(f);
+        config_init(tmp);
+        ok(config_get("theme") && strcmp(config_get("theme"), "bom-ok.css") == 0 &&
+           config_recent_count() == 1 && config_recent_get(0) &&
+           strcmp(config_recent_get(0), "/with-bom.scm") == 0,
+           "UTF-8 BOM at the start of a hand-edited file is tolerated");
+    }
+
+    /* memory-only mode */
+    config_init(NULL);
+    config_set("theme", "x");
+    config_recent_touch("/mem/only.scm");
+    ok(config_recent_count() == 1 && config_get("theme") != NULL,
+       "memory-only mode works without a store file");
+    ok(config_path() != NULL && config_path()[0] == '\0', "config_path is empty in memory-only mode");
+
+    remove(tmp);
+    remove(legacy);
+    printf("\n%d/%d config checks passed\n", checks - failures, checks);
+    return failures ? 1 : 0;
+}

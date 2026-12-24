@@ -113,7 +113,34 @@ check('identifier with digits', 'baz541', 'baz541', 'variable.other.scheme');
 
 // Quoted / constant contexts
 check('quoted atom', "'foo", "'foo", 'constant.language.quoted.scheme');
-check('quoted list ident', "'(foo bar)", 'foo', 'constant.language.other.scheme');
+// quoted data is uniformly constant-colored up to the matching delimiter
+checkContains('quoted list uniform constant', "'(foo bar)", "'(foo bar)", 'constant.language.quoted.scheme');
+checkContains('quoted nested list stays constant', "'(a (b c) d)", "'(a (b c) d)", 'constant.language.quoted.scheme');
+checkContains('quoted bracket expression', "'[a [b] c]", "'[a [b] c]", 'constant.language.quoted.scheme');
+checkContains('quoted brace expression', "'{a {b} c}", "'{a {b} c}", 'constant.language.quoted.scheme');
+check('quoted multiline start', "'(a\n  b)", "'(a", 'constant.language.quoted.scheme');
+check('quoted multiline end', "'(a\n  b)", '  b)', 'constant.language.quoted.scheme');
+checkContains('quoted string swallows paren', '\'(a "b)c" d)', '\'(a "b)c" d)', 'constant.language.quoted.scheme');
+checkContains('quoted char literal with paren', "'(a #\\) b)", "'(a #\\) b)", 'constant.language.quoted.scheme');
+checkContains('quoted vector', "'#(1 (2 3))", "'#(1 (2 3))", 'constant.language.quoted.scheme');
+check('quoted pipe symbol', "'|a b|", "'|a b|", 'constant.language.quoted.scheme');
+checkContains('quote does not unquote', "'(a ,b)", "'(a ,b)", 'constant.language.quoted.scheme');
+checkContains('quoted inside normal list', "(list '(a b))", "'(a b)", 'constant.language.quoted.scheme');
+// quasiquote: same constant coloring, but , and ,@ resume normal scopes
+check('quasiquote atom', '`foo', '`foo', 'constant.language.quoted.scheme');
+check('quasiquote unquote symbol is normal', '`(a ,b c)', 'b', 'variable.other.scheme');
+check('quasiquote unquote-splicing is normal', '`(a ,@bs c)', 'bs', 'variable.other.scheme');
+check('quasiquote unquoted list is normal', '`(,(rename x))', 'rename', 'variable.other.scheme');
+check('quoted atom inside unquote is constant', "`(,(f 'lambda))", "'lambda", 'constant.language.quoted.scheme');
+checkContains('quasiquote body stays constant', '`(a ,b c)', 'c)', 'constant.language.quoted.scheme');
+check('quasiquote nested unquote', '`(a (b ,c))', 'c', 'variable.other.scheme');
+check('quasiquote multiline unquote', '`(a\n  ,b)', 'b', 'variable.other.scheme');
+check('quasiquote multiline body', '`(a\n  ,b)', '`(a', 'constant.language.quoted.scheme');
+check('unquote of char literal', '`(a ,#\\x b)', '#\\x', 'constant.character.escape.scheme');
+// datum comments follow the whole datum too
+checkContains('datum comment swallows string with paren', '#;(a "b)c" d) e', '#;(a "b)c" d)', 'comment.block.datum.scheme');
+check('datum comment string ends properly', '#;"s" x', 'x', 'variable.other.scheme');
+check('datum comment number', '#;3456.14', '#;3456.14', 'comment.block.datum.scheme');
 checkContains('vector ident', '#(foo bar)', 'foo', 'constant.language.other.scheme');
 checkContains('vector paren scoped as constant', '#(foo bar)', '#(', 'constant.language.other.scheme');
 checkContains('box number', '#&123', '#&123', 'constant.language.other.scheme');

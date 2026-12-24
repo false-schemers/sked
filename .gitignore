@@ -62,3 +62,7 @@ dkms.conf
 /webui.zip
 /sked.lib
 /sked.exp
+
+# Sked recent-files lists (per-user state, not source)
+/sked-recent.txt
+/.sked-state.json
