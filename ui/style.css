@@ -65,22 +65,29 @@ body {
 .menu-dropdown .radio::before { content: "◉ "; }
 .menu-dropdown .radio-off::before { content: "○ "; }
 
-/* Open Recent submenu (inside the File dropdown) */
-#recent-host { position: relative; }
-#recent-btn .shortcut { color: #888; }
-#recent-btn:hover .shortcut { color: #eee; }
+/* New File and Open Recent submenus (inside the File dropdown) */
+#recent-host, #new-host { position: relative; }
+#recent-btn .shortcut, #new-btn .shortcut { color: #888; }
+#recent-btn:hover .shortcut, #new-btn:hover .shortcut { color: #eee; }
 .menu-submenu {
   display: none; position: absolute; top: -3px; left: 100%; z-index: 60;
   background: #fafafa; border: 1px solid var(--ui-border);
   box-shadow: 2px 2px 6px rgba(0,0,0,.2); min-width: 200px; max-width: 480px; padding: 2px;
 }
-#recent-host:hover .menu-submenu, #recent-host.open .menu-submenu { display: block; }
+#recent-host:hover .menu-submenu, #recent-host.open .menu-submenu,
+#new-host:hover .menu-submenu, #new-host.open .menu-submenu { display: block; }
 .menu-submenu button {
   display: block; width: 100%; border: 0; background: transparent;
   text-align: left; padding: 4px 10px; font: inherit; color: inherit; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 476px;
 }
 .menu-submenu button:hover { background: var(--ui-accent); color: #fff; }
+/* New File entries carry a right-aligned shortcut hint, laid out exactly
+   like the main dropdown buttons (flex, space-between, 18px gap). The
+   Open Recent list must stay block+ellipsis — it shows long paths. */
+#new-list button { display: flex; justify-content: space-between; gap: 18px; }
+#new-list button .shortcut { color: #888; }
+#new-list button:hover .shortcut { color: #eee; }
 .menu-submenu .recent-empty, .menu-submenu .recent-empty:hover {
   color: #999; cursor: default; background: transparent;
 }
@@ -169,7 +176,10 @@ body {
 #findbar .nomatch { background: #ffd0d0; }
 
 /* --- editor area --- */
-#editors { flex: 1 1 auto; position: relative; min-height: 0; }
+#editors {
+  flex: 1 1 auto; position: relative; min-height: 0;
+  background: var(--ui-bg); /* visible gray area when no tab is open */
+}
 .editor-surface {
   position: absolute; inset: 0; display: none; background: #fff;
 }

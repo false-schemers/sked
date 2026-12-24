@@ -275,11 +275,17 @@
     tabs.splice(idx, 1);
     tab.el.remove();
     if (tabs.length === 0) {
-      createTab({});
+      // Sked can run without any tab: the editor area shows the empty
+      // gray background until a file is created or opened again
+      activeTab = null;
+      renderTabBar();
+      updateStatus();
+      updateTitle();
     } else if (activeTab === tab) {
       activateTab(tabs[Math.max(0, idx - 1)]);
+    } else {
+      renderTabBar();
     }
-    renderTabBar();
   }
 
   function activateTab(tab) {
@@ -1100,7 +1106,11 @@
 
   function updateStatus() {
     var tab = activeTab;
-    if (!tab) return;
+    if (!tab) {
+      var ids = ['st-pos', 'st-len', 'st-lang', 'st-eol', 'st-enc'];
+      for (var i = 0; i < ids.length; i++) document.getElementById(ids[i]).textContent = '';
+      return;
+    }
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     var before = ta.value.slice(0, pos);
@@ -1118,13 +1128,48 @@
   }
 
   function updateTitle() {
-    if (!activeTab) return;
+    if (!activeTab) { document.title = 'Sked'; return; }
     document.title = activeTab.title + (activeTab.dirty ? ' ●' : '') + ' — Sked';
   }
 
   /* ================= file commands ================= */
 
-  function cmdNew() { createTab({}); }
+  // New File: kind 'text' (or nothing) makes a plain text buffer; any
+  // grammar id makes a buffer with that language preselected and the
+  // grammar's first extension in its untitled name.
+  function cmdNew(kind) {
+    if (!kind || kind === 'text') { createTab({}); return; }
+    var g = grammarsById[kind];
+    if (!g) { createTab({}); return; }
+    var ext = (g.extensions && g.extensions[0]) || 'txt';
+    return createTab({ title: 'untitled-' + (untitledCounter + 1) + '.' + ext,
+                       grammarOverride: g.id });
+  }
+
+  /* ---- New File submenu: Text + every supported grammar ---- */
+
+  function buildNewMenu() {
+    var list = document.getElementById('new-list');
+    if (!list) return;
+    list.innerHTML = '';
+    var textBtn = document.createElement('button');
+    textBtn.type = 'button';
+    textBtn.dataset.cmd = 'new:text';
+    textBtn.textContent = 'Text';
+    var sc = document.createElement('span');
+    sc.className = 'shortcut';
+    sc.textContent = 'Ctrl+N';
+    textBtn.appendChild(sc);
+    list.appendChild(textBtn);
+    for (var i = 0; i < registry.grammars.length; i++) {
+      var g = registry.grammars[i];
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cmd = 'new:' + g.id;
+      b.textContent = g.name;
+      list.appendChild(b);
+    }
+  }
 
   // While a file dialog is open the UI is covered by a mostly-transparent
   // veil that swallows mouse and keyboard, so the dialog behaves modally
@@ -1437,18 +1482,20 @@
           if (menu.dataset.menu === 'language') buildLanguageMenu(menu);
           if (menu.dataset.menu === 'theme') buildThemeMenu(menu);
           if (menu.dataset.menu === 'format') buildFormatMenu(menu);
-          if (menu.dataset.menu === 'file') buildRecentMenu();
+          if (menu.dataset.menu === 'file') { buildNewMenu(); buildRecentMenu(); }
           menu.classList.add('open');
         }
       });
     });
-    var recentBtn = document.getElementById('recent-btn');
-    if (recentBtn) {
-      recentBtn.addEventListener('click', function (e) {
-        e.stopPropagation(); // keep the File menu open, toggle the flyout
-        document.getElementById('recent-host').classList.toggle('open');
-      });
-    }
+    ['recent', 'new'].forEach(function (id) {
+      var btn = document.getElementById(id + '-btn');
+      if (btn) {
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation(); // keep the File menu open, toggle the flyout
+          document.getElementById(id + '-host').classList.toggle('open');
+        });
+      }
+    });
     document.addEventListener('click', closeMenus);
     document.getElementById('menubar').addEventListener('click', function (e) {
       var cmd = e.target.closest && e.target.closest('button[data-cmd]');
@@ -1461,8 +1508,10 @@
 
   function closeMenus() {
     document.querySelectorAll('.menu.open').forEach(function (m) { m.classList.remove('open'); });
-    var rh = document.getElementById('recent-host');
-    if (rh) rh.classList.remove('open'); // submenu state resets with the menu
+    ['recent', 'new'].forEach(function (id) {
+      var h = document.getElementById(id + '-host');
+      if (h) h.classList.remove('open'); // submenu state resets with the menu
+    });
   }
 
   function buildLanguageMenu(menu) {
@@ -1534,7 +1583,9 @@
   function runCommand(cmd) {
     var tab = activeTab;
     if (!tab && ['new', 'open', 'about'].indexOf(cmd) === -1 &&
-        cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0) return;
+        cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0 &&
+        cmd.indexOf('new:') !== 0) return;
+    if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
     if (cmd.indexOf('recent:') === 0) {
       var r = cmd.slice(7);
       if (r === 'clear') {
@@ -1727,7 +1778,7 @@
     initDragDrop();
     initLayoutResync();
     initUnloadGuard();
-    document.getElementById('newtab').addEventListener('click', cmdNew);
+    document.getElementById('newtab').addEventListener('click', function () { cmdNew(); });
     var veil = document.getElementById('dialog-veil');
     if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
