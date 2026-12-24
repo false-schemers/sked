@@ -86,8 +86,10 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // /api/recovery: GET -> {"ok":true,"data":[...]|null}; POST raw JSON body
-  // stores the unsaved-buffer recovery data (empty body clears it).
+  // /api/recovery: GET claims -> {"ok":true,"data":[...]|null} and CLEARS
+  // the store (ownership model: each page instance claims orphaned data at
+  // startup); POST raw JSON body stores the unsaved buffers (empty body
+  // clears it).
   if (url.pathname === '/api/recovery') {
     if (req.method === 'POST') {
       readBody(req, body => {
@@ -101,7 +103,10 @@ const server = http.createServer((req, res) => {
         sendJson(res, { ok: true });
       });
     } else {
-      sendJson(res, { ok: true, data: recovery });
+      const data = recovery;
+      recovery = null; // claim: the requester owns the buffers now
+      stateSave();
+      sendJson(res, { ok: true, data: data });
     }
     return;
   }

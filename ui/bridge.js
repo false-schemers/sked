@@ -214,8 +214,10 @@
 
   /* ---------- unsaved-buffer recovery store ----------
      json: JSON text describing unsaved buffers; empty string clears.
-     The native app keeps it in ~/.sked-recovery.json, the dev server in
-     its state file; plain static hosting has no store at all. */
+     Each native instance owns ~/.sked-recovery-<pid>.json and claims only
+     orphaned files at startup (dead owner), so multiple Sked windows never
+     duplicate each other's buffers. The dev server keeps one store in its
+     state file; plain static hosting has no store at all. */
 
   async function recoveryStore(json) {
     if (mode === 'webui') {
@@ -227,14 +229,17 @@
     }
   }
 
-  // Returns the stored array (already parsed) or null.
-  async function recoveryLoad() {
+  // Claim orphaned recovery data at startup. Returns { tabs: [...],
+  // skipped: N } — skipped counts buffers owned by other LIVE instances,
+  // which are left untouched — or null when there is no store.
+  async function recoveryClaim() {
     if (mode === 'webui') {
       try {
-        var res = await callNative('recovery_load');
+        var res = await callNative('recovery_claim');
         if (!res) return null;
         var parsed = (typeof res === 'string') ? JSON.parse(res) : res;
-        return Array.isArray(parsed) ? parsed : null;
+        if (!parsed || !Array.isArray(parsed.tabs)) return null;
+        return { tabs: parsed.tabs, skipped: parsed.skipped || 0 };
       } catch (e) { return null; }
     }
     if (mode === 'devserver') {
@@ -242,7 +247,7 @@
         var r = await fetch(rootUrl('api/recovery'));
         if (!r.ok) return null;
         var obj = await r.json();
-        return (obj && Array.isArray(obj.data)) ? obj.data : null;
+        return { tabs: (obj && Array.isArray(obj.data)) ? obj.data : [], skipped: 0 };
       } catch (e) { return null; }
     }
     return null;
@@ -396,7 +401,7 @@
     getConfig: getConfig,
     setSetting: setSetting,
     recoveryStore: recoveryStore,
-    recoveryLoad: recoveryLoad,
+    recoveryClaim: recoveryClaim,
     openByPath: openByPath,
     baseName: baseName,
     b64ToBytes: b64ToBytes,

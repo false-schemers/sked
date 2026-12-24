@@ -22,11 +22,16 @@ Sked is a portable text editor prototype:
   attribute; **View → Selection Embellishment** allows them again (the
   choice is saved as `selectionEmbellishment` in the config file).
 - **Safe closing without browser dialogs**: unsaved buffers are continuously
-  mirrored to a recovery store (`~/.sked-recovery.json` next to the config
-  file; the dev server keeps it in its state file). Closing the window with
-  unsaved changes therefore never shows the browser's own "Leave site?"
-  confirmation and never loses work — the next launch restores the unsaved
-  buffers as unsaved tabs. **File → Exit** (`Ctrl+Q`) closes the app through
+  mirrored to a recovery store — one per-instance file
+  `~/.sked-recovery-<pid>.json`. Closing the window with unsaved changes
+  therefore never shows the browser's own "Leave site?" confirmation and
+  never loses work — the next launch restores the unsaved buffers as unsaved
+  tabs. The store follows the classic claim/ownership model (vim swap files
+  work the same way): at startup an instance claims only *orphaned* files,
+  ones whose owning Sked is no longer running. Starting a second Sked while
+  one is running never duplicates the running one's unsaved buffers (it
+  says so in the status bar), and two live editors can never overwrite each
+  other's recovery data. **File → Exit** (`Ctrl+Q`) closes the app through
   Sked's own dialog instead: it lists the unsaved files and offers
   Save All / Discard All / Cancel.
 - **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at

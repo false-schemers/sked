@@ -819,10 +819,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   taX.dispatchEvent(new window.Event('input', { bubbles: true }));
   await sleep(100); // dirty flags are debounced
   await sleep(900); // wait out RECOVERY_DELAY_MS
-  let rec = (await (await window.fetch('/api/recovery')).json()).data;
+  let rec = (await (await window.fetch('/api/recovery')).json()).data; // a claim: consumes the store
   ok(Array.isArray(rec) && rec.length === 1 && rec[0].text.indexOf('recovery!') !== -1,
      'unsaved buffer mirrored to the recovery store');
   ok(rec[0].title === doc.title.replace(' ● — Sked', '').replace(' — Sked', ''), 'recovery entry keeps the buffer name');
+  ok((await (await window.fetch('/api/recovery')).json()).data === null, 'claiming consumes the store (ownership passes to the claimer)');
 
   let closed = 0;
   window.close = () => { closed++; };
@@ -862,6 +863,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(d2.querySelector('.tab .dirty') !== null, 'recovered buffer is marked unsaved');
   ok(/Restored 1 unsaved buffer/.test(d2.querySelector('#st-msg').textContent), 'status bar reports the restore');
   ok(d2.querySelector('#st-lang').textContent.indexOf('Scheme') !== -1, 'recovered buffer keeps its grammar');
+  await sleep(200);
+  const remirrored = (await (await window.fetch('/api/recovery')).json()).data;
+  ok(Array.isArray(remirrored) && remirrored.length === 1 && remirrored[0].title === 'restored-1.scm',
+     'the restored buffer is re-mirrored by its new owner (persistence chain intact)');
   await window.fetch('/api/recovery', { method: 'POST', body: '' }); // clean up
 
   console.log('\n' + (checks - failures) + '/' + checks + ' DOM smoke checks passed');

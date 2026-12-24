@@ -1674,10 +1674,14 @@
   /* ================= unsaved-buffer recovery ================= */
   /* Closing the window must never lose work — and never show the browser's
      own "Leave site?" box. Every unsaved (dirty) buffer is mirrored to a
-     recovery store in the backend (a JSON file next to ~/.skedrc in the
-     native app, the dev server's state file in development; plain static
-     hosting has no store). If the window goes down with unsaved changes,
-     the next launch restores them as unsaved tabs. */
+     recovery store in the backend (one per-instance JSON file in the home
+     directory in the native app, the dev server's state file in
+     development; plain static hosting has no store). If the window goes
+     down with unsaved changes, the next launch restores them as unsaved
+     tabs. The store uses claim/ownership semantics (like vim swap files):
+     only buffers whose owning instance is no longer running are restored,
+     so starting several Sked editors never duplicates a running one's
+     unsaved buffers. */
 
   var RECOVERY_DELAY_MS = 600;
   var recoveryTimer = null;
@@ -1712,8 +1716,12 @@
   }
 
   async function restoreFromRecovery() {
-    var data = await Bridge.recoveryLoad();
-    if (!data || !data.length) return 0;
+    var claim = await Bridge.recoveryClaim();
+    var out = { restored: 0, skipped: 0 };
+    if (!claim) return out;
+    out.skipped = claim.skipped || 0;
+    var data = claim.tabs || [];
+    if (!data.length) return out;
     for (var i = 0; i < data.length; i++) {
       var d = data[i];
       var tab = createTab({ title: d.title, path: d.path || null, text: d.text || '',
@@ -1724,7 +1732,11 @@
     }
     renderTabBar();
     updateTitle();
-    return data.length;
+    out.restored = data.length;
+    // This instance is the buffers' owner now: mirror them into its own
+    // store immediately, so the chain survives further restarts.
+    recoverySyncNow();
+    return out;
   }
 
   /* ================= commands ================= */
@@ -1953,7 +1965,7 @@
     if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
     var files = await Bridge.startupFiles();
-    var restored = 0;
+    var restored = 0, skippedLive = 0;
     if (files.length) {
       for (var i = 0; i < files.length; i++) {
         var dec = decodeBytes(files[i].bytes);
@@ -1961,7 +1973,9 @@
         if (files[i].path) Bridge.recentTouch(files[i].path);
       }
     } else {
-      restored = await restoreFromRecovery();
+      var rec = await restoreFromRecovery();
+      restored = rec.restored;
+      skippedLive = rec.skipped;
     }
     if (!files.length && !restored) {
       var tab = createTab({ text: DEMO_TEXT, title: 'untitled-1' });
@@ -1978,6 +1992,8 @@
                (configFilePath ? ' — ' + configFilePath : ''));
     if (restored) {
       setMessage('Restored ' + restored + ' unsaved buffer(s) from the previous session — not yet saved');
+    } else if (skippedLive) {
+      setMessage(skippedLive + ' unsaved buffer(s) belong to another running Sked window — not duplicated here');
     }
   }
 

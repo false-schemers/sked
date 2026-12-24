@@ -59,10 +59,13 @@
 #include <commdlg.h>
 #include <shellapi.h> /* CommandLineToArgvW */
 #include <wchar.h>
+#include <process.h> /* _getpid: per-instance recovery file names */
 #else
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h> /* readlink: locate our own executable */
+#include <signal.h>
+#include <errno.h>
 #endif
 
 #ifndef PATH_MAX
@@ -464,42 +467,177 @@ static void cb_get_config(webui_event_t *e) {
 }
 
 /* ---------------- unsaved-buffer recovery ----------------
- * The UI mirrors unsaved (dirty) buffers to this store after every edit.
- * Closing the window then needs no browser confirmation and never loses
- * work: the next launch restores the recovered buffers as unsaved tabs.
- * The store is one JSON file next to ~/.skedrc; an empty payload clears it. */
+ * The UI mirrors unsaved (dirty) buffers to a recovery file after every
+ * edit, so closing the window needs no browser confirmation and never
+ * loses work: a later launch restores the buffers as unsaved tabs.
+ *
+ * Each Sked instance writes ITS OWN file, ~/.sked-recovery-<pid>.json.
+ * This is the classic claim/ownership model (vim swap files work the same
+ * way): at startup an instance claims only ORPHANED files — those whose
+ * owning process is no longer running (dead pid), or left over from its
+ * own pid. Files owned by another LIVE Sked are left alone, so starting a
+ * second editor never duplicates a running one's unsaved buffers, and two
+ * live editors can never clobber each other's recovery data. */
 
-static void recovery_store_path(char *buf, size_t size) {
+/* Fetch the user's home directory as UTF-8; returns 0 on failure. */
+static int recovery_home_dir(char *home, size_t size) {
 #ifdef _WIN32
     {
         wchar_t whome[PATH_MAX];
-        char home[PATH_MAX * 3];
         DWORD n = GetEnvironmentVariableW(L"USERPROFILE", whome, PATH_MAX);
         if (n > 0 && n < PATH_MAX &&
-            WideCharToMultiByte(CP_UTF8, 0, whome, -1, home, (int)sizeof home, NULL, NULL) > 0) {
-            snprintf(buf, size, "%s\\.sked-recovery.json", home);
-            return;
+            WideCharToMultiByte(CP_UTF8, 0, whome, -1, home, (int)size, NULL, NULL) > 0) {
+            return 1;
         }
     }
+#endif
     {
-        const char *home = getenv("HOME");
-        if (home && *home) { snprintf(buf, size, "%s\\.sked-recovery.json", home); return; }
+        const char *h = getenv("HOME");
+        if (h && *h) { snprintf(home, size, "%s", h); return 1; }
+    }
+    return 0;
+}
+
+static long own_pid(void) {
+#ifdef _WIN32
+    return (long)_getpid();
+#else
+    return (long)getpid();
+#endif
+}
+
+/* Is a process with this pid running? (EPERM/AccessDenied => yes.) */
+static int pid_is_alive(long pid) {
+    if (pid <= 0) return 0;
+#ifdef _WIN32
+    {
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+        if (h) { CloseHandle(h); return 1; }
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+#else
+    if (kill((pid_t)pid, 0) == 0) return 1;
+    return errno == EPERM;
+#endif
+}
+
+/* This instance's own recovery file: <home>/.sked-recovery-<pid>.json */
+static void recovery_own_path(char *buf, size_t size) {
+    char home[PATH_MAX * 3];
+    if (recovery_home_dir(home, sizeof home)) {
+#ifdef _WIN32
+        snprintf(buf, size, "%s\\.sked-recovery-%ld.json", home, own_pid());
+#else
+        snprintf(buf, size, "%s/.sked-recovery-%ld.json", home, own_pid());
+#endif
+        return;
+    }
+    snprintf(buf, size, ".sked-recovery-%ld.json", own_pid());
+}
+
+/* Appends text to a growing buffer (returns 0 on out-of-memory). */
+static int buf_append(char **buf, size_t *len, size_t *cap, const char *text, size_t n) {
+    if (*len + n + 1 > *cap) {
+        size_t ncap = (*cap + n + 4096) * 2;
+        char *nb = (char *)realloc(*buf, ncap);
+        if (!nb) return 0;
+        *buf = nb;
+        *cap = ncap;
+    }
+    memcpy(*buf + *len, text, n);
+    *len += n;
+    (*buf)[*len] = 0;
+    return 1;
+}
+
+/* Claims one recovery file: reads it, appends the array ELEMENTS found in
+ * its JSON array payload to the combined output, and removes the file.
+ * Returns 1 if anything was appended, 0 otherwise. */
+static int claim_file(const char *path, char **out, size_t *olen, size_t *ocap, int *first) {
+    FILE *f = fopen_utf8(path, "rb");
+    long n;
+    char *buf;
+    size_t rd, a, b;
+    int appended = 0;
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (n <= 0 || n > 32L * 1024 * 1024) { fclose(f); remove(path); return 0; }
+    buf = (char *)malloc((size_t)n + 1);
+    if (!buf) { fclose(f); return 0; }
+    rd = fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    buf[rd] = 0;
+    /* the payload is a JSON array "[ ... ]"; splice its elements in */
+    a = 0;
+    while (buf[a] == ' ' || buf[a] == '\t' || buf[a] == '\r' || buf[a] == '\n') a++;
+    b = rd;
+    while (b > a && (buf[b - 1] == ' ' || buf[b - 1] == '\t' || buf[b - 1] == '\r' || buf[b - 1] == '\n')) b--;
+    if (b > a + 1 && buf[a] == '[' && buf[b - 1] == ']') {
+        a++;
+        b--;
+        if (b > a) { /* non-empty element list */
+            if (!*first) buf_append(out, olen, ocap, ",", 1);
+            if (buf_append(out, olen, ocap, buf + a, b - a)) { appended = 1; *first = 0; }
+        }
+    }
+    free(buf);
+    remove(path); /* claimed: this instance owns the recovered buffers now */
+    return appended;
+}
+
+/* Scan the home directory for .sked-recovery-<pid>.json files and claim
+ * the orphaned ones. Returns the number of LIVE foreign owners skipped. */
+static int recovery_scan_and_claim(char **out, size_t *olen, size_t *ocap, int *first) {
+    char home[PATH_MAX * 3];
+    int skipped = 0;
+    if (!recovery_home_dir(home, sizeof home)) return 0;
+#ifdef _WIN32
+    {
+        wchar_t whome[PATH_MAX * 3], pattern[PATH_MAX * 3];
+        WIN32_FIND_DATAW fd;
+        HANDLE h;
+        if (MultiByteToWideChar(CP_UTF8, 0, home, -1, whome, PATH_MAX * 3) <= 0) return 0;
+        _snwprintf(pattern, PATH_MAX * 3, L"%ls\\.sked-recovery-*.json", whome);
+        h = FindFirstFileW(pattern, &fd);
+        if (h == INVALID_HANDLE_VALUE) return 0;
+        do {
+            char name8[PATH_MAX * 3], full[PATH_MAX * 6];
+            long pid = 0;
+            if (WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name8, (int)sizeof name8, NULL, NULL) <= 0) continue;
+            if (sscanf(name8, ".sked-recovery-%ld.json", &pid) != 1) continue;
+            if (pid != own_pid() && pid_is_alive(pid)) { skipped++; continue; }
+            snprintf(full, sizeof full, "%s\\%s", home, name8);
+            claim_file(full, out, olen, ocap, first);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
     }
 #else
     {
-        const char *home = getenv("HOME");
-        if (home && *home) { snprintf(buf, size, "%s/.sked-recovery.json", home); return; }
+        DIR *d = opendir(home);
+        struct dirent *ent;
+        if (!d) return 0;
+        while ((ent = readdir(d)) != NULL) {
+            long pid = 0;
+            char full[PATH_MAX * 6];
+            if (sscanf(ent->d_name, ".sked-recovery-%ld.json", &pid) != 1) continue;
+            if (pid != own_pid() && pid_is_alive(pid)) { skipped++; continue; }
+            snprintf(full, sizeof full, "%s/%s", home, ent->d_name);
+            claim_file(full, out, olen, ocap, first);
+        }
+        closedir(d);
     }
 #endif
-    snprintf(buf, size, ".sked-recovery.json");
+    return skipped;
 }
 
 static void cb_recovery_store(webui_event_t *e) {
     const char *json = webui_get_string_at(e, 0);
-    char path[PATH_MAX];
-    recovery_store_path(path, sizeof path);
+    char path[PATH_MAX * 4];
+    recovery_own_path(path, sizeof path);
     if (!json || !*json || strcmp(json, "null") == 0) {
-        remove(path); /* nothing unsaved: no recovery file */
+        remove(path); /* nothing unsaved: no recovery file for this instance */
     } else {
         FILE *f = fopen_utf8(path, "wb");
         if (!f) { webui_return_string(e, "{\"ok\":false}"); return; }
@@ -509,22 +647,27 @@ static void cb_recovery_store(webui_event_t *e) {
     webui_return_string(e, "{\"ok\":true}");
 }
 
-static void cb_recovery_load(webui_event_t *e) {
-    char path[PATH_MAX];
-    recovery_store_path(path, sizeof path);
-    FILE *f = fopen_utf8(path, "rb");
-    if (!f) { webui_return_string(e, "null"); return; }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n <= 0 || n > 32L * 1024 * 1024) { fclose(f); webui_return_string(e, "null"); return; }
-    char *buf = (char *)malloc((size_t)n + 1);
-    if (!buf) { fclose(f); webui_return_string(e, "null"); return; }
-    size_t rd = fread(buf, 1, (size_t)n, f);
-    fclose(f);
-    buf[rd] = 0;
-    webui_return_string(e, buf); /* the stored JSON document, verbatim */
-    free(buf);
+/* recovery_claim() -> {"tabs":[...],"skipped":N}: takes ownership of every
+ * orphaned recovery file and returns their unsaved buffers merged together;
+ * files owned by other running Sked instances are counted in skipped and
+ * left untouched. Claimed files are deleted — the caller (this instance)
+ * becomes the buffers' owner. */
+static void cb_recovery_claim(webui_event_t *e) {
+    size_t olen = 0, ocap = 0;
+    char *out = NULL;
+    int first = 1;
+    int skipped;
+    char *result;
+    buf_append(&out, &olen, &ocap, "[", 1);
+    skipped = recovery_scan_and_claim(&out, &olen, &ocap, &first);
+    buf_append(&out, &olen, &ocap, "]", 1);
+    if (!out) { webui_return_string(e, "{\"tabs\":[],\"skipped\":0}"); return; }
+    result = (char *)malloc(olen + 64);
+    if (!result) { free(out); webui_return_string(e, "{\"tabs\":[],\"skipped\":0}"); return; }
+    sprintf(result, "{\"tabs\":%s,\"skipped\":%d}", out, skipped);
+    webui_return_string(e, result);
+    free(result);
+    free(out);
 }
 
 static void cb_set_setting(webui_event_t *e) {
@@ -733,7 +876,7 @@ int main(int argc, char **argv) {
     webui_bind(win, "get_config", cb_get_config);
     webui_bind(win, "set_setting", cb_set_setting);
     webui_bind(win, "recovery_store", cb_recovery_store);
-    webui_bind(win, "recovery_load", cb_recovery_load);
+    webui_bind(win, "recovery_claim", cb_recovery_claim);
 
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension
