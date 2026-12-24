@@ -253,6 +253,34 @@
     return null;
   }
 
+  /* ---------- external selection commands (run <command>) ----------
+     The command line arrives fully substituted except ${IN}/${OUT}, which
+     the backend replaces with temporary-file paths. Returns the parsed
+     backend reply { ok, code, data(base64)|null } or null when external
+     commands are unavailable (plain static hosting). */
+
+  async function runFilter(cmdline, input, limit) {
+    if (mode === 'webui') {
+      try {
+        var res = await callNative('run_filter', cmdline, input, String(limit || 0));
+        var obj = null;
+        try { obj = JSON.parse(res); } catch (e) {}
+        return obj;
+      } catch (e) { return null; }
+    }
+    if (mode === 'devserver') {
+      try {
+        var r = await fetch(rootUrl('api/run_filter'), {
+          method: 'POST',
+          body: JSON.stringify({ cmd: cmdline, input: input, limit: limit || 0 })
+        });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch (e) { return null; }
+    }
+    return null;
+  }
+
   /* ---------- startup files (argv passed through main.c) ---------- */
 
   async function startupFiles() {
@@ -402,6 +430,7 @@
     setSetting: setSetting,
     recoveryStore: recoveryStore,
     recoveryClaim: recoveryClaim,
+    runFilter: runFilter,
     openByPath: openByPath,
     baseName: baseName,
     b64ToBytes: b64ToBytes,

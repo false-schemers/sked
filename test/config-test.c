@@ -238,20 +238,20 @@ int main(void) {
               "0: Klein [Ctrl+Alt+K] = lowercase\n"
               "1: Sort \xC3\x84-Z = sort-asc\n"
               "\n"
-              "2: Reverse = \"rev\"\n"
+              "2: Reverse = run rev ${IN} > ${OUT}\n"
               "\n[recent]\n/a.scm\n", f);
         fclose(f);
         config_init(tmp);
         js = config_selection_json();
         ok(js && strcmp(js,
-               "[\"# my commands\",\"0: Klein [Ctrl+Alt+K] = lowercase\",\"1: Sort \xC3\x84-Z = sort-asc\",\"2: Reverse = \\\"rev\\\"\"]") == 0,
-           "hand-written [selection] lines kept verbatim: comments, shortcut, quoted command, UTF-8, order");
+               "[\"# my commands\",\"0: Klein [Ctrl+Alt+K] = lowercase\",\"1: Sort \xC3\x84-Z = sort-asc\",\"2: Reverse = run rev ${IN} > ${OUT}\"]") == 0,
+           "hand-written [selection] lines kept verbatim: comments, shortcut, run command, UTF-8, order");
         free(js);
         config_set("fontSize", "15"); /* forces a full rewrite of the file */
         config_init(tmp);
         js = config_selection_json();
         ok(js && strcmp(js,
-               "[\"# my commands\",\"0: Klein [Ctrl+Alt+K] = lowercase\",\"1: Sort \xC3\x84-Z = sort-asc\",\"2: Reverse = \\\"rev\\\"\"]") == 0,
+               "[\"# my commands\",\"0: Klein [Ctrl+Alt+K] = lowercase\",\"1: Sort \xC3\x84-Z = sort-asc\",\"2: Reverse = run rev ${IN} > ${OUT}\"]") == 0,
            "[selection] survives an editor rewrite verbatim (comments included)");
         free(js);
         /* live re-read: a hand edit on disk is picked up without config_init */
@@ -260,7 +260,7 @@ int main(void) {
               "# my commands\n"
               "0: Klein [Ctrl+Alt+K] = lowercase\n"
               "1: Sort \xC3\x84-Z = sort-asc\n"
-              "2: Reverse = \"rev\"\n"
+              "2: Reverse = run rev ${IN} > ${OUT}\n"
               "3: Added later = uppercase\n"
               "\n[recent]\n/a.scm\n", f);
         fclose(f);

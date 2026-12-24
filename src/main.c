@@ -63,6 +63,7 @@
 #else
 #include <dirent.h>
 #include <sys/stat.h>
+#include <sys/wait.h> /* WIFEXITED/WEXITSTATUS around system() */
 #include <unistd.h> /* readlink: locate our own executable */
 #include <signal.h>
 #include <errno.h>
@@ -181,15 +182,15 @@ static char *base64_encode(const unsigned char *data, size_t len) {
     size_t i, j;
     if (!out) return NULL;
     for (i = 0, j = 0; i < len; ) {
-        unsigned int a = i < len ? data[i++] : 0;
+        int rem = (int)(len - i); /* bytes in this group: 1..3 */
+        unsigned int a = data[i++];
         unsigned int b = i < len ? data[i++] : 0;
         unsigned int c = i < len ? data[i++] : 0;
         unsigned int n = (a << 16) | (b << 8) | c;
-        int rem = (int)(len - (i - 3));
         out[j++] = tbl[(n >> 18) & 63];
         out[j++] = tbl[(n >> 12) & 63];
         out[j++] = rem > 1 ? tbl[(n >> 6) & 63] : '=';
-        out[j++] = rem > 0 ? tbl[n & 63] : '=';
+        out[j++] = rem > 2 ? tbl[n & 63] : '=';
     }
     out[j] = '\0';
     return out;
@@ -673,6 +674,229 @@ static void cb_recovery_claim(webui_event_t *e) {
     free(out);
 }
 
+/* ---------------- external selection commands: run <command> ----------------
+ * The command line arrives with ${COL} and ${ARGS} already substituted by
+ * the UI; this binding replaces ${IN} and ${OUT} with full paths of
+ * temporary files. ${IN} receives the selection (UTF-8, internal \n line
+ * ends); the command runs via system() with the sked executable's own
+ * directory as the current directory (a cd prefix inside the shell
+ * command, so the process cwd is never disturbed). ${OUT} is read back
+ * and returned base64-encoded, bounded by the caller's size limit
+ * (0 = unlimited). The UI validates UTF-8 and zero bytes. */
+
+static void exe_dir_utf8(char *buf, size_t size) {
+    buf[0] = '\0';
+#ifdef _WIN32
+    {
+        wchar_t wbuf[PATH_MAX];
+        DWORD n = GetModuleFileNameW(NULL, wbuf, PATH_MAX);
+        if (n > 0 && n < PATH_MAX) {
+            int u;
+            while (n > 0 && wbuf[n - 1] != L'\\' && wbuf[n - 1] != L'/') n--;
+            while (n > 0 && (wbuf[n - 1] == L'\\' || wbuf[n - 1] == L'/')) n--;
+            u = WideCharToMultiByte(CP_UTF8, 0, wbuf, (int)n, buf, (int)size - 1, NULL, NULL);
+            if (u > 0) buf[u] = '\0'; else buf[0] = '\0';
+        }
+    }
+#elif defined(__linux__)
+    {
+        char exe[PATH_MAX];
+        ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+        if (n > 0 && (size_t)n < sizeof exe) {
+            while (n > 0 && exe[n - 1] != '/') n--;
+            while (n > 0 && exe[n - 1] == '/') n--;
+            exe[n] = '\0';
+            snprintf(buf, size, "%s", exe);
+        }
+    }
+#endif
+}
+
+static void temp_dir_utf8(char *buf, size_t size) {
+#ifdef _WIN32
+    {
+        wchar_t wtmp[PATH_MAX];
+        char tmp[PATH_MAX * 3];
+        DWORD n = GetTempPathW(PATH_MAX, wtmp);
+        if (n > 0 && n < PATH_MAX &&
+            WideCharToMultiByte(CP_UTF8, 0, wtmp, -1, tmp, (int)sizeof tmp, NULL, NULL) > 0) {
+            size_t l = strlen(tmp);
+            while (l > 0 && (tmp[l - 1] == '\\' || tmp[l - 1] == '/')) tmp[--l] = '\0';
+            snprintf(buf, size, "%s", tmp);
+            return;
+        }
+    }
+    snprintf(buf, size, ".");
+#else
+    {
+        const char *t = getenv("TMPDIR");
+        snprintf(buf, size, "%s", (t && *t) ? t : "/tmp");
+    }
+#endif
+}
+
+/* heap-allocated copy of s with every needle replaced by repl; NULL on OOM */
+static char *replace_all(const char *s, const char *needle, const char *repl) {
+    size_t nlen = strlen(needle), rlen = strlen(repl);
+    size_t cap = strlen(s) + 256, len = 0;
+    char *out = (char *)malloc(cap);
+    if (!out) return NULL;
+    while (*s) {
+        const char *hit = strstr(s, needle);
+        size_t chunk = hit ? (size_t)(hit - s) : strlen(s);
+        if (len + chunk + rlen + 1 > cap) {
+            char *nb;
+            cap = (len + chunk + rlen + 256) * 2;
+            nb = (char *)realloc(out, cap);
+            if (!nb) { free(out); return NULL; }
+            out = nb;
+        }
+        memcpy(out + len, s, chunk);
+        len += chunk;
+        s += chunk;
+        if (hit) {
+            memcpy(out + len, repl, rlen);
+            len += rlen;
+            s += nlen;
+        }
+    }
+    out[len] = '\0';
+    return out;
+}
+
+static void cb_run_filter(webui_event_t *e) {
+    const char *cmdline = webui_get_string_at(e, 0);
+    const char *input = webui_get_string_at(e, 1);
+    const char *limit_s = webui_get_string_at(e, 2);
+    long limit = (limit_s && *limit_s) ? atol(limit_s) : 0; /* 0 = unlimited */
+    char tdir[PATH_MAX * 3], exe_dir[PATH_MAX * 3];
+    char in_path[PATH_MAX * 4], out_path[PATH_MAX * 4];
+    char *with_in = NULL, *with_out = NULL, *full = NULL;
+    FILE *f;
+    int status, code;
+    static unsigned seq = 0;
+
+    if (!cmdline || !*cmdline || !input) {
+        webui_return_string(e, "{\"ok\":false,\"error\":\"bad request\"}");
+        return;
+    }
+    if (!strstr(cmdline, "${IN}") || !strstr(cmdline, "${OUT}")) {
+        webui_return_string(e, "{\"ok\":false,\"error\":\"the command must contain ${IN} and ${OUT}\"}");
+        return;
+    }
+    temp_dir_utf8(tdir, sizeof tdir);
+    seq++;
+#ifdef _WIN32
+    snprintf(in_path, sizeof in_path, "%s\\sked-in-%ld-%u.tmp", tdir, own_pid(), seq);
+    snprintf(out_path, sizeof out_path, "%s\\sked-out-%ld-%u.tmp", tdir, own_pid(), seq);
+#else
+    snprintf(in_path, sizeof in_path, "%s/sked-in-%ld-%u.tmp", tdir, own_pid(), seq);
+    snprintf(out_path, sizeof out_path, "%s/sked-out-%ld-%u.tmp", tdir, own_pid(), seq);
+#endif
+    f = fopen_utf8(in_path, "wb");
+    if (!f) { webui_return_string(e, "{\"ok\":false,\"error\":\"cannot create the temporary input file\"}"); return; }
+    fwrite(input, 1, strlen(input), f);
+    fclose(f);
+
+    with_in = replace_all(cmdline, "${IN}", in_path);
+    with_out = with_in ? replace_all(with_in, "${OUT}", out_path) : NULL;
+    if (!with_out) {
+        free(with_in);
+        remove(in_path);
+        webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}");
+        return;
+    }
+    free(with_in);
+    exe_dir_utf8(exe_dir, sizeof exe_dir);
+    if (exe_dir[0]) {
+        size_t flen = strlen(with_out) + strlen(exe_dir) + 32;
+        full = (char *)malloc(flen);
+        if (full) {
+#ifdef _WIN32
+            snprintf(full, flen, "cd /d \"%s\" && %s", exe_dir, with_out);
+#else
+            snprintf(full, flen, "cd \"%s\" && %s", exe_dir, with_out);
+#endif
+        }
+    }
+    if (!full) full = with_out; /* fall back to running without the cd prefix */
+#ifdef _WIN32
+    {
+        wchar_t *wfull = NULL;
+        int wn = MultiByteToWideChar(CP_UTF8, 0, full, -1, NULL, 0);
+        if (wn > 0) wfull = (wchar_t *)malloc((size_t)wn * sizeof(wchar_t));
+        if (wfull) {
+            MultiByteToWideChar(CP_UTF8, 0, full, -1, wfull, wn);
+            status = _wsystem(wfull);
+            free(wfull);
+        } else {
+            status = -1;
+        }
+        code = status;
+    }
+#else
+    status = system(full);
+    code = (status >= 0 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+#endif
+    if (full != with_out) free(full);
+    free(with_out);
+
+    /* read the output file back, bounded by the caller's limit */
+    f = fopen_utf8(out_path, "rb");
+    if (!f) {
+        char resp[128];
+        snprintf(resp, sizeof resp, "{\"ok\":true,\"code\":%d,\"data\":null}", code);
+        remove(in_path);
+        webui_return_string(e, resp);
+        return;
+    }
+    {
+        long size;
+        unsigned char *data;
+        char *b64, *esc, *json;
+        size_t json_len;
+        fseek(f, 0, SEEK_END);
+        size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size < 0) size = 0;
+        if (limit > 0 && size > limit) {
+            char resp[160];
+            fclose(f);
+            remove(in_path);
+            remove(out_path);
+            snprintf(resp, sizeof resp,
+                     "{\"ok\":false,\"error\":\"output too large\",\"size\":%ld}", size);
+            webui_return_string(e, resp);
+            return;
+        }
+        data = (unsigned char *)malloc((size_t)size + 1);
+        if (!data) {
+            fclose(f);
+            remove(in_path);
+            remove(out_path);
+            webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}");
+            return;
+        }
+        if (size > 0 && fread(data, 1, (size_t)size, f) != (size_t)size) size = 0;
+        fclose(f);
+        b64 = base64_encode(data, (size_t)size);
+        free(data);
+        remove(in_path);
+        remove(out_path);
+        if (!b64) { webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}"); return; }
+        esc = json_escape(b64);
+        free(b64);
+        if (!esc) { webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}"); return; }
+        json_len = strlen(esc) + 64;
+        json = (char *)malloc(json_len);
+        if (!json) { free(esc); webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}"); return; }
+        snprintf(json, json_len, "{\"ok\":true,\"code\":%d,\"data\":\"%s\"}", code, esc);
+        webui_return_string(e, json);
+        free(esc);
+        free(json);
+    }
+}
+
 static void cb_set_setting(webui_event_t *e) {
     const char *key = webui_get_string_at(e, 0);
     const char *value = webui_get_string_at(e, 1);
@@ -882,6 +1106,7 @@ int main(int argc, char **argv) {
     webui_bind(win, "set_setting", cb_set_setting);
     webui_bind(win, "recovery_store", cb_recovery_store);
     webui_bind(win, "recovery_claim", cb_recovery_claim);
+    webui_bind(win, "run_filter", cb_run_filter);
 
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension

@@ -1,5 +1,33 @@
 # Design: the Selection menu
 
+> **Phase 2 as implemented (supersedes §2 below):** external commands are
+> recognized by the **prefix word `run`** — `2: Reverse = run rev ${IN} > ${OUT}`
+> — not by double-quoting (quoting plus backslash escaping was rejected as
+> error-prone; a definition starting with a double quote is refused with the
+> advice to write `run <command>`). The command line is executed by
+> **`system()` with Sked's executable directory as the current directory**
+> (`cd "<exe dir>" && <command>`; `cd /d` on Windows), so co-located tools
+> need no path. Substitutions: **`${IN}`** and **`${OUT}`** (both required —
+> the parser warns and skips the line otherwise) are replaced with full paths
+> of temporary files; the selection (UTF-8, internal `\n`) is written to
+> `${IN}` before the run and `${OUT}` is read back afterwards. **`${COL}`**
+> becomes the 0-based column of the selection start. **`${ARGS}`**, when
+> present, opens a small *Arguments:* dialog first; the entered text replaces
+> it verbatim ("sanitation is not performed"); Cancel aborts. Output
+> validation: non-zero exit code, no output file, zero bytes in the output,
+> invalid UTF-8, or output larger than the `[settings]` key
+> `selectionOutputLimit` (default 1048576 bytes, 0 = unlimited) all leave
+> the selection untouched with an explanatory status message; otherwise
+> `\r\n` → `\n` and the replacement lands as **one undo step** with the
+> result selected. Editing the buffer while the command runs discards the
+> result. `selectionTimeout` remains in `[settings]` but is documented as
+> reserved — `system()` runs to completion and is not currently interrupted.
+> Native binding `run_filter(cmdline, input, limit)` ↔ dev-server endpoint
+> `POST /api/run_filter` share the same JSON reply shape
+> `{ok, code, data(base64)|null}` / `{ok:false, error, size}`. The %col%
+> placeholder model, pipes+fork plumbing and stderr capture sketched in §2
+> were superseded by this design.
+
 > **Config syntax (supersedes §3 below):** each `[selection]` line is
 > `<id>: <Menu Name> [<Shortcut as written>] = <definition>` — the id is a
 > number starting from 0 and sets the menu order; the optional shortcut is
@@ -21,8 +49,8 @@
 > defaults are written into the first-run `~/.skedrc` (never hardwired —
 > an empty section yields no commands); the external-command timeout is a
 > single `selectionTimeout` key in `[settings]` (default 20, 0 = unlimited);
-> Phase 1 (menu + transforms + `[selection]` config) is implemented,
-> Phase 2 (external filter commands) follows.
+> Phase 1 (menu + transforms + `[selection]` config) and Phase 2 (external
+> `run` commands, see the note above) are implemented.
 
 A **Selection** menu placed immediately to the right of **Edit**:
 

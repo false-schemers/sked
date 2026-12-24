@@ -878,7 +878,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // configure the [selection] section through the dev backend
   await window.fetch('/api/selection', { method: 'POST', body: JSON.stringify(
     ['2: Sort Lines A→Z = sort-asc', '0: Convert to lowercase = lowercase',
-     '1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase', '# a comment', '3: Reverse (external) = "rev"']) });
+     '1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase', '# a comment',
+     '3: Reverse = run rev ${IN} > ${OUT}',
+     '4: Echo Args = run sh -c "printf %s ${ARGS} > ${OUT}" < ${IN}',
+     '5: Fail = run false ${IN} ${OUT}',
+     "6: Binary = run sh -c \"printf '\\377' > ${OUT}\" < ${IN}",
+     '7: Big = run sh -c "printf 12345678 > ${OUT}" < ${IN}',
+     '8: Broken = run rev ${OUT}']) });
   const selMenu = q('.menu[data-menu=selection]');
   const openSelMenu = async () => {
     selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
@@ -888,13 +894,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await openSelMenu();
   let items = selItems();
   const labels = items.map(b => b.textContent.replace(/Ctrl\+Shift\+\]|Ctrl\+Shift\+\[|Ctrl\+Alt\+U|Ctrl\+A/g, '').trim());
-  ok(labels.join('|') === 'Select All|Select to Matching Bracket|Select String or |Symbol||Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse (external)',
-     'Selection menu shows fixed group + configured commands in ascending id order (' + labels.join('|') + ')');
+  ok(labels.join('|') === 'Select All|Select to Matching Bracket|Select String or |Symbol||Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse|Echo Args|Fail|Binary|Big',
+     'Selection menu shows fixed group + valid configured commands in ascending id order (' + labels.join('|') + ')');
+  ok(!items.some(b => /Broken/.test(b.textContent)), 'a run command without ${IN} is rejected with a warning, not listed');
   ok(items.some(b => /Convert to UPPERCASE/.test(b.textContent) && /Ctrl\+Alt\+U/.test(b.textContent)),
      'the configured shortcut is shown in the menu exactly as written');
   ok(items[0].disabled !== true, 'Select All enabled with a tab open');
   const transformBtns = items.slice(3);
-  ok(transformBtns.length === 4 && transformBtns.every(b => b.disabled), 'configured commands disabled while the selection is empty');
+  ok(transformBtns.length === 8 && transformBtns.every(b => b.disabled), 'configured commands disabled while the selection is empty');
   selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true })); // close
   await sleep(30);
   // prepare a selection and run a transform
@@ -941,11 +948,54 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   taS.setSelectionRange(0, taS.value.length);
   await sleep(30);
   await openSelMenu();
-  const beforeExt = taS.value;
-  selItems().find(b => /Reverse \(external\)/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
-  await sleep(40);
-  ok(/next Sked version/.test(q('#st-msg').textContent) && taS.value === beforeExt,
-     'external command line is listed and reports that filters arrive in the next phase');
+  // --- external commands execute for real through the dev server ---
+  const clickItem = async (re) => {
+    await openSelMenu();
+    selItems().find(b => re.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
+  };
+  taS.value = 'abc';
+  taS.dispatchEvent(new window.Event('input', { bubbles: true }));
+  taS.setSelectionRange(0, 3);
+  await sleep(30);
+  await clickItem(/^Reverse$/);
+  await sleep(400);
+  ok(taS.value === 'cba' && /Reverse applied/.test(q('#st-msg').textContent), 'run command rev executed for real: abc -> cba');
+  ok(taS.selectionStart === 0 && taS.selectionEnd === 3, 'the filter result stays selected');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(50);
+  ok(taS.value === 'abc', 'Undo reverses an external command in one step');
+  // ${ARGS}: dialog asks, text is substituted verbatim
+  taS.setSelectionRange(0, 3);
+  await sleep(30);
+  await clickItem(/^Echo Args$/);
+  await sleep(60);
+  ok(!!q('.sked-dialog-input') && /Arguments:/.test(q('.sked-dialog-body').textContent), '${ARGS} opens the Arguments dialog before running');
+  q('.sked-dialog-input').value = 'hello';
+  q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await sleep(400);
+  ok(taS.value === 'hello', 'entered arguments replaced ${ARGS} verbatim (result: ' + JSON.stringify(taS.value) + ')');
+  // failing exit code leaves the selection untouched
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true }));
+  await sleep(50);
+  taS.setSelectionRange(0, 3);
+  await sleep(30);
+  await clickItem(/^Fail$/);
+  await sleep(400);
+  ok(taS.value === 'abc' && /exited with code 1/.test(q('#st-msg').textContent), 'non-zero exit code: selection unchanged, code reported');
+  // invalid UTF-8 output is rejected
+  taS.setSelectionRange(0, 3);
+  await sleep(30);
+  await clickItem(/^Binary$/);
+  await sleep(400);
+  ok(taS.value === 'abc' && /not valid UTF-8/.test(q('#st-msg').textContent), 'invalid UTF-8 output rejected, selection unchanged');
+  // configurable output size limit
+  await window.fetch('/api/setting?key=selectionOutputLimit&value=4');
+  taS.setSelectionRange(0, 3);
+  await sleep(30);
+  await clickItem(/^Big$/);
+  await sleep(400);
+  ok(taS.value === 'abc' && /output too large/.test(q('#st-msg').textContent), 'oversized output rejected by the configurable limit');
+  await window.fetch('/api/setting?key=selectionOutputLimit&value=1048576');
   // empty config -> no transform group at all (nothing is hardwired)
   await window.fetch('/api/selection', { method: 'POST', body: JSON.stringify([]) });
   taS.setSelectionRange(0, taS.value.length);
@@ -960,6 +1010,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
      'legacy bare-symbol lines still work, auto-numbered after explicit ids (got: ' + selItems().map(b => b.textContent).join('|') + ')');
   selMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
+
+  // --- menus never steal the editor's focus (the selection stays visible) ---
+  {
+    const taF = q('.editor-surface.active textarea');
+    taF.focus();
+    const btnMd = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    q('.menu[data-menu=selection] > button').dispatchEvent(btnMd);
+    ok(btnMd.defaultPrevented, 'mousedown on a menu button is default-prevented');
+    const itemMd = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    q('.menu[data-menu=edit] .menu-dropdown button').dispatchEvent(itemMd);
+    ok(itemMd.defaultPrevented, 'mousedown on a menu item is default-prevented too');
+    const flyMd = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    q('#recent-btn').dispatchEvent(flyMd);
+    ok(flyMd.defaultPrevented, 'Open Recent / New File flyout buttons keep editor focus as well');
+    ok(doc.activeElement === taF, 'the editor keeps keyboard focus while menus are used');
+  }
 
   console.log('\n' + (checks - failures) + '/' + checks + ' DOM smoke checks passed');
   process.exit(failures ? 1 : 0);

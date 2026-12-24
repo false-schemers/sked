@@ -71,6 +71,9 @@ function sendJson(res, obj) {
   res.end(JSON.stringify(obj));
 }
 
+const os = require('os');
+const child_process = require('child_process');
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
@@ -102,6 +105,49 @@ const server = http.createServer((req, res) => {
     selection = ['0: Convert to lowercase = lowercase', '1: Convert to UPPERCASE = uppercase']; // mirrors a fresh native ~/.skedrc
     stateSave();
     sendJson(res, { ok: true, settings: settings, recent: recent });
+    return;
+  }
+
+  // /api/run_filter: POST {cmd, input, limit} — the dev-server analog of
+  // the native run_filter binding. ${IN}/${OUT} become temp-file paths, the
+  // command runs through the shell with the repository root (sked's own
+  // directory) as cwd; the output file comes back base64-encoded.
+  if (url.pathname === '/api/run_filter' && req.method === 'POST') {
+    readBody(req, body => {
+      let cmd = '', input = '', limit = 0;
+      try { const v = JSON.parse(body); cmd = String(v.cmd || ''); input = String(v.input || ''); limit = Number(v.limit) || 0; } catch (e) {}
+      if (!cmd || cmd.indexOf('${IN}') === -1 || cmd.indexOf('${OUT}') === -1) {
+        sendJson(res, { ok: false, error: 'the command must contain ${IN} and ${OUT}' });
+        return;
+      }
+      const tag = process.pid + '-' + Math.random().toString(36).slice(2, 8);
+      const inP = path.join(os.tmpdir(), 'sked-in-' + tag + '.txt');
+      const outP = path.join(os.tmpdir(), 'sked-out-' + tag + '.txt');
+      try { fs.writeFileSync(inP, input, 'utf8'); }
+      catch (e) { sendJson(res, { ok: false, error: 'cannot create the temporary input file' }); return; }
+      const final = cmd.split('${IN}').join(inP).split('${OUT}').join(outP);
+      child_process.exec(final, { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 }, (err) => {
+        const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+        let result;
+        try {
+          if (fs.existsSync(outP)) {
+            const st = fs.statSync(outP);
+            if (limit > 0 && st.size > limit) {
+              result = { ok: false, error: 'output too large', size: st.size };
+            } else {
+              result = { ok: true, code: code, data: fs.readFileSync(outP).toString('base64') };
+            }
+          } else {
+            result = { ok: true, code: code, data: null };
+          }
+        } catch (e) {
+          result = { ok: false, error: String(e && e.message || e) };
+        }
+        try { fs.unlinkSync(inP); } catch (e) {}
+        try { fs.unlinkSync(outP); } catch (e) {}
+        sendJson(res, result);
+      });
+    });
     return;
   }
 

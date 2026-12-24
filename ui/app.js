@@ -32,6 +32,7 @@
     statusBar: true,
     selectionEmbellishment: false,
     selectionTimeout: 20,
+    selectionOutputLimit: 1048576,
     indentSize: 2
   };
   var findState = { visible: false, withReplace: false };
@@ -69,6 +70,10 @@
     if (key === 'selectionTimeout') {
       var t = parseInt(raw, 10);
       return isNaN(t) ? undefined : Math.max(0, Math.min(3600, t));
+    }
+    if (key === 'selectionOutputLimit') {
+      var l = parseInt(raw, 10);
+      return isNaN(l) ? undefined : Math.max(0, Math.min(1073741824, l));
     }
     if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
         key === 'selectionEmbellishment') {
@@ -1866,10 +1871,21 @@
       var label = left;
       var cmd = { id: id, label: label, shortcutText: shortcutText, binding: null,
                   kind: null, symbol: null, template: null };
-      if (def.length >= 2 && def.charAt(0) === '"' && def.charAt(def.length - 1) === '"') {
+      var rm = def.match(/^run\s+(.+)$/);
+      if (rm) {
+        // external command: the word "run", whitespace, then the command
+        // line exactly as written (no quoting, no backslash escaping)
+        var tmpl = rm[1];
+        if (tmpl.indexOf('${IN}') === -1 || tmpl.indexOf('${OUT}') === -1) {
+          warnings.push('selection command ' + id + ': a run command must contain ${IN} and ${OUT}');
+          continue;
+        }
         cmd.kind = 'external';
-        cmd.template = def.slice(1, -1);
-        if (!cmd.label) cmd.label = cmd.template;
+        cmd.template = tmpl;
+        if (!cmd.label) cmd.label = tmpl;
+      } else if (def.charAt(0) === '"') {
+        warnings.push('selection command ' + id + ': quoted command lines are not supported — write: run <command>');
+        continue;
       } else if (SELECT_TRANSFORMS[def]) {
         cmd.kind = 'transform';
         cmd.symbol = def;
@@ -1919,11 +1935,16 @@
     if (msgs.length) setMessage(msgs.join(' — '));
   }
 
-  // Re-read the [selection] section from the backend so hand-edited config
-  // lines show up the next time the menu opens (no restart needed here).
+  // Re-read the [selection] section — and the output size limit — from the
+  // backend so hand-edited config values show up the next time the menu
+  // opens (no restart needed here).
   async function refreshSelectionCommands() {
     var cfg = await Bridge.getConfig();
     if (cfg && Array.isArray(cfg.selection)) applySelectionConfig(cfg.selection);
+    if (cfg && cfg.settings && cfg.settings.selectionOutputLimit !== undefined) {
+      var v = coerceSetting('selectionOutputLimit', cfg.settings.selectionOutputLimit);
+      if (v !== undefined) settings.selectionOutputLimit = v;
+    }
   }
 
   function buildSelectionMenu(menu) {
@@ -1968,7 +1989,7 @@
     var start = ta.selectionStart, end = ta.selectionEnd;
     if (start === end) return;
     if (c.kind === 'external') {
-      setMessage('External command filters arrive in the next Sked version: ' + c.label);
+      runExternalCommand(c, start, end);
       return;
     }
     var sel = ta.value.slice(start, end);
@@ -1978,6 +1999,55 @@
     if (typeof result !== 'string' || result === sel) { setMessage(c.label + ': no change'); return; }
     ta.setRangeText(result, start, end, 'select'); // one undo step, result stays selected
     onTabInput(tab);
+    setMessage(c.label + ' applied');
+  }
+
+  // External command (run <command>): the selection is written to a temp
+  // file the command reads as ${IN}; its ${OUT} file replaces the selection.
+  // ${COL} (0-based column of the selection start) and ${ARGS} (asked in a
+  // small dialog, inserted verbatim) are substituted here; ${IN}/${OUT}
+  // are substituted by the backend. The replacement is a single undo step.
+  async function runExternalCommand(c, start, end) {
+    var tab = activeTab;
+    var ta = tab.textarea;
+    var sel = ta.value.slice(start, end);
+    var template = c.template;
+    var argsText = '';
+    if (template.indexOf('${ARGS}') !== -1) {
+      var answer = await showPrompt('Arguments:', '', c.label);
+      if (answer === null) { setMessage(c.label + ' cancelled'); return; }
+      argsText = answer; // substituted verbatim, no sanitation
+    }
+    var before = ta.value.slice(0, start);
+    var col0 = start - (before.lastIndexOf('\n') + 1); // 0-based column
+    var cmdline = template.split('${COL}').join(String(col0))
+                          .split('${ARGS}').join(argsText);
+    setMessage('Running: ' + c.label + '…');
+    var res = await Bridge.runFilter(cmdline, sel, settings.selectionOutputLimit);
+    if (tabs.indexOf(tab) === -1) return; // the tab was closed meanwhile
+    if (!res) { setMessage(c.label + ': external commands need the native app or the dev server'); return; }
+    if (!res.ok) {
+      setMessage(c.label + ': ' + (res.error || 'failed') +
+                 (res.size ? ' (' + res.size + ' bytes, limit ' + settings.selectionOutputLimit + ')' : ''));
+      return;
+    }
+    if (res.code !== 0) { setMessage(c.label + ' exited with code ' + res.code + ' — selection unchanged'); return; }
+    if (res.data == null) { setMessage(c.label + ' produced no output file — selection unchanged'); return; }
+    var bytes = Bridge.b64ToBytes(res.data);
+    for (var i = 0; i < bytes.length; i++) {
+      if (bytes[i] === 0) { setMessage(c.label + ': output contains zero bytes — selection unchanged'); return; }
+    }
+    var out;
+    try { out = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { setMessage(c.label + ': output is not valid UTF-8 — selection unchanged'); return; }
+    out = out.replace(/\r\n/g, '\n');
+    if (end > ta.value.length || ta.value.slice(start, end) !== sel) {
+      setMessage(c.label + ': the text changed while the command ran — result discarded');
+      return;
+    }
+    ta.setRangeText(out, start, end, 'select'); // one undo step, result stays selected
+    onTabInput(tab);
+    ta.focus();
     setMessage(c.label + ' applied');
   }
 

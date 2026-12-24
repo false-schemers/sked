@@ -43,15 +43,26 @@ Sked is a portable text editor prototype:
   exactly as written and bound as that key combo (e.g. `[Ctrl+Alt+U]`), and
   the definition is either a predefined symbol — `lowercase`, `uppercase`,
   `titlecase`, `trim-eol`, `trim`, `sort-asc`, `sort-desc`, `reverse-lines` —
-  or an external command line in double quotes (filters: the selection is
-  sent to the command's stdin and its stdout replaces the selection; coming
-  in the next phase, the lines are already accepted and listed). A transform
-  replaces the selection as a single undo step and keeps the result
-  selected. The two default commands are written into `~/.skedrc` when it is
+  or an external command: the word `run`, then the command line exactly as
+  written (no quoting), e.g. `3: Reverse = run rev ${IN} > ${OUT}`. A `run`
+  command must contain `${IN}` and `${OUT}` (full paths of temporary files:
+  the first holds the selected text, the second is read back as the
+  replacement); `${COL}` is replaced by the 0-based column of the selection
+  start, and `${ARGS}` — if present — makes a small *Arguments:* dialog
+  appear first, whose entered text is inserted verbatim. The command is
+  executed by `system()` with Sked's own directory as the current directory,
+  so tools placed next to the executable need no path. The output file must
+  be valid UTF-8 without zero bytes and no larger than `selectionOutputLimit`
+  bytes; a non-zero exit code, a missing output file or invalid output leaves
+  the selection untouched and the status bar says why. The replacement — by a
+  transform or by a `run` command — is inserted as a single undo step and
+  stays selected. The two default commands are written into `~/.skedrc` when it is
   created for the first time — nothing is hardwired: an empty or missing
   `[selection]` section yields no commands. The section is preserved
   verbatim (comments included) and hand edits show up the next time the
-  menu opens, without a restart.
+  menu opens, without a restart. Menus never steal the editor's keyboard
+  focus, so the selection highlight stays visible while a menu is pulled
+  down or used.
 - **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at
   the caret (brackets inside strings, `|pipe-quoted symbols|` and comments
   are ignored — vertical bars act as double quotes for symbols; unmatched
@@ -161,16 +172,20 @@ indentSize = 2             # Tab/Shift-Tab indent: 2, 4 or 8 spaces
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
-selectionTimeout = 20     # seconds an external [selection] command may run
-                          # before it is killed (0 = no limit)
+selectionTimeout = 20     # reserved (run commands execute via system()
+                          # and are not currently interrupted)
+selectionOutputLimit = 1048576  # max bytes read from a run command's
+                          # ${OUT} file (0 = unlimited)
 
 [selection]               # Selection menu commands, one per line, verbatim
 0: Convert to lowercase = lowercase
 1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
+3: Reverse = run rev ${IN} > ${OUT}
                           # <id>: <Menu Name> [<Shortcut>] = <symbol>
                           # symbols: lowercase, uppercase, titlecase,
                           # trim-eol, trim, sort-asc, sort-desc, reverse-lines
-                          # or = "command line" (external filter)
+                          # or = run <command> with ${IN}, ${OUT}, and
+                          # optionally ${COL} and ${ARGS} (see above)
 selectionEmbellishment = false  # true allows the browser's selection
                                 # popups (e.g. Rewrite with Copilot)
 
