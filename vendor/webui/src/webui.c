@@ -4821,6 +4821,25 @@ static int _webui_run_browser(_webui_window_t * win, char* cmd) {
     return _webui_cmd_async(win, cmd, false);
 }
 
+// [Sked patch] See patches/0001-old-windows-notice.patch
+// Chromium 109 was the last version for Windows 7, 8 and 8.1.
+static bool _webui_is_windows_before_10(void) {
+
+    #ifdef _WIN32
+    // GetVersionEx() reports what the manifest declares, not the real version
+    typedef LONG (WINAPI * rtl_get_version_fn)(OSVERSIONINFOW * );
+    OSVERSIONINFOW info;
+    HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+    rtl_get_version_fn rtl_get_version =
+        ntdll ? (rtl_get_version_fn)(void * ) GetProcAddress(ntdll, "RtlGetVersion") : NULL;
+    memset( & info, 0, sizeof(info));
+    info.dwOSVersionInfoSize = sizeof(info);
+    return rtl_get_version && rtl_get_version( & info) == 0 && info.dwMajorVersion < 10;
+    #else
+    return false;
+    #endif
+}
+
 static int _webui_get_browser_args(_webui_window_t * win, size_t browser, char* buffer, size_t max) {
 
     #ifdef WEBUI_LOG
@@ -4860,6 +4879,9 @@ static int _webui_get_browser_args(_webui_window_t * win, size_t browser, char* 
             for (int i = 0; i < (int)(sizeof(chromium_options) / sizeof(chromium_options[0])); i++) {
                 c += sprintf(buffer + c, " %s", chromium_options[i]);
             }
+            // [Sked patch] No "upgrade Windows to get updates" bar at startup
+            if (_webui_is_windows_before_10())
+                c += sprintf(buffer + c, " %s", "--test-type");
             // Kiosk Mode
             if (win->kiosk_mode)
                 c += sprintf(buffer + c, " %s", "--chrome-frame --kiosk");

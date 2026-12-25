@@ -13,7 +13,7 @@
 #   nmake /f NMAKEFILE distclean  remove build outputs and downloaded .\webui\
 #
 # WebUI is the only dependency and is vendored in this repository
-# (vendor\webui\, an unmodified snapshot of WebUI 2.4.2, MIT license),
+# (vendor\webui\, a slightly patched snapshot of WebUI 2.4.2, MIT license),
 # so a plain `nmake /f NMAKEFILE` works with no network access.
 #
 # Notes:
@@ -114,6 +114,10 @@ test: FORCE
 	$(CC) /nologo /O2 /W3 /I"$(WEBUI_SRC)\include" /Fo"$(BUILDDIR)\native-test.obj" /c test\native-test.c
 	$(CC) /nologo "$(BUILDDIR)\native-test.obj" "$(BUILDDIR)\config.obj" /Fe"$(BUILDDIR)\native-test.exe" /link $(LIBS)
 	@"$(BUILDDIR)\native-test.exe" "$(BUILDDIR)"
+	$(CC) /nologo /O2 /w /D NO_SSL /I"$(WEBUI_SRC)\include" /Fo"$(BUILDDIR)\webui-patch-test.obj" /c test\webui-patch-test.c
+	$(CC) /nologo /O2 /w /D NDEBUG /D NO_CACHING /D NO_CGI /D USE_WEBSOCKET /D NO_SSL /I"$(WEBUI_SRC)\src\civetweb" /Fo"$(BUILDDIR)\civetweb-test.obj" /c $(WEBUI_SRC)\src\civetweb\civetweb.c
+	$(CC) /nologo "$(BUILDDIR)\webui-patch-test.obj" "$(BUILDDIR)\civetweb-test.obj" /Fe"$(BUILDDIR)\webui-patch-test.exe" /link $(LIBS)
+	@"$(BUILDDIR)\webui-patch-test.exe"
 
 clean:
 	@if exist sked.exe del /q sked.exe

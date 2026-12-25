@@ -111,7 +111,7 @@ Sked is a portable text editor prototype:
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu. |
-| `vendor/webui/` | Unmodified source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1; prebuilt WebUI releases lack it) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
 | `test/` | Node unit tests for the engine + grammar, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
 

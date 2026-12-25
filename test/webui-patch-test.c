@@ -1,0 +1,62 @@
+/* webui-patch-test.c — checks Sked's patch to the vendored WebUI
+ * (vendor/webui/patches): browsers get --test-type on Windows before 10 and
+ * nowhere else. Windows only; run by `nmake /f NMAKEFILE test`.
+ *
+ * Includes webui.c itself and hands it a pretended Windows version. */
+#include <stdio.h>
+#include <string.h>
+#include "webui.h"
+
+static DWORD g_major, g_minor; /* 0 = ask the real system */
+static LONG WINAPI fake_version(OSVERSIONINFOW *v) {
+    v->dwMajorVersion = g_major;
+    v->dwMinorVersion = g_minor;
+    return 0;
+}
+static FARPROC pick_proc(HMODULE m, const char *name) {
+    if (g_major && strcmp(name, "RtlGetVersion") == 0) return (FARPROC)fake_version;
+    return GetProcAddress(m, name);
+}
+#define GetProcAddress pick_proc
+#include "../vendor/webui/src/webui.c"
+
+static int checks, failures;
+
+static void check(DWORD major, DWORD minor, size_t browser, int expected, const char *what) {
+    static _webui_window_t win;
+    char args[1024] = {0};
+    int found, ok;
+    const char *end = browser == Firefox ? " -new-window " : " --app=";
+    g_major = major;
+    g_minor = minor;
+    memset(&win, 0, sizeof win);
+    _webui_get_browser_args(&win, browser, args, sizeof args);
+    found = strstr(args, " --test-type ") != NULL;
+    /* the address is appended, so the last option must stay last */
+    ok = found == expected && strlen(args) > strlen(end) &&
+         strcmp(args + strlen(args) - strlen(end), end) == 0;
+    checks++;
+    if (!ok) failures++;
+    printf("%s %s\n", ok ? "ok   " : "FAIL ", what);
+}
+
+int main(void) {
+    check(6, 1, Vivaldi, 1, "Windows 7, Vivaldi: notice suppressed");
+    check(6, 1, Chrome, 1, "Windows 7, Chrome: notice suppressed");
+    check(6, 3, Edge, 1, "Windows 8.1, Edge: notice suppressed");
+    check(6, 1, Firefox, 0, "Windows 7, Firefox: options unchanged");
+    check(10, 0, Vivaldi, 0, "Windows 10 and 11, Vivaldi: options unchanged");
+    check(10, 0, Chrome, 0, "Windows 10 and 11, Chrome: options unchanged");
+    { /* the real call, against NtMajorVersion in the page Windows shares
+         with every process (KUSER_SHARED_DATA, fixed address) */
+        int old = *(volatile DWORD *)0x7FFE026C < 10, ok;
+        g_major = 0;
+        ok = _webui_is_windows_before_10() == old;
+        checks++;
+        if (!ok) failures++;
+        printf("%s this system is recognized as %s Windows 10\n", ok ? "ok   " : "FAIL ",
+               old ? "older than" : "at least");
+    }
+    printf("\n%d/%d WebUI patch checks passed\n", checks - failures, checks);
+    return failures ? 1 : 0;
+}

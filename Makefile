@@ -11,7 +11,7 @@
 #   make distclean  remove build outputs and the downloaded ./webui/
 #
 # WebUI is the only dependency and is vendored in this repository
-# (vendor/webui/, an unmodified snapshot of WebUI 2.4.2, MIT license),
+# (vendor/webui/, a slightly patched snapshot of WebUI 2.4.2, MIT license),
 # so a plain `make` works with no network access.
 #
 # Windows/MSVC users: see NMAKEFILE (nmake /f NMAKEFILE).
