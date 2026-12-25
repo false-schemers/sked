@@ -764,6 +764,63 @@ static char *replace_all(const char *s, const char *needle, const char *repl) {
     return out;
 }
 
+#ifdef _WIN32
+/* Run a command line through cmd.exe with _wsystem() semantics, but
+ * without opening a console window: the plain system() call makes Windows
+ * flash up a new console for the child, because Sked itself is a GUI
+ * process with no console to inherit. The child is started with
+ * CREATE_NO_WINDOW (and SW_HIDE for good measure) and we wait for it;
+ * the return value is the child's exit code, or -1 if it could not run.
+ * The /d /s /c quoting rule mirrors what _wsystem() does internally:
+ * with /s, cmd strips the outer double quotes and runs the rest verbatim,
+ * so embedded quotes in the user's command line survive untouched. */
+static int win_system_hidden(const wchar_t *wcmd) {
+    static const wchar_t mid[] = L"\" /d /s /c \"";
+    static const wchar_t def_shell[] = L"cmd.exe";
+    wchar_t comspec[MAX_PATH + 16];
+    wchar_t *full, *p;
+    size_t cs, cm, cw;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    DWORD code = (DWORD)-1;
+    DWORD r = GetEnvironmentVariableW(L"ComSpec", comspec,
+                                      (DWORD)(sizeof comspec / sizeof comspec[0]));
+    /* r == 0: not set; r >= capacity: truncated (contents undefined) */
+    if (r == 0 || r >= sizeof comspec / sizeof comspec[0]) {
+        memcpy(comspec, def_shell, sizeof def_shell);
+    }
+    cs = wcslen(comspec);
+    cm = wcslen(mid);
+    cw = wcslen(wcmd);
+    full = (wchar_t *)malloc((1 + cs + cm + cw + 2) * sizeof(wchar_t));
+    if (!full) return -1;
+    p = full;
+    *p++ = L'"';
+    memcpy(p, comspec, cs * sizeof(wchar_t)); p += cs;
+    memcpy(p, mid, cm * sizeof(wchar_t)); p += cm;
+    memcpy(p, wcmd, cw * sizeof(wchar_t)); p += cw;
+    *p++ = L'"';
+    *p = L'\0';
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    ZeroMemory(&pi, sizeof pi);
+    if (CreateProcessW(NULL, full, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                       NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        if (GetExitCodeProcess(pi.hProcess, &code) && code > 0x7FFFFFFFul)
+            code = (DWORD)-1;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    } else {
+        code = (DWORD)-1;
+    }
+    free(full);
+    return (int)code;
+}
+#endif
+
 static void cb_run_filter(webui_event_t *e) {
     const char *cmdline = webui_get_string_at(e, 0);
     const char *input = webui_get_string_at(e, 1);
@@ -827,7 +884,7 @@ static void cb_run_filter(webui_event_t *e) {
         if (wn > 0) wfull = (wchar_t *)malloc((size_t)wn * sizeof(wchar_t));
         if (wfull) {
             MultiByteToWideChar(CP_UTF8, 0, full, -1, wfull, wn);
-            status = _wsystem(wfull);
+            status = win_system_hidden(wfull);
             free(wfull);
         } else {
             status = -1;
