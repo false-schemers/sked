@@ -111,7 +111,7 @@ Sked is a portable text editor prototype:
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu. |
-| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1; prebuilt WebUI releases lack it) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
 | `test/` | Node unit tests for the engine + grammar, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
 
@@ -130,12 +130,6 @@ make test      # run the tokenizer/grammar unit tests (needs node)
 make clean
 ```
 
-Optional: `make webui` downloads a *prebuilt* WebUI static library for your
-platform into `./webui/` (from the [WebUI releases](https://github.com/webui-dev/webui/releases));
-when present, `make` links against it instead of compiling the vendored source
-— slightly faster builds. `make WEBUI_DIR=/path/to/webui` understands both the
-unpacked-release layout and a source checkout's `dist/` layout.
-
 **Windows, MSVC `cl`** — from a *Developer Command Prompt for VS*:
 
 ```bat
@@ -143,13 +137,12 @@ nmake /f NMAKEFILE           & rem compiles vendored WebUI + sked.exe — fully 
 nmake /f NMAKEFILE run
 nmake /f NMAKEFILE test
 nmake /f NMAKEFILE SUBSYSTEM=CONSOLE   & rem keep a console for WebUI logs
-nmake /f NMAKEFILE webui     & rem optional: use a downloaded prebuilt WebUI instead
 ```
 
 (MSVC has no `/std:c99` switch and doesn't need one — any VS2015+ `cl` compiles
 this code. MinGW also works: compile `src\main.c` together with
 `vendor\webui\src\webui.c` and `vendor\webui\src\civetweb\civetweb.c` per the
-flags in the Makefile, or use a prebuilt MinGW release via `-lwebui-2-static`.)
+flags in the Makefile.)
 
 ### Packages
 

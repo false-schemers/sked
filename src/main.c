@@ -28,9 +28,8 @@
  *   Linux/macOS:  make                 (see Makefile)
  *   Windows/MSVC: nmake /f NMAKEFILE   (see NMAKEFILE)
  * WebUI is the only dependency and is vendored in this repository
- * (vendor/webui/, an unmodified source snapshot of WebUI 2.4.2, MIT), so
- * both builds work fully offline. `make webui` optionally fetches a
- * prebuilt static library instead.
+ * (vendor/webui/, a slightly patched snapshot of WebUI 2.4.2, MIT), so
+ * both builds work fully offline.
  *
  * Sked is served from the repository root: the UI lives in ui/, and the
  * grammars/ and themes/ extension folders sit at the top level. Run

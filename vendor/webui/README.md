@@ -24,7 +24,6 @@ Patches (already applied to the sources; marked "[Sked patch]" there):
       other systems.
 
 Do not make other edits to these files. To update, replace the snapshot
-wholesale (bump WEBUI_VERSION in the Makefile/NMAKEFILE and re-copy from the
-new tag), then reapply the patches from the repository root:
+wholesale (re-copy from the new tag), then reapply the patches from the repository root:
   git apply vendor/webui/patches/0001-old-windows-notice.patch
 `nmake /f NMAKEFILE test` fails if the patch is missing.

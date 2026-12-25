@@ -2,15 +2,11 @@
 #
 #   make            build ./sked  (fully offline — uses the vendored WebUI
 #                   source snapshot in vendor/webui/)
-#   make webui      OPTIONAL: download a prebuilt WebUI release for this
-#                   platform into ./webui/ (used instead of the vendored
-#                   source when present — slightly faster builds)
 #   make run        build (if needed) and run ./sked
 #   make test       run the unit tests (the tokenizer/grammar ones need node)
 #   make package    pack ./sked and everything it needs to run into
 #                   sked-<version>.tar.gz (the version is in ./VERSION)
-#   make clean      remove build outputs (keeps vendored/prebuilt WebUI)
-#   make distclean  remove build outputs and the downloaded ./webui/
+#   make clean      remove build outputs
 #
 # WebUI is the only dependency and is vendored in this repository
 # (vendor/webui/, a slightly patched snapshot of WebUI 2.4.2, MIT license),
@@ -18,10 +14,8 @@
 #
 # Windows/MSVC users: see NMAKEFILE (nmake /f NMAKEFILE).
 
-WEBUI_VERSION ?= 2.4.2
 # NOTE: keep these assignments free of trailing spaces/comments — GNU make
 # preserves whitespace before an inline '#' as part of the value.
-WEBUI_DIR     ?= webui
 WEBUI_SRC     ?= vendor/webui
 BUILDDIR      ?= build
 TARGET        := sked
@@ -33,56 +27,24 @@ CFLAGS ?= -std=c99 -O2 -Wall -Wextra
 
 # ---- platform detection ----------------------------------------------------
 UNAME_S := $(shell uname -s)
-UNAME_M := $(shell uname -m)
 
 ifeq ($(UNAME_S),Darwin)
   PLATFORM := macos
   # macOS: dlopen lives in libSystem; no -ldl needed
   LDFLAGS  := -lpthread -lm
-  ifeq ($(UNAME_M),arm64)
-    WEBUI_ASSET := webui-macos-clang-arm64.zip
-  else
-    WEBUI_ASSET := webui-macos-clang-x64.zip
-  endif
 else ifeq ($(UNAME_S),Linux)
   PLATFORM := linux
   LDFLAGS  := -lpthread -lm -ldl
-  ifeq ($(UNAME_M),aarch64)
-    WEBUI_ASSET := webui-linux-gcc-arm64.zip
-  else ifneq (,$(filter arm%,$(UNAME_M)))
-    WEBUI_ASSET := webui-linux-gcc-arm.zip
-  else
-    WEBUI_ASSET := webui-linux-gcc-x64.zip
-  endif
 else
   PLATFORM := unknown
   LDFLAGS  := -lpthread -lm
-  WEBUI_ASSET :=
 endif
 
-WEBUI_URL := https://github.com/webui-dev/webui/releases/download/$(WEBUI_VERSION)/$(WEBUI_ASSET)
+# ---- WebUI ------------------------------------------------------------------
+# A static library built from the vendored source snapshot.
 
-# ---- WebUI resolution ------------------------------------------------------
-# Preferred: a prebuilt static library in WEBUI_DIR (from `make webui`,
-# either unpacked-release layout or source-checkout dist/ layout).
-# Default:   build the static library from the vendored source snapshot.
-
-HAVE_PREBUILT :=
-ifneq ($(wildcard $(WEBUI_DIR)/include/webui.h),)
-  ifneq ($(wildcard $(WEBUI_DIR)/libwebui-2-static.a),)
-    HAVE_PREBUILT := 1
-    WEBUI_INC := $(WEBUI_DIR)/include
-    WEBUI_LIB := $(WEBUI_DIR)/libwebui-2-static.a
-  else ifneq ($(wildcard $(WEBUI_DIR)/dist/libwebui-2-static.a),)
-    HAVE_PREBUILT := 1
-    WEBUI_INC := $(WEBUI_DIR)/include
-    WEBUI_LIB := $(WEBUI_DIR)/dist/libwebui-2-static.a
-  endif
-endif
-
-ifeq ($(HAVE_PREBUILT),)
-  WEBUI_INC := $(WEBUI_SRC)/include
-  WEBUI_LIB := $(BUILDDIR)/libwebui-2-static.a
+WEBUI_INC := $(WEBUI_SRC)/include
+WEBUI_LIB := $(BUILDDIR)/libwebui-2-static.a
 
 $(WEBUI_LIB): $(BUILDDIR)/webui.o $(BUILDDIR)/civetweb.o
 	ar rc $@ $^
@@ -98,7 +60,6 @@ $(BUILDDIR)/civetweb.o: $(WEBUI_SRC)/src/civetweb/civetweb.c $(WEBUI_SRC)/src/ci
 
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
-endif
 
 # ---- targets ---------------------------------------------------------------
 
@@ -111,24 +72,9 @@ $(TARGET): src/main.c src/config.c src/config.h src/utf8file.h $(WEBUI_LIB) chec
 check-webui:
 	@if [ ! -f "$(WEBUI_INC)/webui.h" ]; then \
 	    echo "Error: no WebUI found."; \
-	    echo "  Expected the vendored snapshot in '$(WEBUI_SRC)/' (part of this repo), or"; \
-	    echo "  a prebuilt release in '$(WEBUI_DIR)/' (run 'make webui')."; \
+	    echo "  Expected the vendored snapshot in '$(WEBUI_SRC)/' (part of this repo)."; \
 	    exit 1; \
 	fi
-
-# OPTIONAL: download and unpack a prebuilt WebUI release for this platform.
-webui:
-	@if [ -z "$(WEBUI_ASSET)" ]; then \
-	    echo "No prebuilt WebUI asset known for $(UNAME_S)/$(UNAME_M);"; \
-	    echo "the vendored source build (plain 'make') works regardless."; \
-	    exit 1; \
-	fi
-	curl -fL -o webui.zip "$(WEBUI_URL)"
-	unzip -qo webui.zip
-	rm -rf "$(WEBUI_DIR)"
-	mv "$(WEBUI_ASSET:.zip=)" "$(WEBUI_DIR)"
-	rm -f webui.zip
-	@echo "WebUI $(WEBUI_VERSION) unpacked into ./$(WEBUI_DIR)/ (plain 'make' will now use it)"
 
 run: $(TARGET)
 	./$(TARGET)
@@ -162,15 +108,9 @@ package: $(TARGET)
 	COPYFILE_DISABLE=1 tar $(TAR_OWNER) -czf "$(PACKAGE).tar.gz" -C "$(BUILDDIR)" "$(PACKAGE)"
 	rm -rf "$(BUILDDIR)/$(PACKAGE)"
 	@echo "Packed $(PACKAGE).tar.gz"
-ifneq ($(HAVE_PREBUILT),)
-	@echo "Note: built with the prebuilt WebUI in ./$(WEBUI_DIR)/, without Sked's patches to it."
-endif
 
 clean:
 	rm -f $(TARGET)
 	rm -rf $(BUILDDIR)
 
-distclean: clean
-	rm -rf "$(WEBUI_DIR)" webui.zip
-
-.PHONY: all check-webui webui run test package clean distclean
+.PHONY: all check-webui run test package clean

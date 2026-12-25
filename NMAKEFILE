@@ -4,15 +4,11 @@
 #
 #   nmake /f NMAKEFILE            build sked.exe  (fully offline — uses the
 #                                vendored WebUI source snapshot in vendor\webui\)
-#   nmake /f NMAKEFILE webui      OPTIONAL: download a prebuilt WebUI release
-#                                into .\webui\ (used instead of the vendored
-#                                source when present — slightly faster builds)
 #   nmake /f NMAKEFILE run        build (if needed) and run sked.exe
 #   nmake /f NMAKEFILE test       run the unit tests (the tokenizer/grammar ones need node)
 #   nmake /f NMAKEFILE package    pack sked.exe and everything it needs to run into
 #                                sked-<version>.zip (the version is in .\VERSION)
-#   nmake /f NMAKEFILE clean      remove build outputs (keeps vendored/prebuilt WebUI)
-#   nmake /f NMAKEFILE distclean  remove build outputs and downloaded .\webui\
+#   nmake /f NMAKEFILE clean      remove build outputs
 #
 # WebUI is the only dependency and is vendored in this repository
 # (vendor\webui\, a slightly patched snapshot of WebUI 2.4.2, MIT license),
@@ -26,8 +22,6 @@
 #
 # (NMAKE line continuation is '^', not '\'.)
 
-WEBUI_VERSION = 2.4.2
-WEBUI_DIR     = webui
 WEBUI_SRC     = vendor\webui
 BUILDDIR      = build
 
@@ -46,23 +40,11 @@ LINKFLAGS = /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
 LINKFLAGS = /link /SUBSYSTEM:$(SUBSYSTEM)
 !ENDIF
 
-# ---- WebUI resolution ------------------------------------------------------
-# Preferred: a prebuilt static library in WEBUI_DIR (from `nmake ... webui`).
-# Default:   build the static library from the vendored source snapshot.
+# ---- WebUI ------------------------------------------------------------------
+# A static library built from the vendored source snapshot.
 
-HAVE_PREBUILT =
-!IF EXISTS("$(WEBUI_DIR)\include\webui.h")
-!IF EXISTS("$(WEBUI_DIR)\webui-2-static.lib")
-HAVE_PREBUILT = 1
-WEBUI_INC = $(WEBUI_DIR)\include
-WEBUI_LIB = $(WEBUI_DIR)\webui-2-static.lib
-!ENDIF
-!ENDIF
-!IF "$(HAVE_PREBUILT)" != ""
-!ELSE
 WEBUI_INC = $(WEBUI_SRC)\include
 WEBUI_LIB = $(BUILDDIR)\webui-2-static.lib
-!ENDIF
 
 # ---- Sked's version: the first word in .\VERSION ---------------------------
 # (nmake cannot read a value from a file or a command, only include a makefile)
@@ -80,10 +62,8 @@ sked.exe: checkwebui src\main.c src\config.c src\config.h src\utf8file.h $(WEBUI
 	@echo Built sked.exe - run it from the repository root: sked.exe [files...]
 
 checkwebui:
-	@if not exist "$(WEBUI_INC)\webui.h" (echo Error: no WebUI found - expected vendored snapshot in '$(WEBUI_SRC)\' or prebuilt release in '$(WEBUI_DIR)\'. & exit /b 1)
+	@if not exist "$(WEBUI_INC)\webui.h" (echo Error: no WebUI found - expected vendored snapshot in '$(WEBUI_SRC)\'. & exit /b 1)
 
-!IF "$(HAVE_PREBUILT)" != ""
-!ELSE
 # Flags mirror WebUI's own MSVC Makefile (civetweb, no TLS, websocket on);
 # /w silences warnings from the vendored third-party sources.
 $(WEBUI_LIB): $(BUILDDIR)\webui.obj $(BUILDDIR)\civetweb.obj
@@ -97,17 +77,6 @@ $(BUILDDIR)\civetweb.obj: $(WEBUI_SRC)\src\civetweb\civetweb.c "$(WEBUI_SRC)\src
 
 makedirs:
 	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
-!ENDIF
-
-# OPTIONAL: download and unpack a prebuilt WebUI release (curl.exe and
-# tar.exe ship with Windows 10 1803+).
-webui:
-	curl -fL -o webui.zip https://github.com/webui-dev/webui/releases/download/$(WEBUI_VERSION)/webui-windows-msvc-x64.zip
-	@if exist "$(WEBUI_DIR)" rmdir /s /q "$(WEBUI_DIR)"
-	tar -xf webui.zip
-	ren webui-windows-msvc-x64 "$(WEBUI_DIR)"
-	del webui.zip
-	@echo WebUI $(WEBUI_VERSION) unpacked into .\$(WEBUI_DIR)\ (plain 'nmake /f NMAKEFILE' will now use it)
 
 run: sked.exe
 	.\sked.exe
@@ -131,9 +100,9 @@ test: FORCE
 	@"$(BUILDDIR)\webui-patch-test.exe"
 
 # A folder that runs from anywhere: unzip, start sked.exe in it.
-# (tar.exe of Windows 10 1803+ writes zip files, too; full path, because a
-# GNU tar found first in PATH cannot. "if" makes nmake use the shell's own
-# mkdir and rmdir, not programs of that name, such as Git's.)
+# (tools\zip.ps1 writes the zip: Windows before 10 1803 has no tar.exe. "if"
+# makes nmake use the shell's own mkdir and rmdir, not programs of that name,
+# such as Git's.)
 PKG_ROOT = $(BUILDDIR)\package
 PKG      = $(PKG_ROOT)\sked-$(VERSION)
 
@@ -151,18 +120,11 @@ package: sked.exe
 	@xcopy /e /i /q /y grammars "$(PKG)\grammars" >nul
 	@xcopy /e /i /q /y themes "$(PKG)\themes" >nul
 	@xcopy /e /i /q /y docs "$(PKG)\docs" >nul
-	"%SystemRoot%\System32\tar.exe" -a -cf "sked-$(VERSION).zip" -C "$(PKG_ROOT)" "sked-$(VERSION)"
+	@powershell -NoProfile -ExecutionPolicy Bypass -File tools\zip.ps1 "$(PKG)" "sked-$(VERSION).zip"
 	@if exist "$(PKG_ROOT)" rmdir /s /q "$(PKG_ROOT)"
 	@echo Packed sked-$(VERSION).zip
-!IF "$(HAVE_PREBUILT)" != ""
-	@echo Note: built with the prebuilt WebUI in .\$(WEBUI_DIR)\, without Sked's patches to it.
-!ENDIF
 
 clean:
 	@if exist sked.exe del /q sked.exe
 	@if exist *.obj del /q *.obj
 	@if exist "$(BUILDDIR)" rmdir /s /q "$(BUILDDIR)"
-
-distclean: clean
-	@if exist "$(WEBUI_DIR)" rmdir /s /q "$(WEBUI_DIR)"
-	@if exist webui.zip del /q webui.zip

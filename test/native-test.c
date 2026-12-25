@@ -85,6 +85,11 @@ static void use_dir(void) {
     SetEnvironmentVariableW(L"TEMP", w);
     SetEnvironmentVariableW(L"TMP", w);
 #else
+    if (g_dir[0] != '/') { /* run commands start elsewhere: needs a full path */
+        char rel[sizeof g_dir], cwd[1024];
+        memcpy(rel, g_dir, sizeof rel);
+        if (getcwd(cwd, sizeof cwd)) snprintf(g_dir, sizeof g_dir, "%s/%s", cwd, rel);
+    }
     mkdir(g_dir, 0700);
     setenv("HOME", g_dir, 1);
     setenv("TMPDIR", g_dir, 1);
