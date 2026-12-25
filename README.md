@@ -113,7 +113,9 @@ Sked is a portable text editor prototype:
 |---|---|
 | `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`. All editor state lives in JS. |
 | `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings + Open Recent list) — pure C99, no WebUI dependency, unit-tested standalone. |
+| `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
+| `ui/logo.png` | The logo: About dialog and window icon. |
 | `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |

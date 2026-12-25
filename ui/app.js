@@ -57,6 +57,15 @@
   /* ---- backend config file (~/.skedrc): settings as strings ---- */
 
   var configFilePath = null; // shown in Help > About when available
+  var appVersion = '';       // likewise; from the file VERSION
+
+  async function loadVersion() {
+    try {
+      var r = await fetch(rootUrl('VERSION'), { cache: 'no-store' });
+      var v = r.ok ? (await r.text()).trim() : '';
+      if (/^\d[\w.+-]*$/.test(v)) appVersion = v; // not some error page
+    } catch (e) {}
+  }
 
   // Coerce a config-file string to the type each setting uses; returns
   // undefined for unknown keys so hand-added extras in the file are ignored.
@@ -1318,7 +1327,7 @@
 
   function skedDialog(opts) {
     // opts: { message, title, kind: 'alert'|'confirm'|'prompt', value,
-    //         okLabel, cancelLabel }
+    //         okLabel, cancelLabel, logo: show Sked's logo beside the text }
     return new Promise(function (resolve) {
       var veil = document.createElement('div');
       veil.className = 'sked-dialog-veil';
@@ -1333,7 +1342,19 @@
       body.className = 'sked-dialog-body';
       body.textContent = opts.message == null ? '' : String(opts.message);
       box.appendChild(titleBar);
-      box.appendChild(body);
+      if (opts.logo) {
+        var row = document.createElement('div');
+        row.className = 'sked-dialog-row';
+        var logo = document.createElement('img');
+        logo.className = 'sked-dialog-logo';
+        logo.src = rootUrl('ui/logo.png');
+        logo.alt = '';
+        row.appendChild(logo);
+        row.appendChild(body);
+        box.appendChild(row);
+      } else {
+        box.appendChild(body);
+      }
       var input = null;
       if (opts.kind === 'prompt') {
         input = document.createElement('input');
@@ -2590,11 +2611,13 @@
           : 'Selection embellishment off — browser selection popups suppressed');
         break;
       case 'about':
-        showAlert('Sked — a Notepad-like tabbed editor with syntax coloring.\n\n' +
+        skedDialog({ kind: 'alert', logo: true, message:
+                  'Sked' + (appVersion ? ' ' + appVersion : '') +
+                  ' — a Notepad-like tabbed editor with syntax coloring.\n\n' +
                   'C99 + WebUI shell, zero-dependency JS frontend.\n' +
                   'Grammars are data-only JSON files in grammars/.\n' +
                   'Running mode: ' + Bridge.mode() +
-                  (configFilePath ? '\nConfig file: ' + configFilePath : ''));
+                  (configFilePath ? '\nConfig file: ' + configFilePath : '') });
         break;
     }
   }
@@ -2743,6 +2766,7 @@
 
   async function startup() {
     loadSettings();
+    loadVersion(); // nothing waits for it
     await Bridge.init();
     var cfg = await loadBackendSettings();
     if (cfg && Array.isArray(cfg.selection)) applySelectionConfig(cfg.selection);

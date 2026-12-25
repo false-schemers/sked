@@ -57,9 +57,14 @@ VERSION =
 
 all: sked.exe
 
-sked.exe: src\main.c src\config.c src\config.h src\utf8file.h $(WEBUI_LIB)
-	$(CC) $(CFLAGS) /I"$(WEBUI_INC)" src\main.c src\config.c /Fe:sked.exe $(LINKFLAGS) $(WEBUI_LIB) $(LIBS)
+sked.exe: src\main.c src\config.c src\config.h src\utf8file.h $(BUILDDIR)\sked.res $(WEBUI_LIB)
+	$(CC) $(CFLAGS) /I"$(WEBUI_INC)" src\main.c src\config.c /Fe:sked.exe $(LINKFLAGS) $(BUILDDIR)\sked.res $(WEBUI_LIB) $(LIBS)
 	@echo Built sked.exe - run it from the repository root: sked.exe [files...]
+
+# the program's icon
+$(BUILDDIR)\sked.res: src\sked.rc src\sked.ico
+	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
+	rc /nologo /i src /fo $(BUILDDIR)\sked.res src\sked.rc
 
 # Flags mirror WebUI's own MSVC Makefile (civetweb, no TLS, websocket on);
 # /w silences warnings from the vendored third-party sources.

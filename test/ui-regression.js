@@ -404,6 +404,15 @@
       ok(qa('.editor-surface.active .gl').length === 0, 'and return to normal without word wrap');
     }
     ok(titles().length === qa('.editor-surface').length, 'every tab has exactly one editor');
+    const version = (await (await w.fetch('/VERSION')).text()).trim();
+    await menu('help', 'about');
+    ok(version && q('.sked-dialog-body').textContent.indexOf('Sked ' + version + ' ') === 0,
+       'Help > About shows the version (' + version + ')');
+    await sleep(200);
+    const logo = q('.sked-dialog img');
+    ok(logo && (logo.naturalWidth === 128 || !w.document.body.offsetWidth), 'and the logo');
+    button('OK').click();
+    await sleep(30);
     while (q('.tab')) {
       ctrl('w');
       await sleep(30);

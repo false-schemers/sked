@@ -123,6 +123,9 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   padding: 12px; white-space: pre-wrap; overflow-y: auto;
   max-height: 50vh; user-select: text;
 }
+.sked-dialog-row { display: flex; align-items: center; }
+.sked-dialog-logo { flex: 0 0 auto; width: 96px; height: 96px; margin: 8px 0 0 12px; }
+.sked-dialog-row .sked-dialog-body { min-width: 0; overflow-wrap: anywhere; }
 .sked-dialog-input {
   display: block; margin: 0 12px 4px; width: calc(100% - 24px);
   font: inherit; color: inherit; background: var(--ui-active);

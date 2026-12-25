@@ -1,0 +1,3 @@
+/* sked.rc - the icon of sked.exe (Windows). sked.ico is ui/logo.png in
+   the sizes 16 to 256. */
+1 ICON "sked.ico"
