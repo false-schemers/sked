@@ -185,6 +185,51 @@
        'Enter replaces match by match, then returns to the find bar');
     key(q('#find-text'), 'Escape');
 
+    // --- only changed lines are redrawn, with the same result as a full redraw ---
+    const scheme = async v => {
+      q('.menu[data-menu=file] > button').click();
+      await sleep(150);
+      q('button[data-cmd="new:scheme"]').click();
+      type(v);
+      await sleep(250);
+    };
+    const code = () => q('.editor-surface.active pre code');
+    const caret = p => { ta().setSelectionRange(p, p); key(ta(), 'ArrowRight'); ta().dispatchEvent(new w.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })); };
+    await scheme('(define (f x)\n  "text"\n  (+ x 1))\n; end');
+    let nodes = Array.from(code().children);
+    let inner = nodes.map(e => e.firstChild);
+    caret(0);
+    ok(code().querySelectorAll('.bracket-match').length === 2 && /bracket-match/.test(nodes[2].innerHTML),
+       'a caret beside a bracket marks the pair');
+    ok(nodes[1].firstChild === inner[1] && nodes[3].firstChild === inner[3], 'without redrawing the other lines');
+    caret(16);
+    ok(!/bracket-/.test(code().innerHTML), 'the marks go away with the caret');
+    ok(/^Ln 2, Col 3$/.test(q('#st-pos').textContent), 'line and column are right (' + q('#st-pos').textContent + ')');
+    const edits = [
+      t => t.replace('"text"', '"te\nxt"'), t => t.replace('\nxt"', '"'), t => '#|\n' + t, t => t.replace('#|\n', ''),
+      t => t + '\n(a (b [c]))', t => t.replace('; end\n', ''), t => t.replace(/x/g, 'yy'), t => t.replace('"te', 'te'),
+      t => '"' + t, t => t.slice(1), t => '\n\n' + t + '\n', t => t.slice(0, 20), () => '', () => '(one)\n(two)',
+      t => t.replace('one', '#| one') + '|# (x)', t => t.split('\n').reverse().join('\n')
+    ];
+    let v = ta().value;
+    const bad = [];
+    for (let i = 0; i < edits.length; i++) {
+      v = edits[i](v);
+      type(v);
+      await sleep(250);
+      caret(v.indexOf('(') < 0 ? 0 : v.indexOf('('));
+      const got = code().innerHTML;
+      await scheme(v);
+      caret(v.indexOf('(') < 0 ? 0 : v.indexOf('('));
+      if (got !== code().innerHTML || code().children.length !== v.split('\n').length) bad.push(i);
+      ctrl('w'); // back to the edited tab
+      await sleep(30);
+      if (button('OK')) button('OK').click();
+      await sleep(30);
+      if (ta().value !== v) bad.push('tab' + i);
+    }
+    ok(!bad.length, 'after each edit the lines look as if drawn from scratch' + (bad.length ? ' - wrong: ' + bad : ''));
+
     // --- needs real layout ---
     if (ta().clientHeight > 0) {
       const long = 'x\n'.repeat(500) + 'needle\n' + 'x\n'.repeat(500);

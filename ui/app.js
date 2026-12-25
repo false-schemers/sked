@@ -275,7 +275,10 @@
       savedText: opts.text || '', // null = never saved (recovered): stays dirty
       closing: false, // its "discard changes?" dialog is open
       grammarOverride: opts.grammarOverride || null, // null=auto, 'plain', or grammar id
-      lineCache: [],
+      lineCache: [],     // one entry per line in the highlight layer
+      hlText: null,      // the text that layer shows (null: no coloring)
+      hlGrammar: null,
+      markedLines: [],   // entries currently showing a bracket mark
       lineCount: -1,
       hlDisabled: false,
       hlTimer: null,
@@ -508,20 +511,19 @@
     return (g && g.json.lineComment) || ';';
   }
 
-  // Scheme-aware scan for the bracket at (or right before) pos. Brackets
-  // inside strings ("..."), |pipe-quoted symbols| (vertical bars serve as
-  // double quotes for symbols), line comments, nested #| |# block comments
-  // and #\x character literals are not real brackets and are skipped.
-  // () [] {} are counted as variants of parentheses: each bracket matches
-  // only its own kind, assuming proper nesting. Returns {a, b} (offsets of
-  // the pair), {a, unmatched: true}, or null.
-  function findBracketMatch(text, pos, lineComment) {
-    var OPEN = { '(': ')', '[': ']', '{': '}' };
-    var CLOSE = { ')': '(', ']': '[', '}': '{' };
+  var OPEN = { '(': ')', '[': ']', '{': '}' };
+  var CLOSE = { ')': '(', ']': '[', '}': '{' };
+
+  // Which bracket characters are real code, i.e. not inside a string,
+  // |pipe symbol|, comment or character literal? Returns one byte per
+  // character. Kept for the last text, because the caret moves far more
+  // often than the text changes.
+  var realCache = { text: null, lineComment: null, real: null };
+
+  function realBrackets(text, lineComment) {
+    if (realCache.text === text && realCache.lineComment === lineComment) return realCache.real;
     var n = text.length;
-    // Pass 1: mark which bracket characters are real code, i.e. not inside
-    // a string, |pipe symbol|, comment or character literal.
-    var real = new Array(n);
+    var real = new Uint8Array(n);
     var j = 0, inStr = false, inPipe = false, inLineCom = false, block = 0;
     while (j < n) {
       var c = text[j];
@@ -549,9 +551,47 @@
         continue;
       }
       if (c === '#' && text[j + 1] === '|') { block = 1; j += 2; continue; }
-      if (OPEN[c] || CLOSE[c]) real[j] = true;
+      if (OPEN[c] || CLOSE[c]) real[j] = 1;
       j++;
     }
+    realCache = { text: text, lineComment: lineComment, real: real };
+    return real;
+  }
+
+  // Offsets at which the lines of text start; kept for the last text, too.
+  var startsCache = { text: null, starts: null };
+
+  function lineStarts(text) {
+    if (startsCache.text === text) return startsCache.starts;
+    var starts = [0];
+    for (var p = text.indexOf('\n'); p !== -1; p = text.indexOf('\n', p + 1)) starts.push(p + 1);
+    startsCache = { text: text, starts: starts };
+    return starts;
+  }
+
+  // Index of the line containing offset pos.
+  function lineAt(starts, pos) {
+    var lo = 0, hi = starts.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= pos) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  // Scheme-aware scan for the bracket at (or right before) pos. Brackets
+  // inside strings ("..."), |pipe-quoted symbols| (vertical bars serve as
+  // double quotes for symbols), line comments, nested #| |# block comments
+  // and #\x character literals are not real brackets and are skipped.
+  // () [] {} are counted as variants of parentheses: each bracket matches
+  // only its own kind, assuming proper nesting. Returns {a, b} (offsets of
+  // the pair), {a, unmatched: true}, or null.
+  function findBracketMatch(text, pos, lineComment) {
+    var n = text.length;
+    var isBr = function (ch) { return !!(ch && (OPEN[ch] || CLOSE[ch])); };
+    if (!isBr(text[pos]) && !isBr(text[pos - 1])) return null; // the usual case
+    var real = realBrackets(text, lineComment);
+    var j;
     // The bracket at (or right before) pos must itself be real code.
     var i = -1;
     if (pos < n && real[pos] && (OPEN[text[pos]] || CLOSE[text[pos]])) i = pos;
@@ -579,21 +619,26 @@
     return { a: i, unmatched: true };
   }
 
-  function updateBracketMatch(tab) {
+  function currentBracketMatch(tab) {
     var ta = tab.textarea;
-    var m = null;
-    if (ta.selectionStart === ta.selectionEnd) {
-      m = findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
-    }
+    if (ta.selectionStart !== ta.selectionEnd) return null;
+    return findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
+  }
+
+  function updateBracketMatch(tab) {
+    if (tab.hlText === null) return; // no coloring, nowhere to show it
+    var m = currentBracketMatch(tab);
     var old = tab.bracketMatch;
     var same = (!old && !m) || (old && m && old.a === m.a && old.b === m.b &&
                                 !!old.unmatched === !!m.unmatched);
-    tab.bracketMatch = m;
-    if (!same && !tab._inBracketHl) {
-      tab._inBracketHl = true;
-      rehighlight(tab, true);
-      tab._inBracketHl = false;
+    if (same) return;
+    if (tab.hlText !== tab.textarea.value) { // edited: the lines must catch up first
+      rehighlight(tab, false);
+      return;
     }
+    tab.bracketMatch = m;
+    clearBracketMarks(tab);
+    paintBracketMarks(tab);
   }
 
   // Language-sensitive double-click. Plain Text keeps the native word
@@ -949,6 +994,36 @@
     return html;
   }
 
+  function clearBracketMarks(tab) {
+    tab.markedLines.forEach(function (c) { c.el.innerHTML = c.html || ' '; });
+    tab.markedLines = [];
+  }
+
+  // Show tab.bracketMatch by redrawing just the one or two lines it is on.
+  // The highlight layer must be up to date and free of marks.
+  function paintBracketMarks(tab) {
+    var bm = tab.bracketMatch;
+    if (!bm) return;
+    var starts = lineStarts(tab.hlText);
+    var grammar = tab.hlGrammar;
+    var marksByLine = {};
+    var add = function (off, cls) {
+      var ln = lineAt(starts, off);
+      (marksByLine[ln] = marksByLine[ln] || []).push(
+        { start: off - starts[ln], end: off - starts[ln] + 1, cls: cls });
+    };
+    add(bm.a, bm.unmatched ? 'bracket-unmatched' : 'bracket-match');
+    if (!bm.unmatched) add(bm.b, 'bracket-match');
+    Object.keys(marksByLine).forEach(function (ln) {
+      var c = tab.lineCache[ln];
+      var tokens = grammar.tokenizeLine(c.text, c.stateIn).tokens;
+      c.el.innerHTML = renderTokensHtml(c.text, tokens, marksByLine[ln]) || ' ';
+      tab.markedLines.push(c);
+    });
+  }
+
+  // Bring the highlight layer up to date with the text. Only lines that
+  // changed are tokenized and redrawn, unless force is set.
   function rehighlight(tab, force) {
     var text = tab.textarea.value;
     var grammar = grammarForTab(tab);
@@ -958,62 +1033,77 @@
     else tab.hlDisabled = text.length > MAX_HIGHLIGHT_CHARS;
     if (plain) {
       tab.lineCache = [];
+      tab.markedLines = [];
+      tab.bracketMatch = null;
+      tab.hlText = null;
       renderPlainRows(tab, text);
       syncScrollPad(tab);
       updateGutter(tab);
       updateStatus();
       return;
     }
-    var lines = text.split('\n');
-    var cache = tab.lineCache;
-    var state = EMPTY_STATE;
-    var htmlLines = new Array(lines.length);
-    // Bracket-match marks, grouped per line (cached HTML may contain them,
-    // so a change of match always re-renders with force=true).
-    var marksByLine = null;
-    var bm = tab.bracketMatch;
-    if (bm) {
-      marksByLine = {};
-      var lineStarts = [0], li;
-      for (li = 0; li < lines.length; li++) lineStarts.push(lineStarts[li] + lines[li].length + 1);
-      var toLC = function (off) {
-        for (var q = 0; q < lines.length; q++) {
-          if (off < lineStarts[q] + lines[q].length + 1) return { line: q, col: off - lineStarts[q] };
-        }
-        return null;
-      };
-      var pa = toLC(bm.a);
-      if (pa) (marksByLine[pa.line] = marksByLine[pa.line] || []).push(
-        { start: pa.col, end: pa.col + 1, cls: bm.unmatched ? 'bracket-unmatched' : 'bracket-match' });
-      if (!bm.unmatched && bm.b != null) {
-        var pb = toLC(bm.b);
-        if (pb) (marksByLine[pb.line] = marksByLine[pb.line] || []).push(
-          { start: pb.col, end: pb.col + 1, cls: 'bracket-match' });
-      }
+    if (tab.hlText === null || tab.hlGrammar !== grammar) force = true;
+    clearBracketMarks(tab);
+    if (force || tab.hlText !== text) {
+      updateLines(tab, grammar, text.split('\n'), force ? [] : tab.lineCache);
+      tab.hlText = text;
+      tab.hlGrammar = grammar;
     }
-    for (var i = 0; i < lines.length; i++) {
-      var c = cache[i];
-      if (!force && c && c.text === lines[i] && stateEq(c.stateIn, state)) {
-        htmlLines[i] = c.html;
-        state = c.stateOut;
-      } else {
-        var r = grammar.tokenizeLine(lines[i], state);
-        var lineHtml = renderTokensHtml(lines[i], r.tokens, marksByLine && marksByLine[i]);
-        cache[i] = { text: lines[i], stateIn: state, html: lineHtml, stateOut: r.state };
-        htmlLines[i] = lineHtml;
-        state = r.state;
-      }
-    }
-    cache.length = lines.length;
-    var out = '';
-    for (var k = 0; k < htmlLines.length; k++) {
-      out += '<div class="l">' + (htmlLines[k] || ' ') + '</div>';
-    }
-    tab.codeEl.innerHTML = out;
+    tab.bracketMatch = currentBracketMatch(tab);
+    paintBracketMarks(tab);
     syncScrollPad(tab);
     syncScroll(tab);
     updateGutter(tab);
     updateStatus();
+  }
+
+  // Replace the entries `old` (what the layer shows; [] = redraw everything)
+  // by entries for `lines`: {text, stateIn, stateOut, html, el}.
+  function updateLines(tab, grammar, lines, old) {
+    var n = lines.length, shift = n - old.length;
+    var max = Math.min(n, old.length);
+    var head = 0, tail = 0; // unchanged lines at both ends
+    while (head < max && old[head].text === lines[head]) head++;
+    while (tail < max - head && old[old.length - 1 - tail].text === lines[n - 1 - tail]) tail++;
+    var state = head ? old[head - 1].stateOut : EMPTY_STATE;
+    var fresh = [], i = head;
+    for (; i < n; i++) {
+      // the old entry for this line, where the two can be told to correspond
+      var c = i >= n - tail ? old[i - shift] : (shift === 0 ? old[i] : null);
+      if (c && c.text === lines[i] && stateEq(c.stateIn, state)) {
+        if (i >= n - tail) break; // from here on nothing differs
+      } else {
+        var r = grammar.tokenizeLine(lines[i], state);
+        c = { text: lines[i], stateIn: state, stateOut: r.state,
+              html: renderTokensHtml(lines[i], r.tokens), el: null };
+      }
+      fresh.push(c);
+      state = c.stateOut;
+    }
+    var gone = old.slice(head, i - shift);
+    var cache = old.slice(0, head).concat(fresh, old.slice(i - shift));
+    tab.lineCache = cache;
+
+    if (!old.length || fresh.length > 1000 && fresh.length > n / 2) { // one go is faster
+      var out = '';
+      for (var k = 0; k < n; k++) out += '<div class="l">' + (cache[k].html || ' ') + '</div>';
+      tab.codeEl.innerHTML = out;
+      for (var q = 0, el = tab.codeEl.firstChild; q < n; q++, el = el.nextSibling) cache[q].el = el;
+      return;
+    }
+    var next = i < n ? cache[i].el : null; // the first line after the changed ones
+    for (var j = 0; j < fresh.length; j++) {
+      if (fresh[j].el) continue; // unchanged line between changed ones
+      if (j < gone.length) {
+        fresh[j].el = gone[j].el;
+      } else {
+        fresh[j].el = document.createElement('div');
+        fresh[j].el.className = 'l';
+        tab.codeEl.insertBefore(fresh[j].el, next);
+      }
+      fresh[j].el.innerHTML = fresh[j].html || ' ';
+    }
+    for (var g = fresh.length; g < gone.length; g++) gone[g].el.remove();
   }
 
   // Without coloring the textarea paints the text itself, but in word-wrap
@@ -1031,7 +1121,7 @@
   }
 
   function updateGutter(tab) {
-    var count = tab.textarea.value.split('\n').length;
+    var count = lineStarts(tab.textarea.value).length;
     // In word-wrap mode one logical line can span several visual rows, so the
     // gutter numbers must be laid out to the measured heights of the
     // highlight layer's rows (requires real layout; falls back to plain text
@@ -1332,9 +1422,9 @@
     }
     var ta = tab.textarea;
     var pos = ta.selectionStart;
-    var before = ta.value.slice(0, pos);
-    var ln = (before.match(/\n/g) || []).length + 1;
-    var col = pos - before.lastIndexOf('\n');
+    var starts = lineStarts(ta.value);
+    var ln = lineAt(starts, pos) + 1;
+    var col = pos - starts[ln - 1] + 1;
     document.getElementById('st-pos').textContent = 'Ln ' + ln + ', Col ' + col;
     document.getElementById('st-len').textContent = ta.value.length + ' characters';
     var g = grammarForTab(tab);
