@@ -74,8 +74,50 @@ function sendJson(res, obj) {
 const os = require('os');
 const child_process = require('child_process');
 
+// The API can run commands and hands out unsaved text, so it answers only
+// the editor's own page: the server listens on this machine only, and
+// requests that another web site makes the browser send are refused (the
+// Host check also stops DNS rebinding).
+function isOwnRequest(req) {
+  const host = String(req.headers.host || '');
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host)) return false;
+  const origin = req.headers.origin;
+  if (origin && origin.toLowerCase() !== 'http://' + host.toLowerCase()) return false;
+  const site = req.headers['sec-fetch-site'];
+  return !site || site === 'same-origin' || site === 'none';
+}
+
+// ${IN}/${OUT} -> paths; one with a space is quoted unless the placeholder
+// already stands inside quotes (as main.c does)
+function substPaths(cmd, inP, outP) {
+  let quote = '';
+  return cmd.replace(/\$\{(IN|OUT)\}|\\.|["']/g, (m, name) => {
+    if (name) {
+      const p = name === 'IN' ? inP : outP;
+      return !quote && /[^\w.\/\\:~+-]/.test(p) ? '"' + p + '"' : p;
+    }
+    const isQuote = m === '"' || (m === "'" && process.platform !== 'win32');
+    if (process.platform === 'win32' && m.length === 2 && m[1] === '"') quote = quote ? '' : '"';
+    if (isQuote && (!quote || quote === m)) quote = quote ? '' : m;
+    return m;
+  });
+}
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+    decodeURIComponent(url.pathname);
+  } catch (e) { // malformed request: must not take the server down
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('bad request');
+    return;
+  }
+  if (url.pathname.indexOf('/api/') === 0 && !isOwnRequest(req)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end('{"ok":false}');
+    return;
+  }
 
   // /api/config -> {"ok":true,"path":...,"settings":{...},"recent":[...]}
   if (url.pathname === '/api/config') {
@@ -108,14 +150,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // /api/run_filter: POST {cmd, input, limit} — the dev-server analog of
+  // /api/run_filter: POST {cmd, input, limit, timeout} — the dev-server analog of
   // the native run_filter binding. ${IN}/${OUT} become temp-file paths, the
   // command runs through the shell with the repository root (sked's own
   // directory) as cwd; the output file comes back base64-encoded.
   if (url.pathname === '/api/run_filter' && req.method === 'POST') {
     readBody(req, body => {
-      let cmd = '', input = '', limit = 0;
-      try { const v = JSON.parse(body); cmd = String(v.cmd || ''); input = String(v.input || ''); limit = Number(v.limit) || 0; } catch (e) {}
+      let cmd = '', input = '', limit = 0, timeout = 0;
+      try { const v = JSON.parse(body); cmd = String(v.cmd || ''); input = String(v.input || ''); limit = Number(v.limit) || 0; timeout = Number(v.timeout) || 0; } catch (e) {}
       if (!cmd || cmd.indexOf('${IN}') === -1 || cmd.indexOf('${OUT}') === -1) {
         sendJson(res, { ok: false, error: 'the command must contain ${IN} and ${OUT}' });
         return;
@@ -125,12 +167,16 @@ const server = http.createServer((req, res) => {
       const outP = path.join(os.tmpdir(), 'sked-out-' + tag + '.txt');
       try { fs.writeFileSync(inP, input, 'utf8'); }
       catch (e) { sendJson(res, { ok: false, error: 'cannot create the temporary input file' }); return; }
-      const final = cmd.split('${IN}').join(inP).split('${OUT}').join(outP);
-      child_process.exec(final, { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 }, (err) => {
+      const final = substPaths(cmd, inP, outP);
+      let timedOut = false, timer = null;
+      const child = child_process.exec(final, { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 }, (err) => {
+        clearTimeout(timer);
         const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
         let result;
         try {
-          if (fs.existsSync(outP)) {
+          if (timedOut) {
+            result = { ok: false, error: 'stopped after ' + timeout + ' seconds (selectionTimeout)' };
+          } else if (fs.existsSync(outP)) {
             const st = fs.statSync(outP);
             if (limit > 0 && st.size > limit) {
               result = { ok: false, error: 'output too large', size: st.size };
@@ -147,6 +193,15 @@ const server = http.createServer((req, res) => {
         try { fs.unlinkSync(outP); } catch (e) {}
         sendJson(res, result);
       });
+      child.stdin.end(); // nothing to wait for
+      if (timeout > 0) {
+        timer = setTimeout(() => {
+          timedOut = true;
+          // on Windows killing the shell would leave its children running
+          if (process.platform === 'win32') child_process.execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], () => {});
+          else child.kill('SIGKILL');
+        }, timeout * 1000);
+      }
     });
     return;
   }
@@ -250,7 +305,7 @@ const server = http.createServer((req, res) => {
   let pathname = decodeURIComponent(url.pathname);
   if (pathname === '/') pathname = '/index.html';
   const file = path.normalize(path.join(ROOT, pathname));
-  if (!file.startsWith(ROOT)) {
+  if (!file.startsWith(ROOT + path.sep)) {
     res.writeHead(403);
     res.end('forbidden');
     return;
@@ -266,6 +321,6 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '127.0.0.1', () => {
   console.log('Sked dev server: http://localhost:' + PORT + '/');
 });

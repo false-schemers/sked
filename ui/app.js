@@ -107,23 +107,76 @@
 
   /* ================= encoding ================= */
 
+  // Windows-1252 bytes 0x80..0x9F (all other bytes equal their code point;
+  // the five unassigned ones map to themselves, so every byte round-trips).
+  var CP1252_HIGH = '\u20AC\x81\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\x8D\u017D\x8F' +
+                    '\x90\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\x9D\u017E\u0178';
+
+  function decodeCp1252(bytes) {
+    var parts = [], CHUNK = 0x8000;
+    for (var i = 0; i < bytes.length; i += CHUNK) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
+    }
+    return parts.join('').replace(/[\x80-\x9F]/g, function (c) {
+      return CP1252_HIGH.charAt(c.charCodeAt(0) - 0x80);
+    });
+  }
+
+  // Returns null when the text has a character Windows-1252 cannot express.
+  function encodeCp1252(text) {
+    var out = new Uint8Array(text.length);
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i);
+      if (c >= 0x80 && (c < 0xA0 || c > 0xFF)) {
+        var h = CP1252_HIGH.indexOf(text.charAt(i));
+        if (h === -1) return null;
+        c = 0x80 + h;
+      }
+      out[i] = c;
+    }
+    return out;
+  }
+
   function decodeBytes(bytes) {
     var encoding = 'UTF-8', bom = false, text;
-    if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
-      bom = true;
-      text = new TextDecoder('utf-8').decode(bytes.subarray(3));
-    } else if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
-      bom = true; encoding = 'UTF-16 LE';
-      text = new TextDecoder('utf-16le').decode(bytes.subarray(2));
-    } else if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
-      bom = true; encoding = 'UTF-16 BE';
-      text = new TextDecoder('utf-16be').decode(bytes.subarray(2));
-    } else {
-      text = new TextDecoder('utf-8').decode(bytes);
+    try {
+      if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+        bom = true;
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(3));
+      } else if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+        bom = true; encoding = 'UTF-16 LE';
+        text = new TextDecoder('utf-16le', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(2));
+      } else if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+        bom = true; encoding = 'UTF-16 BE';
+        text = new TextDecoder('utf-16be', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(2));
+      } else {
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      }
+    } catch (e) {
+      // Not valid in that encoding: decoding anyway would replace bytes by
+      // U+FFFD and destroy them on the next save. Windows-1252 gives every
+      // byte a character, so such a file is saved back unharmed.
+      encoding = 'Windows-1252'; bom = false;
+      text = decodeCp1252(bytes);
     }
-    var eol = /\r\n/.test(text) ? 'CRLF' : 'LF';
-    text = text.replace(/\r\n/g, '\n');
-    return { text: text, encoding: encoding, eol: eol, bom: bom };
+    // The textarea knows only \n: remember the (most frequent) line ending.
+    var crlf = (text.match(/\r\n/g) || []).length;
+    var cr = (text.match(/\r/g) || []).length - crlf;
+    var lf = (text.match(/\n/g) || []).length - crlf;
+    var eol = crlf && crlf >= lf && crlf >= cr ? 'CRLF' : cr > lf ? 'CR' : 'LF';
+    var mixed = (crlf ? 1 : 0) + (cr ? 1 : 0) + (lf ? 1 : 0) > 1;
+    text = text.replace(/\r\n?/g, '\n');
+    return { text: text, encoding: encoding, eol: eol, bom: bom, mixedEol: mixed };
+  }
+
+  function eolName(eol) {
+    return eol === 'CRLF' ? 'Windows (CRLF)' : eol === 'CR' ? 'Old Mac (CR)' : 'Unix (LF)';
+  }
+
+  // What the user should know about a freshly opened file, or ''.
+  function openNote(dec) {
+    return (dec.encoding === 'Windows-1252' ? ' — not UTF-8, opened as Windows-1252' : '') +
+           (dec.mixedEol ? ' — mixed line endings, saving will make them all ' + eolName(dec.eol) : '');
   }
 
   function encodeUtf16(text, le) {
@@ -143,7 +196,10 @@
   }
 
   function encodeText(text, encoding, eol, bom) {
+    // null: the text cannot be expressed in this encoding
     if (eol === 'CRLF') text = text.replace(/\n/g, '\r\n');
+    else if (eol === 'CR') text = text.replace(/\n/g, '\r');
+    if (encoding === 'Windows-1252') return encodeCp1252(text);
     if (encoding === 'UTF-16 LE') {
       var body = encodeUtf16(text, true);
       return bom ? concatBytes(new Uint8Array([0xFF, 0xFE]), body) : body;
@@ -214,8 +270,10 @@
       encoding: opts.encoding || 'UTF-8',
       eol: opts.eol || defaultEol(),
       bom: !!opts.bom,
+      mixedEol: !!opts.mixedEol,
       dirty: false,
-      savedText: opts.text || '',
+      savedText: opts.text || '', // null = never saved (recovered): stays dirty
+      closing: false, // its "discard changes?" dialog is open
       grammarOverride: opts.grammarOverride || null, // null=auto, 'plain', or grammar id
       lineCache: [],
       lineCount: -1,
@@ -267,6 +325,7 @@
     });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
+    ta.addEventListener('mousedown', function () { tab.findEnter = null; });
     ta.addEventListener('click', updateStatus);
     ta.addEventListener('keyup', updateStatus);
 
@@ -279,11 +338,16 @@
   }
 
   async function closeTab(tab) {
+    if (tab.closing) return;
     if (tab.dirty) {
+      tab.closing = true;
       var okc = await showConfirm('"' + tab.title + '" has unsaved changes.\nClose it and discard the changes?');
+      tab.closing = false;
       if (!okc) return;
     }
     var idx = tabs.indexOf(tab);
+    if (idx === -1) return; // closed meanwhile
+    clearTimeout(tab.hlTimer);
     tabs.splice(idx, 1);
     tab.el.remove();
     scheduleRecoverySync();
@@ -305,6 +369,10 @@
     activeTab = tab;
     for (var i = 0; i < tabs.length; i++) {
       tabs[i].el.classList.toggle('active', tabs[i] === tab);
+    }
+    if (settings.wordWrap) { // row heights can be measured only while visible
+      syncScrollPad(tab);
+      updateGutter(tab);
     }
     renderTabBar();
     updateStatus();
@@ -406,6 +474,7 @@
     ta.value = st.text;
     ta.setSelectionRange(Math.min(st.s, st.text.length), Math.min(st.e, st.text.length));
     updateDirty(tab);
+    scheduleRecoverySync(); // undo and redo change unsaved work, too
     rehighlight(tab, false);
     updateGutter(tab);
     updateBracketMatch(tab);
@@ -428,7 +497,7 @@
 
   function updateDirty(tab) {
     var was = tab.dirty;
-    tab.dirty = tab.textarea.value !== tab.savedText;
+    tab.dirty = tab.savedText === null || tab.textarea.value !== tab.savedText;
     if (was !== tab.dirty) { renderTabBar(); updateTitle(); }
   }
 
@@ -738,16 +807,38 @@
     updateStatus();
   }
 
-  // Scroll the caret of a tab into view (approximate, integer line heights).
+  // Scroll the caret of a tab into view (setSelectionRange alone does not).
   function scrollCaretIntoView(tab) {
     var ta = tab.textarea;
-    var pos = ta.selectionStart;
-    var before = ta.value.slice(0, pos);
+    var before = ta.value.slice(0, ta.selectionStart);
+    var lineStart = before.lastIndexOf('\n') + 1;
     var lineIdx = (before.match(/\n/g) || []).length;
     var lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 18;
     var y = lineIdx * lineHeight;
+    var row = settings.wordWrap ? tab.codeEl.children[lineIdx] : null;
+    if (row && row.offsetHeight > 0) {
+      // wrapped lines span several rows: measured top + share of the line
+      var lineLen = ta.value.indexOf('\n', lineStart);
+      lineLen = (lineLen === -1 ? ta.value.length : lineLen) - lineStart;
+      var part = lineLen ? (before.length - lineStart) / lineLen : 0;
+      y = row.offsetTop + Math.floor(part * (row.offsetHeight - lineHeight) / lineHeight) * lineHeight;
+    }
     if (y < ta.scrollTop + lineHeight) ta.scrollTop = Math.max(0, y - lineHeight);
     else if (y > ta.scrollTop + ta.clientHeight - 2 * lineHeight) ta.scrollTop = y - ta.clientHeight + 2 * lineHeight;
+    if (settings.wordWrap) return;
+    var probe = document.createElement('span'); // monospace: measure one column
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;' +
+      'font-family:var(--editor-font);font-size:var(--editor-font-size)';
+    probe.textContent = new Array(101).join('0');
+    tab.wrapEl.appendChild(probe);
+    var cw = probe.getBoundingClientRect().width / 100;
+    probe.remove();
+    var cols = 0;
+    for (var i = lineStart; i < before.length; i++) cols += before.charAt(i) === '\t' ? 4 - cols % 4 : 1;
+    var x = cols * cw;
+    if (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - 4 * cw) {
+      ta.scrollLeft = x < ta.clientWidth - 4 * cw ? 0 : x - ta.clientWidth / 2;
+    }
   }
 
   // Jump (without selecting) to the bracket paired with the one at the caret.
@@ -867,6 +958,8 @@
     else tab.hlDisabled = text.length > MAX_HIGHLIGHT_CHARS;
     if (plain) {
       tab.lineCache = [];
+      renderPlainRows(tab, text);
+      syncScrollPad(tab);
       updateGutter(tab);
       updateStatus();
       return;
@@ -924,6 +1017,20 @@
     updateStatus();
   }
 
+  // Without coloring the textarea paints the text itself, but in word-wrap
+  // mode the line numbers still need the row heights: keep an invisible copy
+  // of the lines in the highlight layer (see .plain.wrap in style.css).
+  function renderPlainRows(tab, text) {
+    var html = '';
+    if (settings.wordWrap && text.length <= MAX_HIGHLIGHT_CHARS) {
+      var lines = text.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        html += '<div class="l">' + (Highlight.escapeHtml(lines[i]) || ' ') + '</div>';
+      }
+    }
+    tab.codeEl.innerHTML = html;
+  }
+
   function updateGutter(tab) {
     var count = tab.textarea.value.split('\n').length;
     // In word-wrap mode one logical line can span several visual rows, so the
@@ -977,9 +1084,10 @@
     updateStatus();
   }
 
-  function markClean(tab) {
-    tab.savedText = tab.textarea.value;
-    tab.dirty = false;
+  // text: what was written to the file (default: the current content)
+  function markClean(tab, text) {
+    tab.savedText = text === undefined ? tab.textarea.value : text;
+    tab.dirty = tab.textarea.value !== tab.savedText;
     renderTabBar();
     updateTitle();
     scheduleRecoverySync(); // saved work drops out of the recovery store
@@ -998,6 +1106,7 @@
     // Embellishment" item flips it.
     if (settings.selectionEmbellishment) tab.textarea.removeAttribute('writingsuggestions');
     else tab.textarea.setAttribute('writingsuggestions', 'false');
+    if (tab.wrapEl.classList.contains('plain')) renderPlainRows(tab, tab.textarea.value);
     syncScrollPad(tab);
     updateGutter(tab);
   }
@@ -1115,7 +1224,9 @@
           }
         } else if (e.key === 'Enter' && (opts.kind !== 'prompt' || e.target === input)) {
           e.preventDefault();
-          var prim = btns.querySelector('.sked-dialog-ok') || ok;
+          // a focused button gets the Enter, otherwise the primary one
+          var prim = btns.contains(e.target) && e.target.tagName === 'BUTTON'
+            ? e.target : btns.querySelector('.sked-dialog-ok') || ok;
           if (prim) prim.click();
         } else if (e.key === 'Tab') {
           // keep focus inside the dialog
@@ -1171,7 +1282,7 @@
     var langName = g ? g.name : 'Plain Text';
     if (tab.hlDisabled) langName += ' (coloring off: large file)';
     document.getElementById('st-lang').textContent = langName;
-    document.getElementById('st-eol').textContent = tab.eol === 'CRLF' ? 'Windows (CRLF)' : 'Unix (LF)';
+    document.getElementById('st-eol').textContent = eolName(tab.eol) + (tab.mixedEol ? ', mixed' : '');
     document.getElementById('st-enc').textContent = tab.encoding + (tab.bom ? ' BOM' : '');
     updateBracketMatch(tab);
   }
@@ -1212,7 +1323,9 @@
         updateTitle();
       }
     }
-    recoverySyncNow(); // nothing unsaved remains: the recovery store empties
+    // Nothing unsaved remains: the recovery store empties. Wait for it, or
+    // discarded buffers could come back on the next launch.
+    await Promise.race([recoverySyncNow(), new Promise(function (r) { setTimeout(r, 2000); })]);
     exiting = true;    // static mode: skip the browser's Leave-site guard
     window.close();
     // A plain browser tab usually refuses window.close(); say so instead.
@@ -1276,9 +1389,31 @@
     dialogVeil(true);
     try { f = await Bridge.openFile(); } finally { dialogVeil(false); }
     if (!f) return;
-    openFileObject(f);
     if (f.path) Bridge.recentTouch(f.path);
-    setMessage('Opened ' + f.name);
+    var open = findTabByPath(f.path);
+    if (open) { // a second tab would overwrite the first one's changes
+      activateTab(open);
+      setMessage('Already open: switched to ' + open.title);
+      return;
+    }
+    openFileObject(f);
+  }
+
+  // Two spellings of one path are the same file: \ and / on Windows, where
+  // case does not matter either.
+  function samePath(a, b) {
+    if (/^([a-z]:|\\\\)/i.test(a) && /^([a-z]:|\\\\)/i.test(b)) {
+      a = a.replace(/\//g, '\\').toLowerCase();
+      b = b.replace(/\//g, '\\').toLowerCase();
+    }
+    return a === b;
+  }
+  function findTabByPath(path) {
+    if (!path) return null;
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].path && samePath(tabs[i].path, path)) return tabs[i];
+    }
+    return null;
   }
 
   // Shared by Open... and Open Recent: show opened file content in a tab
@@ -1292,7 +1427,9 @@
       tab = cur;
       tab.title = f.name; tab.path = f.path; tab.handle = f.handle || null;
       tab.encoding = dec.encoding; tab.eol = dec.eol; tab.bom = dec.bom;
+      tab.mixedEol = dec.mixedEol;
       tab.textarea.value = dec.text;
+      tab.textarea.setSelectionRange(0, 0); // like a new tab: caret at the top
       tab.grammarOverride = null;
       tab.bracketMatch = null;
       tab.jumpBack = null;
@@ -1301,8 +1438,10 @@
       renderTabBar();
       rehighlight(tab, true);
     } else {
-      tab = createTab({ title: f.name, path: f.path, handle: f.handle, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+      tab = createTab({ title: f.name, path: f.path, handle: f.handle, text: dec.text, encoding: dec.encoding,
+                        eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol });
     }
+    setMessage('Opened ' + f.name + openNote(dec));
     return tab;
   }
 
@@ -1350,13 +1489,12 @@
   }
 
   async function openRecentFile(path) {
-    for (var i = 0; i < tabs.length; i++) {
-      if (tabs[i].path === path) { // already open: just switch to its tab
-        activateTab(tabs[i]);
-        Bridge.recentTouch(path);
-        setMessage('Switched to ' + tabs[i].title);
-        return;
-      }
+    var open = findTabByPath(path);
+    if (open) { // already open: just switch to its tab
+      activateTab(open);
+      Bridge.recentTouch(path);
+      setMessage('Switched to ' + open.title);
+      return;
     }
     var f = await Bridge.openByPath(path);
     if (!f) {
@@ -1367,11 +1505,19 @@
     }
     openFileObject(f);
     Bridge.recentTouch(path);
-    setMessage('Opened ' + f.name);
   }
 
   async function doSave(tab, saveAs) {
-    var bytes = encodeText(tab.textarea.value, tab.encoding, tab.eol, tab.bom);
+    var text = tab.textarea.value;
+    var bytes = encodeText(text, tab.encoding, tab.eol, tab.bom);
+    if (!bytes) {
+      var utf8 = await showConfirm('"' + tab.title + '" contains characters that ' + tab.encoding +
+                                   ' cannot store.\nSave it as UTF-8 instead?');
+      if (!utf8) return false;
+      tab.encoding = 'UTF-8';
+      text = tab.textarea.value;
+      bytes = encodeText(text, tab.encoding, tab.eol, tab.bom);
+    }
     var suggested = tab.title;
     if (!/\.[a-zA-Z0-9]+$/.test(suggested) && grammarForTab(tab)) {
       suggested += '.' + (grammarForTab(tab).extensions[0] || 'txt');
@@ -1386,7 +1532,8 @@
     tab.path = res.path;
     tab.handle = res.handle || null;
     tab.title = res.name || tab.title;
-    markClean(tab);
+    tab.mixedEol = false;
+    markClean(tab, text);
     rehighlight(tab, true);
     if (tab.path) Bridge.recentTouch(tab.path);
     setMessage('Saved ' + tab.title);
@@ -1416,6 +1563,19 @@
     if (activeTab) activeTab.textarea.focus();
   }
 
+  // Enter in the find bar moves the focus to the match (an unfocused textarea
+  // does not show its selection). Until the user does anything else, further
+  // Enters repeat the command instead of replacing the match by a newline.
+  function findByEnter(action) {
+    var tab = activeTab;
+    if (!tab) return;
+    tab.findEnter = null;
+    if (!action()) return; // no match: the focus stays in the find bar
+    tab.findEnter = { s: tab.textarea.selectionStart, e: tab.textarea.selectionEnd,
+                      action: action };
+  }
+
+  // Returns true when there was a match (now selected).
   function findNext(backwards) {
     var tab = activeTab;
     if (!tab) return;
@@ -1431,19 +1591,21 @@
       found = hayCmp.indexOf(needleCmp, ta.selectionEnd);
       if (found === -1) found = hayCmp.indexOf(needleCmp, 0); // wrap
     } else {
-      found = hayCmp.lastIndexOf(needleCmp, Math.max(0, ta.selectionStart - 1));
+      if (ta.selectionStart > 0) found = hayCmp.lastIndexOf(needleCmp, ta.selectionStart - 1);
       if (found === -1) found = hayCmp.lastIndexOf(needleCmp);
     }
     var input = document.getElementById('find-text');
     if (found === -1) {
       input.classList.add('nomatch');
       setMessage('Cannot find "' + needle + '"');
-      return;
+      return false;
     }
     input.classList.remove('nomatch');
     ta.focus();
     ta.setSelectionRange(found, found + needle.length);
+    scrollCaretIntoView(tab);
     updateStatus();
+    return true;
   }
 
   function replaceOne() {
@@ -1460,7 +1622,7 @@
       ta.setRangeText(repl, ta.selectionStart, ta.selectionEnd, 'end');
       onTabInput(tab);
     }
-    findNext(false);
+    return findNext(false);
   }
 
   function replaceAll() {
@@ -1482,9 +1644,16 @@
   /* ================= editor key handling ================= */
 
   function onEditorKeydown(e, tab) {
+    var fe = tab.findEnter;
+    if (e.key !== 'Shift') tab.findEnter = null;
     if (e.key === 'Tab') {
       e.preventDefault();
       handleTabKey(tab, e.shiftKey);
+    } else if (e.key === 'Enter' && fe && findState.visible &&
+               fe.s === tab.textarea.selectionStart && fe.e === tab.textarea.selectionEnd) {
+      e.preventDefault();
+      findByEnter(fe.action);
+      if (!tab.findEnter) document.getElementById('find-text').focus(); // no match left
     }
   }
 
@@ -1547,9 +1716,7 @@
     for (var i = 0; i < n - 1 && i < lines.length; i++) pos += lines[i].length + 1;
     tab.textarea.focus();
     tab.textarea.setSelectionRange(pos, pos);
-    // scroll roughly into view
-    var lineHeight = parseFloat(getComputedStyle(tab.textarea).lineHeight) || 18;
-    tab.textarea.scrollTop = Math.max(0, (n - 3) * lineHeight);
+    scrollCaretIntoView(tab);
     updateStatus();
   }
 
@@ -1730,9 +1897,9 @@
 
   function recoverySyncNow() {
     if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
-    if (!hasRecoveryStore()) return;
+    if (!hasRecoveryStore()) return Promise.resolve();
     var data = buildRecoveryData();
-    Bridge.recoveryStore(data.length ? JSON.stringify(data) : '');
+    return Bridge.recoveryStore(data.length ? JSON.stringify(data) : '');
   }
 
   function scheduleRecoverySync() {
@@ -1743,9 +1910,10 @@
 
   async function restoreFromRecovery() {
     var claim = await Bridge.recoveryClaim();
-    var out = { restored: 0, skipped: 0 };
+    var out = { restored: 0, skipped: 0, kept: 0 };
     if (!claim) return out;
     out.skipped = claim.skipped || 0;
+    out.kept = claim.kept || 0;
     var data = claim.tabs || [];
     if (!data.length) return out;
     for (var i = 0; i < data.length; i++) {
@@ -1753,7 +1921,8 @@
       var tab = createTab({ title: d.title, path: d.path || null, text: d.text || '',
                             encoding: d.encoding || 'UTF-8', eol: d.eol || defaultEol(),
                             bom: !!d.bom, grammarOverride: d.grammarOverride || null });
-      tab.dirty = true; // recovered work is by definition not yet saved
+      tab.savedText = null; // recovered work is by definition not yet saved,
+      tab.dirty = true;     // whatever is typed or undone in the meantime
       rehighlight(tab, true);
     }
     renderTabBar();
@@ -1778,7 +1947,14 @@
      shortcut text is shown exactly as written and bound as a key combo;
      the definition is either a predefined symbol (lowercase, uppercase,
      titlecase, trim-eol, trim, sort-asc, sort-desc, reverse-lines) or a
-     double-quoted external command line (filters: next phase). */
+     external command: run <command line>. */
+
+  // Apply fn to the array of selected lines. A final newline ends the last
+  // line; it does not start another, empty one that takes part.
+  function mapLines(t, fn) {
+    var tail = /\n$/.test(t) ? '\n' : '';
+    return fn(t.slice(0, t.length - tail.length).split('\n')).join('\n') + tail;
+  }
 
   var SELECT_TRANSFORMS = {
     'lowercase':     { label: 'Convert to lowercase',
@@ -1794,11 +1970,11 @@
     'trim':          { label: 'Trim Leading and Trailing Spaces',
                        fn: function (t) { return t.replace(/^\s+|\s+$/g, ''); } },
     'sort-asc':      { label: 'Sort Lines Ascending',
-                       fn: function (t) { return t.split('\n').sort().join('\n'); } },
+                       fn: function (t) { return mapLines(t, function (a) { return a.sort(); }); } },
     'sort-desc':     { label: 'Sort Lines Descending',
-                       fn: function (t) { return t.split('\n').sort().reverse().join('\n'); } },
+                       fn: function (t) { return mapLines(t, function (a) { return a.sort().reverse(); }); } },
     'reverse-lines': { label: 'Reverse Line Order',
-                       fn: function (t) { return t.split('\n').reverse().join('\n'); } }
+                       fn: function (t) { return mapLines(t, function (a) { return a.reverse(); }); } }
   };
 
   var selectionLines = [];    // raw [selection] lines from the config
@@ -1833,6 +2009,8 @@
   function matchShortcut(e, b) {
     if (!!e.ctrlKey !== b.ctrl || !!e.altKey !== b.alt || !!e.shiftKey !== b.shift) return false;
     var k = e.key;
+    // with Shift a digit key reports its symbol ('!' for 1): use the key code
+    if (/^[0-9]$/.test(b.key) && e.code === 'Digit' + b.key) return true;
     if (b.key.length === 1) return k.toLowerCase() === b.key;
     return k === b.key;
   }
@@ -1941,10 +2119,11 @@
   async function refreshSelectionCommands() {
     var cfg = await Bridge.getConfig();
     if (cfg && Array.isArray(cfg.selection)) applySelectionConfig(cfg.selection);
-    if (cfg && cfg.settings && cfg.settings.selectionOutputLimit !== undefined) {
-      var v = coerceSetting('selectionOutputLimit', cfg.settings.selectionOutputLimit);
-      if (v !== undefined) settings.selectionOutputLimit = v;
-    }
+    ['selectionOutputLimit', 'selectionTimeout'].forEach(function (key) {
+      if (!cfg || !cfg.settings || cfg.settings[key] === undefined) return;
+      var v = coerceSetting(key, cfg.settings[key]);
+      if (v !== undefined) settings[key] = v;
+    });
   }
 
   function buildSelectionMenu(menu) {
@@ -2023,7 +2202,7 @@
     var cmdline = template.split('${COL}').join(String(col0))
                           .split('${ARGS}').join(argsText);
     setMessage('Running: ' + c.label + '…');
-    var res = await Bridge.runFilter(cmdline, sel, settings.selectionOutputLimit);
+    var res = await Bridge.runFilter(cmdline, sel, settings.selectionOutputLimit, settings.selectionTimeout);
     if (tabs.indexOf(tab) === -1) return; // the tab was closed meanwhile
     if (!res) { setMessage(c.label + ': external commands need the native app or the dev server'); return; }
     if (!res.ok) {
@@ -2152,9 +2331,25 @@
 
   /* ================= global keys, misc ================= */
 
+  function modalOpen() {
+    var veil = document.getElementById('dialog-veil');
+    return !!document.querySelector('.sked-dialog-veil') || !!(veil && veil.style.display !== 'none');
+  }
+
   function initKeys() {
     window.addEventListener('keydown', function (e) {
-      var mod = e.ctrlKey || e.metaKey;
+      // Ctrl+Alt combinations are never built-in: they are free for the
+      // [selection] shortcuts (and typed with AltGr on many keyboards).
+      var mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (modalOpen()) {
+        // A dialog is waiting: no command may run behind it, and the
+        // browser must not act on the combination either. Text editing keys
+        // keep working in the dialog's input field.
+        if (e.key === 'F3' || e.key === 'F5' ||
+            (mod && /^[^acvxyz]$/i.test(e.key))) e.preventDefault();
+        return;
+      }
+      if (runSelectionShortcut(e)) { e.preventDefault(); return; }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); cmdNew(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); cmdOpen(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, false); }
@@ -2181,7 +2376,6 @@
       else if (mod && !e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) jumpToMatchingQuote(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
-      else if (runSelectionShortcut(e)) { e.preventDefault(); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
     });
   }
@@ -2193,11 +2387,11 @@
     document.getElementById('replace-all').addEventListener('click', replaceAll);
     document.getElementById('find-close').addEventListener('click', closeFind);
     document.getElementById('find-text').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); findNext(false); }
+      if (e.key === 'Enter') { e.preventDefault(); findByEnter(function () { return findNext(false); }); }
       if (e.key === 'Escape') closeFind();
     });
     document.getElementById('replace-text').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); replaceOne(); }
+      if (e.key === 'Enter') { e.preventDefault(); findByEnter(replaceOne); }
       if (e.key === 'Escape') closeFind();
     });
   }
@@ -2210,7 +2404,9 @@
         var file = e.dataTransfer.files[0];
         var buf = await file.arrayBuffer();
         var dec = decodeBytes(new Uint8Array(buf));
-        createTab({ title: file.name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
+        createTab({ title: file.name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom,
+                    mixedEol: dec.mixedEol });
+        setMessage('Opened ' + file.name + openNote(dec));
       }
     });
   }
@@ -2292,17 +2488,19 @@
     if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
     var files = await Bridge.startupFiles();
-    var restored = 0, skippedLive = 0;
-    if (files.length) {
-      for (var i = 0; i < files.length; i++) {
-        var dec = decodeBytes(files[i].bytes);
-        createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom });
-        if (files[i].path) Bridge.recentTouch(files[i].path);
-      }
-    } else {
-      var rec = await restoreFromRecovery();
-      restored = rec.restored;
-      skippedLive = rec.skipped;
+    // Unsaved work comes back first, whether or not files were given on the
+    // command line; those open after it and end up in front.
+    var rec = await restoreFromRecovery();
+    var restored = rec.restored, skippedLive = rec.skipped;
+    var notes = '';
+    for (var i = 0; i < files.length; i++) {
+      var open = findTabByPath(files[i].path);
+      if (open) { activateTab(open); continue; } // e.g. just recovered
+      var dec = decodeBytes(files[i].bytes);
+      createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding,
+                  eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol });
+      if (openNote(dec)) notes = files[i].name + openNote(dec);
+      if (files[i].path) Bridge.recentTouch(files[i].path);
     }
     if (!files.length && !restored) {
       var tab = createTab({ text: DEMO_TEXT, title: 'untitled-1' });
@@ -2322,10 +2520,17 @@
     } else if (skippedLive) {
       setMessage(skippedLive + ' unsaved buffer(s) belong to another running Sked window — not duplicated here');
     }
+    if (notes) setMessage(notes);
+    if (rec.kept) {
+      showAlert(rec.kept + ' damaged recovery file(s) could not be restored.\nThey were kept in your home ' +
+                'folder as .sked-recovery-….json.damaged');
+    }
   }
 
   // bridge.js reports errors through this instead of window.alert
   window.skedAlert = showAlert;
+  window.skedConfirm = showConfirm;
+  window.skedPrompt = showPrompt;
 
   startup();
 })();

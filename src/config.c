@@ -11,6 +11,10 @@
 #define _CRT_SECURE_NO_WARNINGS /* fopen/sprintf/... are fine C99 here */
 #endif
 
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* utf8file.h: lstat/fsync/fileno */
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,10 +32,9 @@ static int g_nsettings = 0;
 static char *g_recent[SKED_RECENT_MAX];
 static int g_nrecent = 0;
 
-#define SKED_SELECTION_MAX 64
 /* Raw [selection] lines, stored verbatim (comments included) and in order,
  * so hand-written command definitions and their comments survive rewrites. */
-static char *g_selection[SKED_SELECTION_MAX];
+static char **g_selection = NULL;
 static int g_nselection = 0;
 
 static char g_store[CONFIG_PATH_MAX] = "";
@@ -63,6 +66,37 @@ static char *trim(char *s) {
     return s;
 }
 
+/* Append a copy of s to a growing string list; returns 0 on out-of-memory. */
+static int list_push(char ***list, int *n, const char *s) {
+    char *copy;
+    if (*n % 32 == 0) { /* capacity always is the next multiple of 32 */
+        char **bigger = (char **)realloc(*list, sizeof(char *) * (size_t)(*n + 32));
+        if (!bigger) return 0;
+        *list = bigger;
+    }
+    copy = rdup(s);
+    if (!copy) return 0;
+    (*list)[(*n)++] = copy;
+    return 1;
+}
+
+static void list_free(char ***list, int *n) {
+    int i;
+    for (i = 0; i < *n; i++) free((*list)[i]);
+    free(*list);
+    *list = NULL;
+    *n = 0;
+}
+
+/* cut an inline comment off a [settings] value: a '#' at the start or
+ * after whitespace, up to the end of the line */
+static void strip_comment(char *s) {
+    char *p;
+    for (p = s; *p; p++) {
+        if (*p == '#' && (p == s || p[-1] == ' ' || p[-1] == '\t')) { *p = '\0'; return; }
+    }
+}
+
 static int setting_find(const char *key) {
     int i;
     for (i = 0; i < g_nsettings; i++)
@@ -83,21 +117,25 @@ static void clear_all(void) {
     g_nsettings = 0;
     for (i = 0; i < g_nrecent; i++) free(g_recent[i]);
     g_nrecent = 0;
-    for (i = 0; i < g_nselection; i++) free(g_selection[i]);
-    g_nselection = 0;
+    list_free(&g_selection, &g_nselection);
 }
 
 /* ---------------- save / load ---------------- */
 
+static int jappend(char **out, size_t *used, size_t *cap, const char *s);
+
 static void save(void) {
     FILE *f;
-    int i;
+    int i, good;
+    size_t cap = 8192, used = 0;
+    char *out;
     if (!g_store[0]) return; /* memory-only mode */
     f = fopen_utf8(g_store, "rb");
     if (f) { fclose(f); config_reload_selection(); } /* never clobber hand edits */
-    f = fopen_utf8(g_store, "wb");
-    if (!f) return;          /* persistence is best-effort, never fatal */
-    fputs("# Sked configuration file\n"
+    out = (char *)malloc(cap);
+    if (!out) return;        /* persistence is best-effort, never fatal */
+    good = jappend(&out, &used, &cap,
+          "# Sked configuration file\n"
           "#\n"
           "# Sked reads this file at startup and rewrites it when you change\n"
           "# settings in the editor. To change settings by hand, edit the\n"
@@ -115,8 +153,8 @@ static void save(void) {
           "#   statusBar    true | false\n"
           "#   selectionEmbellishment  true | false (allow the browser's\n"
           "#                selection popups, e.g. Rewrite with Copilot)\n"
-          "#   selectionTimeout  reserved (run commands execute via system()\n"
-          "#                and are not currently interrupted)\n"
+          "#   selectionTimeout  seconds a run command may take before it is\n"
+          "#                stopped (default 20, 0 = unlimited)\n"
           "#   selectionOutputLimit  max bytes read from a run command's\n"
           "#                ${OUT} file (default 1048576, 0 = unlimited)\n"
           "#\n"
@@ -137,17 +175,22 @@ static void save(void) {
           "#\n"
           "# [recent] holds the Open Recent list, one path per line,\n"
           "# most recently used first (at most 10); the editor manages it.\n"
-          "\n", f);
-    fputs("[settings]\n", f);
-    for (i = 0; i < g_nsettings; i++)
-        fprintf(f, "%s = %s\n", g_settings[i].key, g_settings[i].value);
-    fputs("\n[selection]\n", f);
-    for (i = 0; i < g_nselection; i++)
-        fprintf(f, "%s\n", g_selection[i]);
-    fputs("\n[recent]\n", f);
-    for (i = 0; i < g_nrecent; i++)
-        fprintf(f, "%s\n", g_recent[i]);
-    fclose(f);
+          "\n[settings]\n");
+    for (i = 0; i < g_nsettings && good; i++)
+        good = jappend(&out, &used, &cap, g_settings[i].key) &&
+               jappend(&out, &used, &cap, " = ") &&
+               jappend(&out, &used, &cap, g_settings[i].value) &&
+               jappend(&out, &used, &cap, "\n");
+    good = good && jappend(&out, &used, &cap, "\n[selection]\n");
+    for (i = 0; i < g_nselection && good; i++)
+        good = jappend(&out, &used, &cap, g_selection[i]) &&
+               jappend(&out, &used, &cap, "\n");
+    good = good && jappend(&out, &used, &cap, "\n[recent]\n");
+    for (i = 0; i < g_nrecent && good; i++)
+        good = jappend(&out, &used, &cap, g_recent[i]) &&
+               jappend(&out, &used, &cap, "\n");
+    if (good) write_file_safe(g_store, out, used);
+    free(out);
 }
 
 /* Re-read ONLY the [selection] section from the store file. Hand edits to
@@ -159,8 +202,8 @@ static void save(void) {
 void config_reload_selection(void) {
     FILE *f;
     char line[CONFIG_PATH_MAX];
-    int section = 0, first = 1, n = 0, i;
-    char *tmp[SKED_SELECTION_MAX];
+    int section = 0, first = 1, n = 0, good = 1;
+    char **tmp = NULL;
     if (!g_store[0]) return;
     f = fopen_utf8(g_store, "rb");
     if (!f) return;
@@ -180,15 +223,13 @@ void config_reload_selection(void) {
             else section = 0;
             continue;
         }
-        if (section == 3 && n < SKED_SELECTION_MAX) {
-            char *copy = rdup(s);
-            if (!copy) break;
-            tmp[n++] = copy;
-        }
+        if (section == 3 && !list_push(&tmp, &n, s)) { good = 0; break; }
     }
+    if (ferror(f)) good = 0;
     fclose(f);
-    for (i = 0; i < g_nselection; i++) free(g_selection[i]);
-    for (i = 0; i < n; i++) g_selection[i] = tmp[i];
+    if (!good) { list_free(&tmp, &n); return; } /* keep what is in memory */
+    list_free(&g_selection, &g_nselection);
+    g_selection = tmp;
     g_nselection = n;
 }
 
@@ -221,11 +262,7 @@ static int load(void) {
         if (*s == '#' || *s == ';') {
             /* comments are dropped everywhere except inside [selection],
                which the editor preserves verbatim */
-            if (section == 3 && g_nselection < SKED_SELECTION_MAX) {
-                char *copy = rdup(s);
-                if (!copy) break;
-                g_selection[g_nselection++] = copy;
-            }
+            if (section == 3 && !list_push(&g_selection, &g_nselection, s)) break;
             continue;
         }
         if (section == 1) {
@@ -234,6 +271,7 @@ static int load(void) {
                 char *key, *value;
                 *eq = '\0';
                 key = trim(s);
+                strip_comment(eq + 1);
                 value = trim(eq + 1);
                 if (*key && g_nsettings < (int)(sizeof g_settings / sizeof g_settings[0])) {
                     int i = setting_find(key);
@@ -255,11 +293,7 @@ static int load(void) {
             }
         } else if (section == 3) {
             /* stored verbatim, comments included, order preserved */
-            if (*s && g_nselection < SKED_SELECTION_MAX) {
-                char *copy = rdup(s);
-                if (!copy) break;
-                g_selection[g_nselection++] = copy;
-            }
+            if (!list_push(&g_selection, &g_nselection, s)) break;
         }
     }
     fclose(f);
@@ -274,9 +308,9 @@ static int load(void) {
  * config without a [selection] section gets an empty Selection menu. */
 void config_defaults_first_run(void) {
     if (g_nselection == 0 && g_nsettings == 0 && g_nrecent == 0) {
-        g_selection[g_nselection++] = rdup("0: Convert to lowercase = lowercase");
-        g_selection[g_nselection++] = rdup("1: Convert to UPPERCASE = uppercase");
-        save();
+        if (list_push(&g_selection, &g_nselection, "0: Convert to lowercase = lowercase") &&
+            list_push(&g_selection, &g_nselection, "1: Convert to UPPERCASE = uppercase"))
+            save();
     }
 }
 

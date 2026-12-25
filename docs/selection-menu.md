@@ -20,9 +20,9 @@
 > the selection untouched with an explanatory status message; otherwise
 > `\r\n` → `\n` and the replacement lands as **one undo step** with the
 > result selected. Editing the buffer while the command runs discards the
-> result. `selectionTimeout` remains in `[settings]` but is documented as
-> reserved — `system()` runs to completion and is not currently interrupted.
-> Native binding `run_filter(cmdline, input, limit)` ↔ dev-server endpoint
+> result. A command that runs longer than `selectionTimeout` seconds (default
+> 20, 0 = unlimited) is stopped together with everything it started.
+> Native binding `run_filter(cmdline, input, limit, timeout)` ↔ dev-server endpoint
 > `POST /api/run_filter` share the same JSON reply shape
 > `{ok, code, data(base64)|null}` / `{ok:false, error, size}`. The %col%
 > placeholder model, pipes+fork plumbing and stderr capture sketched in §2

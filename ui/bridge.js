@@ -119,6 +119,18 @@
     } catch (e) { return []; }
   }
 
+  // Linux without zenity and kdialog: the backend has no file dialog to
+  // offer, so the path is typed into one of Sked's own dialogs.
+  var NO_DIALOG = '?no-dialog';
+
+  async function askSavePath(suggested) {
+    var path = await global.skedPrompt('Save as (full path):', suggested, 'Save As');
+    if (!path) return null;
+    var there = JSON.parse(await callNative('read_file', path));
+    if (there.ok && !await global.skedConfirm('"' + path + '" already exists.\nReplace it?', 'Save As')) return null;
+    return path;
+  }
+
   /* ---------- open ---------- */
 
   // Returns { name, path (nullable), bytes: Uint8Array } or null if cancelled.
@@ -126,6 +138,7 @@
     if (mode === 'webui') {
       try {
         var path = await callNative('open_dialog', document.title || '');
+        if (path === NO_DIALOG) path = await global.skedPrompt('Path of the file to open:', '', 'Open');
         if (!path) return null;
         var data = await callNative('read_file', path);
         var obj = null;
@@ -170,6 +183,7 @@
         var path = existingPath;
         if (!path) {
           path = await callNative('save_dialog', suggestedName || 'untitled.txt', document.title || '');
+          if (path === NO_DIALOG) path = await askSavePath(suggestedName || 'untitled.txt');
           if (!path) return null;
         }
         var res = await callNative('write_file', path, bytesToB64(bytes));
@@ -239,7 +253,7 @@
         if (!res) return null;
         var parsed = (typeof res === 'string') ? JSON.parse(res) : res;
         if (!parsed || !Array.isArray(parsed.tabs)) return null;
-        return { tabs: parsed.tabs, skipped: parsed.skipped || 0 };
+        return { tabs: parsed.tabs, skipped: parsed.skipped || 0, kept: parsed.kept || 0 };
       } catch (e) { return null; }
     }
     if (mode === 'devserver') {
@@ -259,10 +273,10 @@
      backend reply { ok, code, data(base64)|null } or null when external
      commands are unavailable (plain static hosting). */
 
-  async function runFilter(cmdline, input, limit) {
+  async function runFilter(cmdline, input, limit, timeout) {
     if (mode === 'webui') {
       try {
-        var res = await callNative('run_filter', cmdline, input, String(limit || 0));
+        var res = await callNative('run_filter', cmdline, input, String(limit || 0), String(timeout || 0));
         var obj = null;
         try { obj = JSON.parse(res); } catch (e) {}
         return obj;
@@ -272,7 +286,7 @@
       try {
         var r = await fetch(rootUrl('api/run_filter'), {
           method: 'POST',
-          body: JSON.stringify({ cmd: cmdline, input: input, limit: limit || 0 })
+          body: JSON.stringify({ cmd: cmdline, input: input, limit: limit || 0, timeout: timeout || 0 })
         });
         if (!r.ok) return null;
         return await r.json();

@@ -6,7 +6,7 @@
 #                   platform into ./webui/ (used instead of the vendored
 #                   source when present — slightly faster builds)
 #   make run        build (if needed) and run ./sked
-#   make test       run the tokenizer/grammar unit tests (needs node)
+#   make test       run the unit tests (the tokenizer/grammar ones need node)
 #   make clean      remove build outputs (keeps vendored/prebuilt WebUI)
 #   make distclean  remove build outputs and the downloaded ./webui/
 #
@@ -136,6 +136,8 @@ test:
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) -o $(BUILDDIR)/config-test test/config-test.c src/config.c
 	./$(BUILDDIR)/config-test
+	$(CC) $(CFLAGS) -I$(WEBUI_SRC)/include -o $(BUILDDIR)/native-test test/native-test.c src/config.c
+	./$(BUILDDIR)/native-test $(BUILDDIR)
 
 clean:
 	rm -f $(TARGET)

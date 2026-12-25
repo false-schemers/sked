@@ -280,6 +280,38 @@ int main(void) {
         free(js);
     }
 
+    /* inline comments after a value, as in the README example */
+    {
+        FILE *f = fopen(tmp, "wb");
+        fputs("[settings]\ntheme = scheme-dark.css   # any stylesheet\nwordWrap = true\t# true | false\n"
+              "empty = # nothing\nhash = a#b\n", f);
+        fclose(f);
+        config_init(tmp);
+        ok(config_get("theme") && strcmp(config_get("theme"), "scheme-dark.css") == 0 &&
+           config_get("wordWrap") && strcmp(config_get("wordWrap"), "true") == 0,
+           "inline # comments are not part of a setting's value");
+        ok(config_get("empty") && !*config_get("empty") &&
+           config_get("hash") && strcmp(config_get("hash"), "a#b") == 0,
+           "only a # after whitespace starts a comment");
+    }
+
+    /* a long [selection] section survives a rewrite completely */
+    {
+        FILE *f = fopen(tmp, "wb");
+        char *js;
+        int i;
+        fputs("[selection]\n", f);
+        for (i = 0; i < 200; i++) fprintf(f, "%d: cmd%d = lowercase\n", i, i);
+        fclose(f);
+        config_init(tmp);
+        config_set("fontSize", "15");
+        config_init(tmp);
+        js = config_selection_json();
+        ok(js && strstr(js, "\"0: cmd0 =") && strstr(js, "\"64: cmd64 =") && strstr(js, "\"199: cmd199 ="),
+           "more than 64 [selection] lines are kept");
+        free(js);
+    }
+
     /* memory-only mode */
     config_init(NULL);
     config_set("theme", "x");

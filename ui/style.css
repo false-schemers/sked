@@ -240,6 +240,8 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 /* plain mode (no grammar, or very large files): the textarea itself paints the
    text, so keep the default opaque-selection look with readable text */
 .code-wrap.plain pre { display: none; }
+/* ...except for word wrap, where it measures the row heights unseen */
+.code-wrap.plain.wrap pre { display: block; visibility: hidden; }
 .code-wrap.plain textarea { color: inherit; background: #fff; }
 .code-wrap.plain textarea::selection { background: #0078d7; color: #fff; }
 body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #fff; }

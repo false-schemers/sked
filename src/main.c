@@ -67,6 +67,8 @@
 #include <unistd.h> /* readlink: locate our own executable */
 #include <signal.h>
 #include <errno.h>
+#include <fcntl.h> /* open: /dev/null as stdin of run commands */
+#include <time.h> /* clock_gettime/nanosleep: run command timeout */
 #endif
 
 #ifndef PATH_MAX
@@ -226,6 +228,19 @@ static size_t base64_decode(const char *in, unsigned char **out) {
     return j;
 }
 
+/* Make room for need bytes; returns 0 (buffer untouched) on out-of-memory. */
+static int reserve(char **buf, size_t *cap, size_t need) {
+    size_t ncap = *cap;
+    char *nb;
+    if (need <= ncap) return 1;
+    while (ncap < need) ncap *= 2;
+    nb = (char *)realloc(*buf, ncap);
+    if (!nb) return 0;
+    *buf = nb;
+    *cap = ncap;
+    return 1;
+}
+
 /* ---------------- bindings ---------------- */
 
 static void cb_read_file(webui_event_t *e) {
@@ -269,19 +284,14 @@ static void cb_write_file(webui_event_t *e) {
     const char *b64 = webui_get_string_at(e, 1);
     unsigned char *data = NULL;
     size_t len;
-    FILE *f;
+    int good;
 
     if (!path || !*path || !b64) { webui_return_string(e, "{\"ok\":false}"); return; }
     len = base64_decode(b64, &data);
     if (len == (size_t)-1) { webui_return_string(e, "{\"ok\":false}"); return; }
-    f = fopen_utf8(path, "wb");
-    if (!f) { free(data); webui_return_string(e, "{\"ok\":false}"); return; }
-    if (len > 0 && fwrite(data, 1, len, f) != len) {
-        fclose(f); free(data); webui_return_string(e, "{\"ok\":false}"); return;
-    }
-    fclose(f);
+    good = write_file_safe(path, data, len);
     free(data);
-    webui_return_string(e, "{\"ok\":true}");
+    webui_return_string(e, good ? "{\"ok\":true}" : "{\"ok\":false}");
 }
 
 static void cb_list_dir(webui_event_t *e) {
@@ -314,7 +324,7 @@ static void cb_list_dir(webui_event_t *e) {
                     esc = json_escape(name8);
                     if (!esc) continue;
                     elen = strlen(esc);
-                    while (used + elen + 4 > cap) { cap *= 2; out = (char *)realloc(out, cap); }
+                    if (!reserve(&out, &cap, used + elen + 4)) { free(esc); break; }
                     if (used > 1) out[used++] = ',';
                     out[used++] = '"';
                     memcpy(out + used, esc, elen); used += elen;
@@ -341,7 +351,7 @@ static void cb_list_dir(webui_event_t *e) {
                 esc = json_escape(ent->d_name);
                 if (!esc) continue;
                 elen = strlen(esc);
-                while (used + elen + 4 > cap) { cap *= 2; out = (char *)realloc(out, cap); }
+                if (!reserve(&out, &cap, used + elen + 4)) { free(esc); break; }
                 if (used > 1) out[used++] = ',';
                 out[used++] = '"';
                 memcpy(out + used, esc, elen); used += elen;
@@ -554,66 +564,141 @@ static int buf_append(char **buf, size_t *len, size_t *cap, const char *text, si
     return 1;
 }
 
-/* Claims one recovery file: reads it, appends the array ELEMENTS found in
- * its JSON array payload to the combined output, and removes the file.
- * Returns 1 if anything was appended, 0 otherwise. */
-static int claim_file(const char *path, char **out, size_t *olen, size_t *ocap, int *first) {
+/* Does the text consist of exactly one complete JSON array? Checks strings
+ * and bracket nesting, which is what a truncated or overwritten file gets
+ * wrong; the UI does the full parse. */
+static int json_array_complete(const char *s, size_t n) {
+    size_t i;
+    long depth = 0;
+    int in_str = 0;
+    if (n < 2 || s[0] != '[') return 0;
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        if (c == '\0') return 0;
+        if (in_str) {
+            if (c == '\\') i++;
+            else if (c == '"') in_str = 0;
+        } else if (c == '"') in_str = 1;
+        else if (c == '[' || c == '{') depth++;
+        else if (c == ']' || c == '}') {
+            if (--depth == 0) return i == n - 1 && c == ']';
+        }
+    }
+    return 0;
+}
+
+#define RECOVERY_FILE_MAX (32L * 1024 * 1024)
+#define RECOVERY_TOTAL_MAX ((size_t)48 * 1024 * 1024) /* WebUI caps a reply at 64 MB */
+
+/* State of one claim: the merged array elements and the files they came
+ * from. The files are deleted only once the merged data is safe in this
+ * instance's own recovery file. */
+typedef struct {
+    char *out;
+    size_t len, cap;
+    int first;
+    char **files;
+    int nfiles;
+    int skipped; /* owned by another running Sked */
+    int kept;    /* unusable: set aside, not deleted */
+} claim_t;
+
+/* Set an unusable recovery file aside as <name>.damaged: it is not looked
+ * at again, but its content can still be rescued by hand. */
+static void claim_keep(claim_t *c, const char *path) {
+    size_t n = strlen(path) + 16;
+    char *to = (char *)malloc(n);
+    if (to) {
+        snprintf(to, n, "%s.damaged", path);
+        if (rename_utf8(path, to) == 0) c->kept++;
+        free(to);
+    }
+}
+
+/* Reads one orphaned recovery file and appends the array ELEMENTS found in
+ * its JSON array payload to the merged output. */
+static void claim_file(claim_t *c, const char *path) {
     FILE *f = fopen_utf8(path, "rb");
     long n;
-    char *buf;
+    char *buf, *name;
+    char **files;
     size_t rd, a, b;
-    int appended = 0;
-    if (!f) return 0;
+    if (!f) return;
     fseek(f, 0, SEEK_END);
     n = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (n <= 0 || n > 32L * 1024 * 1024) { fclose(f); remove(path); return 0; }
+    if (n < 0) { fclose(f); return; }
+    if (n == 0) { fclose(f); remove_utf8(path); return; }
+    if (n > RECOVERY_FILE_MAX) { fclose(f); claim_keep(c, path); return; }
+    if (c->len + (size_t)n > RECOVERY_TOTAL_MAX) { fclose(f); return; } /* next launch */
     buf = (char *)malloc((size_t)n + 1);
-    if (!buf) { fclose(f); return 0; }
+    if (!buf) { fclose(f); return; }
     rd = fread(buf, 1, (size_t)n, f);
     fclose(f);
+    if (rd != (size_t)n) { free(buf); return; } /* read error: leave it alone */
     buf[rd] = 0;
-    /* the payload is a JSON array "[ ... ]"; splice its elements in */
     a = 0;
     while (buf[a] == ' ' || buf[a] == '\t' || buf[a] == '\r' || buf[a] == '\n') a++;
     b = rd;
     while (b > a && (buf[b - 1] == ' ' || buf[b - 1] == '\t' || buf[b - 1] == '\r' || buf[b - 1] == '\n')) b--;
-    if (b > a + 1 && buf[a] == '[' && buf[b - 1] == ']') {
-        a++;
-        b--;
-        if (b > a) { /* non-empty element list */
-            if (!*first) buf_append(out, olen, ocap, ",", 1);
-            if (buf_append(out, olen, ocap, buf + a, b - a)) { appended = 1; *first = 0; }
+    if (!json_array_complete(buf + a, b - a)) { free(buf); claim_keep(c, path); return; }
+    /* the payload is a JSON array "[ ... ]"; splice its elements in */
+    a++;
+    b--;
+    while (a < b && (buf[a] == ' ' || buf[a] == '\t' || buf[a] == '\r' || buf[a] == '\n')) a++;
+    if (a == b) { free(buf); remove_utf8(path); return; } /* no buffers in it */
+    name = (char *)malloc(strlen(path) + 1);
+    files = name ? (char **)realloc(c->files, sizeof(char *) * (size_t)(c->nfiles + 1)) : NULL;
+    if (files) {
+        size_t mark = c->len;
+        c->files = files;
+        if ((c->first || buf_append(&c->out, &c->len, &c->cap, ",", 1)) &&
+            buf_append(&c->out, &c->len, &c->cap, buf + a, b - a)) {
+            c->first = 0;
+            strcpy(name, path);
+            c->files[c->nfiles++] = name;
+            name = NULL;
+        } else {
+            c->len = mark;
         }
     }
+    free(name);
     free(buf);
-    remove(path); /* claimed: this instance owns the recovered buffers now */
-    return appended;
 }
 
-/* Scan the home directory for .sked-recovery-<pid>.json files and claim
- * the orphaned ones. Returns the number of LIVE foreign owners skipped. */
-static int recovery_scan_and_claim(char **out, size_t *olen, size_t *ocap, int *first) {
+/* The pid in ".sked-recovery-<pid>.json", or 0 for any other file name. */
+static long recovery_pid(const char *name) {
+    char expect[64];
+    long pid = 0;
+    if (sscanf(name, ".sked-recovery-%ld.json", &pid) != 1 || pid <= 0) return 0;
+    snprintf(expect, sizeof expect, ".sked-recovery-%ld.json", pid);
+    return strcmp(name, expect) == 0 ? pid : 0;
+}
+
+/* Scan the home directory for .sked-recovery-<pid>.json files and read
+ * the orphaned ones; counts the live foreign owners in c->skipped. */
+static void recovery_scan(claim_t *c) {
     char home[PATH_MAX * 3];
-    int skipped = 0;
-    if (!recovery_home_dir(home, sizeof home)) return 0;
+    if (!recovery_home_dir(home, sizeof home)) return;
 #ifdef _WIN32
     {
-        wchar_t whome[PATH_MAX * 3], pattern[PATH_MAX * 3];
+        char pattern8[PATH_MAX * 4];
+        wchar_t pattern[PATH_MAX * 3];
         WIN32_FIND_DATAW fd;
         HANDLE h;
-        if (MultiByteToWideChar(CP_UTF8, 0, home, -1, whome, PATH_MAX * 3) <= 0) return 0;
-        _snwprintf(pattern, PATH_MAX * 3, L"%ls\\.sked-recovery-*.json", whome);
+        snprintf(pattern8, sizeof pattern8, "%s\\.sked-recovery-*.json", home);
+        if (MultiByteToWideChar(CP_UTF8, 0, pattern8, -1, pattern, PATH_MAX * 3) <= 0) return;
         h = FindFirstFileW(pattern, &fd);
-        if (h == INVALID_HANDLE_VALUE) return 0;
+        if (h == INVALID_HANDLE_VALUE) return;
         do {
             char name8[PATH_MAX * 3], full[PATH_MAX * 6];
-            long pid = 0;
+            long pid;
             if (WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name8, (int)sizeof name8, NULL, NULL) <= 0) continue;
-            if (sscanf(name8, ".sked-recovery-%ld.json", &pid) != 1) continue;
-            if (pid != own_pid() && pid_is_alive(pid)) { skipped++; continue; }
+            pid = recovery_pid(name8);
+            if (!pid) continue;
+            if (pid != own_pid() && pid_is_alive(pid)) { c->skipped++; continue; }
             snprintf(full, sizeof full, "%s\\%s", home, name8);
-            claim_file(full, out, olen, ocap, first);
+            claim_file(c, full);
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
@@ -621,19 +706,18 @@ static int recovery_scan_and_claim(char **out, size_t *olen, size_t *ocap, int *
     {
         DIR *d = opendir(home);
         struct dirent *ent;
-        if (!d) return 0;
+        if (!d) return;
         while ((ent = readdir(d)) != NULL) {
-            long pid = 0;
             char full[PATH_MAX * 6];
-            if (sscanf(ent->d_name, ".sked-recovery-%ld.json", &pid) != 1) continue;
-            if (pid != own_pid() && pid_is_alive(pid)) { skipped++; continue; }
+            long pid = recovery_pid(ent->d_name);
+            if (!pid) continue;
+            if (pid != own_pid() && pid_is_alive(pid)) { c->skipped++; continue; }
             snprintf(full, sizeof full, "%s/%s", home, ent->d_name);
-            claim_file(full, out, olen, ocap, first);
+            claim_file(c, full);
         }
         closedir(d);
     }
 #endif
-    return skipped;
 }
 
 static void cb_recovery_store(webui_event_t *e) {
@@ -641,48 +725,58 @@ static void cb_recovery_store(webui_event_t *e) {
     char path[PATH_MAX * 4];
     recovery_own_path(path, sizeof path);
     if (!json || !*json || strcmp(json, "null") == 0) {
-        remove(path); /* nothing unsaved: no recovery file for this instance */
-    } else {
-        FILE *f = fopen_utf8(path, "wb");
-        if (!f) { webui_return_string(e, "{\"ok\":false}"); return; }
-        fwrite(json, 1, strlen(json), f);
-        fclose(f);
+        remove_utf8(path); /* nothing unsaved: no recovery file for this instance */
+    } else if (!write_file_safe(path, json, strlen(json))) {
+        webui_return_string(e, "{\"ok\":false}");
+        return;
     }
     webui_return_string(e, "{\"ok\":true}");
 }
 
-/* recovery_claim() -> {"tabs":[...],"skipped":N}: takes ownership of every
- * orphaned recovery file and returns their unsaved buffers merged together;
- * files owned by other running Sked instances are counted in skipped and
- * left untouched. Claimed files are deleted — the caller (this instance)
- * becomes the buffers' owner. */
+/* recovery_claim() -> {"tabs":[...],"skipped":N,"kept":N}: takes ownership
+ * of every orphaned recovery file and returns their unsaved buffers merged
+ * together. Files owned by other running Sked instances are counted in
+ * skipped and left untouched; unreadable ones are set aside and counted in
+ * kept. The merged buffers are written to this instance's own recovery file
+ * BEFORE the claimed files are deleted, so a crash in between loses nothing. */
 static void cb_recovery_claim(webui_event_t *e) {
-    size_t olen = 0, ocap = 0;
-    char *out = NULL;
-    int first = 1;
-    int skipped;
-    char *result;
-    buf_append(&out, &olen, &ocap, "[", 1);
-    skipped = recovery_scan_and_claim(&out, &olen, &ocap, &first);
-    buf_append(&out, &olen, &ocap, "]", 1);
-    if (!out) { webui_return_string(e, "{\"tabs\":[],\"skipped\":0}"); return; }
-    result = (char *)malloc(olen + 64);
-    if (!result) { free(out); webui_return_string(e, "{\"tabs\":[],\"skipped\":0}"); return; }
-    sprintf(result, "{\"tabs\":%s,\"skipped\":%d}", out, skipped);
-    webui_return_string(e, result);
+    claim_t c;
+    char own[PATH_MAX * 4];
+    char *result = NULL;
+    int i;
+    memset(&c, 0, sizeof c);
+    c.first = 1;
+    recovery_own_path(own, sizeof own);
+    if (buf_append(&c.out, &c.len, &c.cap, "[", 1)) recovery_scan(&c);
+    if (c.out && buf_append(&c.out, &c.len, &c.cap, "]", 1))
+        result = (char *)malloc(c.len + 80);
+    if (result) {
+        snprintf(result, c.len + 80, "{\"tabs\":%s,\"skipped\":%d,\"kept\":%d}", c.out, c.skipped, c.kept);
+        if (c.nfiles > 0 && write_file_safe(own, c.out, c.len)) {
+            for (i = 0; i < c.nfiles; i++)
+                if (strcmp(c.files[i], own) != 0) remove_utf8(c.files[i]);
+        }
+    }
+    webui_return_string(e, result ? result : "{\"tabs\":[],\"skipped\":0,\"kept\":0}");
+    for (i = 0; i < c.nfiles; i++) free(c.files[i]);
+    free(c.files);
+    free(c.out);
     free(result);
-    free(out);
 }
 
 /* ---------------- external selection commands: run <command> ----------------
  * The command line arrives with ${COL} and ${ARGS} already substituted by
  * the UI; this binding replaces ${IN} and ${OUT} with full paths of
  * temporary files. ${IN} receives the selection (UTF-8, internal \n line
- * ends); the command runs via system() with the sked executable's own
+ * ends); the command runs through the shell with the sked executable's own
  * directory as the current directory (a cd prefix inside the shell
- * command, so the process cwd is never disturbed). ${OUT} is read back
- * and returned base64-encoded, bounded by the caller's size limit
+ * command, so the process cwd is never disturbed) and is stopped, children
+ * included, after the caller's timeout in seconds (0 = never). ${OUT} is
+ * read back and returned base64-encoded, bounded by the caller's size limit
  * (0 = unlimited). The UI validates UTF-8 and zero bytes. */
+
+#define RUN_FAILED (-1)
+#define RUN_TIMEOUT (-2)
 
 static void exe_dir_utf8(char *buf, size_t size) {
     buf[0] = '\0';
@@ -720,7 +814,16 @@ static void temp_dir_utf8(char *buf, size_t size) {
         DWORD n = GetTempPathW(PATH_MAX, wtmp);
         if (n > 0 && n < PATH_MAX &&
             WideCharToMultiByte(CP_UTF8, 0, wtmp, -1, tmp, (int)sizeof tmp, NULL, NULL) > 0) {
-            size_t l = strlen(tmp);
+            size_t l;
+            if (strchr(tmp, ' ')) { /* prefer the 8.3 form: no quoting needed */
+                wchar_t wshort[PATH_MAX];
+                DWORD s = GetShortPathNameW(wtmp, wshort, PATH_MAX);
+                char alt[PATH_MAX * 3];
+                if (s > 0 && s < PATH_MAX &&
+                    WideCharToMultiByte(CP_UTF8, 0, wshort, -1, alt, (int)sizeof alt, NULL, NULL) > 0)
+                    memcpy(tmp, alt, strlen(alt) + 1);
+            }
+            l = strlen(tmp);
             while (l > 0 && (tmp[l - 1] == '\\' || tmp[l - 1] == '/')) tmp[--l] = '\0';
             snprintf(buf, size, "%s", tmp);
             return;
@@ -735,30 +838,52 @@ static void temp_dir_utf8(char *buf, size_t size) {
 #endif
 }
 
-/* heap-allocated copy of s with every needle replaced by repl; NULL on OOM */
-static char *replace_all(const char *s, const char *needle, const char *repl) {
-    size_t nlen = strlen(needle), rlen = strlen(repl);
+/* Characters that never need quoting in a shell command line. */
+static int path_is_plain(const char *p) {
+    for (; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+            (c >= 'a' && c <= 'z') || strchr("/._-:+~", c)) continue;
+#ifdef _WIN32
+        if (c == '\\') continue;
+#endif
+        return 0;
+    }
+    return 1;
+}
+
+/* heap-allocated copy of the command line with ${IN} and ${OUT} replaced
+ * by the paths; NULL on OOM. A path with spaces or shell characters is put
+ * in quotes, unless the placeholder already stands inside quotes. */
+static char *subst_paths(const char *s, const char *in_path, const char *out_path) {
     size_t cap = strlen(s) + 256, len = 0;
     char *out = (char *)malloc(cap);
+    char quote = 0; /* the quote character we are inside of, or 0 */
     if (!out) return NULL;
     while (*s) {
-        const char *hit = strstr(s, needle);
-        size_t chunk = hit ? (size_t)(hit - s) : strlen(s);
-        if (len + chunk + rlen + 1 > cap) {
-            char *nb;
-            cap = (len + chunk + rlen + 256) * 2;
-            nb = (char *)realloc(out, cap);
-            if (!nb) { free(out); return NULL; }
-            out = nb;
+        const char *path = NULL;
+        if (strncmp(s, "${IN}", 5) == 0) { path = in_path; s += 5; }
+        else if (strncmp(s, "${OUT}", 6) == 0) { path = out_path; s += 6; }
+        if (path) {
+            size_t plen = strlen(path);
+            int q = !quote && !path_is_plain(path);
+            if (!reserve(&out, &cap, len + plen + 3)) { free(out); return NULL; }
+            if (q) out[len++] = '"';
+            memcpy(out + len, path, plen);
+            len += plen;
+            if (q) out[len++] = '"';
+            continue;
         }
-        memcpy(out + len, s, chunk);
-        len += chunk;
-        s += chunk;
-        if (hit) {
-            memcpy(out + len, repl, rlen);
-            len += rlen;
-            s += nlen;
+        if (quote ? *s == quote : *s == '"') quote = quote ? 0 : *s;
+#ifndef _WIN32
+        else if (!quote && *s == '\'') quote = *s;
+        else if (*s == '\\' && quote != '\'' && s[1]) { /* escaped character */
+            if (!reserve(&out, &cap, len + 3)) { free(out); return NULL; }
+            out[len++] = *s++;
         }
+#endif
+        if (!reserve(&out, &cap, len + 2)) { free(out); return NULL; }
+        out[len++] = *s++;
     }
     out[len] = '\0';
     return out;
@@ -769,12 +894,14 @@ static char *replace_all(const char *s, const char *needle, const char *repl) {
  * without opening a console window: the plain system() call makes Windows
  * flash up a new console for the child, because Sked itself is a GUI
  * process with no console to inherit. The child is started with
- * CREATE_NO_WINDOW (and SW_HIDE for good measure) and we wait for it;
- * the return value is the child's exit code, or -1 if it could not run.
+ * CREATE_NO_WINDOW (and SW_HIDE for good measure) and we wait for it, at
+ * most timeout seconds (0 = forever). It runs inside a job object so that a
+ * timeout stops everything the command started, not just cmd.exe.
+ * Returns the child's exit code, RUN_FAILED or RUN_TIMEOUT.
  * The /d /s /c quoting rule mirrors what _wsystem() does internally:
  * with /s, cmd strips the outer double quotes and runs the rest verbatim,
  * so embedded quotes in the user's command line survive untouched. */
-static int win_system_hidden(const wchar_t *wcmd) {
+static int win_system_hidden(const wchar_t *wcmd, long timeout) {
     static const wchar_t mid[] = L"\" /d /s /c \"";
     static const wchar_t def_shell[] = L"cmd.exe";
     wchar_t comspec[MAX_PATH + 16];
@@ -782,7 +909,8 @@ static int win_system_hidden(const wchar_t *wcmd) {
     size_t cs, cm, cw;
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    DWORD code = (DWORD)-1;
+    HANDLE job;
+    int result = RUN_FAILED;
     DWORD r = GetEnvironmentVariableW(L"ComSpec", comspec,
                                       (DWORD)(sizeof comspec / sizeof comspec[0]));
     /* r == 0: not set; r >= capacity: truncated (contents undefined) */
@@ -793,7 +921,7 @@ static int win_system_hidden(const wchar_t *wcmd) {
     cm = wcslen(mid);
     cw = wcslen(wcmd);
     full = (wchar_t *)malloc((1 + cs + cm + cw + 2) * sizeof(wchar_t));
-    if (!full) return -1;
+    if (!full) return RUN_FAILED;
     p = full;
     *p++ = L'"';
     memcpy(p, comspec, cs * sizeof(wchar_t)); p += cs;
@@ -806,18 +934,65 @@ static int win_system_hidden(const wchar_t *wcmd) {
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     ZeroMemory(&pi, sizeof pi);
-    if (CreateProcessW(NULL, full, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+    job = CreateJobObjectW(NULL, NULL);
+    if (CreateProcessW(NULL, full, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
                        NULL, NULL, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        if (GetExitCodeProcess(pi.hProcess, &code) && code > 0x7FFFFFFFul)
-            code = (DWORD)-1;
+        DWORD code, wait = timeout > 0 ? (DWORD)timeout * 1000 : INFINITE;
+        int in_job = job && AssignProcessToJobObject(job, pi.hProcess);
+        ResumeThread(pi.hThread);
+        if (WaitForSingleObject(pi.hProcess, wait) == WAIT_TIMEOUT) {
+            if (in_job) TerminateJobObject(job, 1);
+            else TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 5000); /* let go of the files */
+            result = RUN_TIMEOUT;
+        } else if (GetExitCodeProcess(pi.hProcess, &code)) {
+            /* crash codes (0xC0000005...) do not fit: report a plain failure */
+            result = code > 0x7FFFFFFFul ? RUN_FAILED : (int)code;
+        }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
-    } else {
-        code = (DWORD)-1;
     }
+    if (job) CloseHandle(job);
     free(full);
-    return (int)code;
+    return result;
+}
+#else
+/* system() with a time limit in seconds (0 = none). The command gets its own
+ * process group, so a timeout stops everything it started, and an empty
+ * stdin, so it cannot wait for input. Returns the exit code, RUN_FAILED or
+ * RUN_TIMEOUT. */
+static int posix_system(const char *cmd, long timeout) {
+    struct timespec start, now, nap;
+    int status;
+    pid_t r, pid = fork();
+    if (pid < 0) return RUN_FAILED;
+    if (pid == 0) {
+        int fd = open("/dev/null", O_RDONLY);
+        setpgid(0, 0);
+        if (fd >= 0) dup2(fd, 0);
+        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        _exit(127);
+    }
+    setpgid(pid, pid); /* also here: whoever comes first */
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    nap.tv_sec = 0;
+    nap.tv_nsec = 10 * 1000 * 1000;
+    for (;;) {
+        r = waitpid(pid, &status, timeout > 0 ? WNOHANG : 0);
+        if (r == pid) return WIFEXITED(status) ? WEXITSTATUS(status) : RUN_FAILED;
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            return RUN_FAILED;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec - start.tv_sec > timeout ||
+            (now.tv_sec - start.tv_sec == timeout && now.tv_nsec >= start.tv_nsec)) {
+            kill(-pid, SIGKILL);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            return RUN_TIMEOUT;
+        }
+        nanosleep(&nap, NULL);
+    }
 }
 #endif
 
@@ -825,12 +1000,14 @@ static void cb_run_filter(webui_event_t *e) {
     const char *cmdline = webui_get_string_at(e, 0);
     const char *input = webui_get_string_at(e, 1);
     const char *limit_s = webui_get_string_at(e, 2);
+    const char *timeout_s = webui_get_string_at(e, 3);
     long limit = (limit_s && *limit_s) ? atol(limit_s) : 0; /* 0 = unlimited */
+    long timeout = (timeout_s && *timeout_s) ? atol(timeout_s) : 0; /* seconds, 0 = unlimited */
     char tdir[PATH_MAX * 3], exe_dir[PATH_MAX * 3];
     char in_path[PATH_MAX * 4], out_path[PATH_MAX * 4];
-    char *with_in = NULL, *with_out = NULL, *full = NULL;
+    char *with_paths, *full = NULL;
+    int code;
     FILE *f;
-    int status, code;
     static unsigned seq = 0;
 
     if (!cmdline || !*cmdline || !input) {
@@ -850,33 +1027,33 @@ static void cb_run_filter(webui_event_t *e) {
     snprintf(in_path, sizeof in_path, "%s/sked-in-%ld-%u.tmp", tdir, own_pid(), seq);
     snprintf(out_path, sizeof out_path, "%s/sked-out-%ld-%u.tmp", tdir, own_pid(), seq);
 #endif
+    remove_utf8(out_path); /* never mistake an old file for this run's output */
     f = fopen_utf8(in_path, "wb");
-    if (!f) { webui_return_string(e, "{\"ok\":false,\"error\":\"cannot create the temporary input file\"}"); return; }
-    fwrite(input, 1, strlen(input), f);
-    fclose(f);
+    if (!f || !utf8file_write_all(f, input, strlen(input))) {
+        if (f) remove_utf8(in_path);
+        webui_return_string(e, "{\"ok\":false,\"error\":\"cannot create the temporary input file\"}");
+        return;
+    }
 
-    with_in = replace_all(cmdline, "${IN}", in_path);
-    with_out = with_in ? replace_all(with_in, "${OUT}", out_path) : NULL;
-    if (!with_out) {
-        free(with_in);
-        remove(in_path);
+    with_paths = subst_paths(cmdline, in_path, out_path);
+    if (!with_paths) {
+        remove_utf8(in_path);
         webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}");
         return;
     }
-    free(with_in);
     exe_dir_utf8(exe_dir, sizeof exe_dir);
     if (exe_dir[0]) {
-        size_t flen = strlen(with_out) + strlen(exe_dir) + 32;
+        size_t flen = strlen(with_paths) + strlen(exe_dir) + 32;
         full = (char *)malloc(flen);
         if (full) {
 #ifdef _WIN32
-            snprintf(full, flen, "cd /d \"%s\" && %s", exe_dir, with_out);
+            snprintf(full, flen, "cd /d \"%s\" && %s", exe_dir, with_paths);
 #else
-            snprintf(full, flen, "cd \"%s\" && %s", exe_dir, with_out);
+            snprintf(full, flen, "cd \"%s\" && %s", exe_dir, with_paths);
 #endif
         }
     }
-    if (!full) full = with_out; /* fall back to running without the cd prefix */
+    if (!full) full = with_paths; /* fall back to running without the cd prefix */
 #ifdef _WIN32
     {
         wchar_t *wfull = NULL;
@@ -884,26 +1061,34 @@ static void cb_run_filter(webui_event_t *e) {
         if (wn > 0) wfull = (wchar_t *)malloc((size_t)wn * sizeof(wchar_t));
         if (wfull) {
             MultiByteToWideChar(CP_UTF8, 0, full, -1, wfull, wn);
-            status = win_system_hidden(wfull);
+            code = win_system_hidden(wfull, timeout);
             free(wfull);
         } else {
-            status = -1;
+            code = RUN_FAILED;
         }
-        code = status;
     }
 #else
-    status = system(full);
-    code = (status >= 0 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+    code = posix_system(full, timeout);
 #endif
-    if (full != with_out) free(full);
-    free(with_out);
+    if (full != with_paths) free(full);
+    free(with_paths);
+
+    if (code == RUN_TIMEOUT) {
+        char resp[128];
+        remove_utf8(in_path);
+        remove_utf8(out_path);
+        snprintf(resp, sizeof resp,
+                 "{\"ok\":false,\"error\":\"stopped after %ld seconds (selectionTimeout)\"}", timeout);
+        webui_return_string(e, resp);
+        return;
+    }
 
     /* read the output file back, bounded by the caller's limit */
     f = fopen_utf8(out_path, "rb");
     if (!f) {
         char resp[128];
         snprintf(resp, sizeof resp, "{\"ok\":true,\"code\":%d,\"data\":null}", code);
-        remove(in_path);
+        remove_utf8(in_path);
         webui_return_string(e, resp);
         return;
     }
@@ -919,8 +1104,8 @@ static void cb_run_filter(webui_event_t *e) {
         if (limit > 0 && size > limit) {
             char resp[160];
             fclose(f);
-            remove(in_path);
-            remove(out_path);
+            remove_utf8(in_path);
+            remove_utf8(out_path);
             snprintf(resp, sizeof resp,
                      "{\"ok\":false,\"error\":\"output too large\",\"size\":%ld}", size);
             webui_return_string(e, resp);
@@ -929,8 +1114,8 @@ static void cb_run_filter(webui_event_t *e) {
         data = (unsigned char *)malloc((size_t)size + 1);
         if (!data) {
             fclose(f);
-            remove(in_path);
-            remove(out_path);
+            remove_utf8(in_path);
+            remove_utf8(out_path);
             webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}");
             return;
         }
@@ -938,8 +1123,8 @@ static void cb_run_filter(webui_event_t *e) {
         fclose(f);
         b64 = base64_encode(data, (size_t)size);
         free(data);
-        remove(in_path);
-        remove(out_path);
+        remove_utf8(in_path);
+        remove_utf8(out_path);
         if (!b64) { webui_return_string(e, "{\"ok\":false,\"error\":\"out of memory\"}"); return; }
         esc = json_escape(b64);
         free(b64);
@@ -1018,19 +1203,59 @@ static void cb_save_dialog(webui_event_t *e) {
     else
         webui_return_string(e, "");
 }
-#elif defined(__APPLE__)
-/* macOS: osascript native dialogs */
-static void run_capture(const char *cmd, char *out, size_t outsz) {
+#else
+/* Run a shell command, capture its output (one trailing newline removed)
+ * and return its exit code, or -1. */
+static int run_capture(const char *cmd, char *out, size_t outsz) {
     FILE *p = popen(cmd, "r");
     size_t n;
+    int status;
     out[0] = '\0';
-    if (!p) return;
+    if (!p) return -1;
     n = fread(out, 1, outsz - 1, p);
     out[n] = '\0';
-    pclose(p);
+    status = pclose(p);
     while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r')) out[--n] = '\0';
+    return (status >= 0 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
 }
 
+/* Heap-allocated single-quoted form of s for the shell, safe for any
+ * content (file names may contain quotes, $(...) and the like). */
+static char *shell_quote(const char *s) {
+    char *out = (char *)malloc(strlen(s) * 4 + 3), *p = out;
+    if (!out) return NULL;
+    *p++ = '\'';
+    for (; *s; s++) {
+        if (*s == '\'') { memcpy(p, "'\\''", 4); p += 4; }
+        else *p++ = *s;
+    }
+    *p++ = '\'';
+    *p = '\0';
+    return out;
+}
+
+/* before + shell-quoted name + after, run and returned to the UI */
+static int dialog_with_name(const char *before, const char *name, const char *after,
+                            char *out, size_t outsz) {
+    char *q = shell_quote(name);
+    char *cmd = NULL;
+    int code = -1;
+    out[0] = '\0';
+    if (q) {
+        size_t n = strlen(before) + strlen(q) + strlen(after) + 1;
+        cmd = (char *)malloc(n);
+        if (cmd) {
+            snprintf(cmd, n, "%s%s%s", before, q, after);
+            code = run_capture(cmd, out, outsz);
+        }
+    }
+    free(cmd);
+    free(q);
+    return code;
+}
+
+#ifdef __APPLE__
+/* macOS: osascript native dialogs */
 static void cb_open_dialog(webui_event_t *e) {
     char out[PATH_MAX];
     run_capture("osascript -e 'POSIX path of (choose file)' 2>/dev/null", out, sizeof out);
@@ -1039,43 +1264,43 @@ static void cb_open_dialog(webui_event_t *e) {
 
 static void cb_save_dialog(webui_event_t *e) {
     const char *suggested = webui_get_string_at(e, 0);
-    char cmd[PATH_MAX + 256], out[PATH_MAX];
-    snprintf(cmd, sizeof cmd,
-             "osascript -e 'POSIX path of (choose file name with prompt \"Save As\" default name \"%s\")' 2>/dev/null",
-             suggested && *suggested ? suggested : "untitled.txt");
-    run_capture(cmd, out, sizeof out);
+    char out[PATH_MAX];
+    /* the name is passed as an argument, never as part of the script */
+    dialog_with_name("osascript -e 'on run argv'"
+                     " -e 'POSIX path of (choose file name with prompt \"Save As\" default name (item 1 of argv))'"
+                     " -e 'end run' -- ",
+                     suggested && *suggested ? suggested : "untitled.txt",
+                     " 2>/dev/null", out, sizeof out);
     webui_return_string(e, out);
 }
 #else
-/* Linux/BSD: zenity or kdialog if present, else "" (JS falls back to a prompt) */
-static void run_capture(const char *cmd, char *out, size_t outsz) {
-    FILE *p = popen(cmd, "r");
-    size_t n;
-    out[0] = '\0';
-    if (!p) return;
-    n = fread(out, 1, outsz - 1, p);
-    out[n] = '\0';
-    pclose(p);
-    while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == '\r')) out[--n] = '\0';
-}
+/* Linux/BSD: zenity or kdialog. Without either the reply is "?no-dialog"
+ * and the UI asks for a path itself. */
+#define NO_DIALOG_CODE 127
+#define NO_DIALOG_REPLY "?no-dialog"
 
 static void cb_open_dialog(webui_event_t *e) {
     char out[PATH_MAX];
-    run_capture("zenity --file-selection 2>/dev/null || kdialog --getopenfilename \"$HOME\" 2>/dev/null", out, sizeof out);
-    webui_return_string(e, out);
+    int code = run_capture(
+        "if command -v zenity >/dev/null 2>&1; then zenity --file-selection 2>/dev/null;"
+        " elif command -v kdialog >/dev/null 2>&1; then kdialog --getopenfilename \"$HOME\" 2>/dev/null;"
+        " else exit 127; fi", out, sizeof out);
+    webui_return_string(e, code == NO_DIALOG_CODE ? NO_DIALOG_REPLY : out);
 }
 
 static void cb_save_dialog(webui_event_t *e) {
     const char *suggested = webui_get_string_at(e, 0);
-    char cmd[PATH_MAX + 256], out[PATH_MAX];
-    snprintf(cmd, sizeof cmd,
-             "zenity --file-selection --save --confirm-overwrite --filename=\"%s\" 2>/dev/null"
-             " || kdialog --getsavefilename \"$HOME/%s\" 2>/dev/null",
-             suggested && *suggested ? suggested : "untitled.txt",
-             suggested && *suggested ? suggested : "untitled.txt");
-    run_capture(cmd, out, sizeof out);
-    webui_return_string(e, out);
+    char out[PATH_MAX];
+    int code = dialog_with_name(
+        "name=", suggested && *suggested ? suggested : "untitled.txt",
+        "; if command -v zenity >/dev/null 2>&1; then"
+        " zenity --file-selection --save --confirm-overwrite --filename=\"$name\" 2>/dev/null;"
+        " elif command -v kdialog >/dev/null 2>&1; then"
+        " kdialog --getsavefilename \"$HOME/$name\" 2>/dev/null;"
+        " else exit 127; fi", out, sizeof out);
+    webui_return_string(e, code == NO_DIALOG_CODE ? NO_DIALOG_REPLY : out);
 }
+#endif
 #endif
 
 static void cb_startup_files(webui_event_t *e) {
@@ -1092,7 +1317,7 @@ static void cb_startup_files(webui_event_t *e) {
         esc = json_escape(g_argv[i]);
         if (!esc) continue;
         elen = strlen(esc);
-        while (used + elen + 4 > cap) { cap *= 2; out = (char *)realloc(out, cap); }
+        if (!reserve(&out, &cap, used + elen + 4)) { free(esc); break; }
         if (used > 1) out[used++] = ',';
         out[used++] = '"';
         memcpy(out + used, esc, elen); used += elen;

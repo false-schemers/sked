@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Sked UI regression checks</title>
+<style>
+  body { font: 13px Consolas, monospace; }
+  iframe { width: 900px; height: 500px; border: 1px solid #999; }
+  .fail { color: #c00; font-weight: bold; }
+</style>
+</head>
+<body>
+<!-- Runs test/ui-regression.js in this browser. Start the dev server, then
+     open http://localhost:8080/test/ui-regression.html -->
+<h1 id="result">Running…</h1>
+<div id="log"></div>
+<div id="stage"></div>
+<script src="ui-regression.js"></script>
+<script>
+(async function () {
+  var checks = 0, failures = 0, result = document.getElementById('result');
+  function ok(cond, desc) {
+    checks++;
+    if (!cond) failures++;
+    var line = document.createElement('div');
+    line.textContent = (cond ? 'ok   ' : 'FAIL ') + desc;
+    if (!cond) line.className = 'fail';
+    document.getElementById('log').appendChild(line);
+  }
+  try {
+    await uiRegression({ ok: ok, launch: async function () {
+      var frame = document.createElement('iframe');
+      frame.src = '/ui/index.html';
+      document.getElementById('stage').replaceChildren(frame);
+      await new Promise(function (r) { frame.onload = r; });
+      await new Promise(function (r) { setTimeout(r, 1000); });
+      return frame.contentWindow;
+    } });
+  } catch (e) { ok(false, 'crashed: ' + (e && e.stack || e)); }
+  result.textContent = (checks - failures) + '/' + checks + ' UI regression checks passed';
+})();
+</script>
+</body>
+</html>

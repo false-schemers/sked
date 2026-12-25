@@ -1,0 +1,192 @@
+/*
+ * native-test.c — unit test for the bindings in src/main.c. WebUI is
+ * replaced by the few stubs below, so the real callbacks run without a
+ * browser. Built and run by `make test` (see Makefile / NMAKEFILE).
+ *
+ * Everything happens in the directory given as argv[1] (it must exist):
+ * the home and temp directories are redirected there, so the user's own
+ * ~/.skedrc and recovery files are never touched.
+ */
+#define main sked_main
+#include "../src/main.c"
+#undef main
+
+static int checks = 0, failures = 0;
+static const char *g_args[4];
+static char *g_reply = NULL;
+
+static void ok(int cond, const char *desc) {
+    checks++;
+    printf("%s %s\n", cond ? "ok   " : "FAIL ", desc);
+    if (!cond) { failures++; printf("      last reply: %.300s\n", g_reply ? g_reply : "(none)"); }
+}
+
+/* ---- WebUI stubs ---- */
+size_t webui_new_window(void) { return 1; }
+size_t webui_bind(size_t w, const char *el, void (*f)(webui_event_t *)) { (void)w; (void)el; (void)f; return 1; }
+bool webui_show(size_t w, const char *c) { (void)w; (void)c; return true; }
+void webui_wait(void) {}
+void webui_clean(void) {}
+void webui_set_timeout(size_t s) { (void)s; }
+void webui_set_size(size_t w, unsigned int a, unsigned int b) { (void)w; (void)a; (void)b; }
+bool webui_set_port(size_t w, size_t p) { (void)w; (void)p; return true; }
+const char *webui_get_string_at(webui_event_t *e, size_t i) { (void)e; return i < 4 ? g_args[i] : NULL; }
+void webui_return_string(webui_event_t *e, const char *s) {
+    (void)e;
+    free(g_reply);
+    g_reply = (char *)malloc(strlen(s) + 1);
+    if (g_reply) strcpy(g_reply, s);
+}
+
+static const char *call(void (*cb)(webui_event_t *), const char *a, const char *b,
+                        const char *c, const char *d) {
+    webui_event_t e;
+    memset(&e, 0, sizeof e);
+    g_args[0] = a; g_args[1] = b; g_args[2] = c; g_args[3] = d;
+    cb(&e);
+    return g_reply ? g_reply : "";
+}
+
+/* ---- helpers ---- */
+static char g_dir[2048]; /* test directory; contains a space and non-ASCII */
+
+static const char *in_dir(const char *name) {
+    static char buf[4][4096];
+    static int k = 0;
+    k = (k + 1) % 4;
+    snprintf(buf[k], sizeof buf[k], "%s/%s", g_dir, name);
+    return buf[k];
+}
+static void put(const char *path, const char *text) {
+    FILE *f = fopen_utf8(path, "wb");
+    if (f) { fputs(text, f); fclose(f); }
+}
+static int exists(const char *path) {
+    FILE *f = fopen_utf8(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+static int holds(const char *path, const char *text) {
+    char buf[4096];
+    size_t n;
+    FILE *f = fopen_utf8(path, "rb");
+    if (!f) return 0;
+    n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    return strcmp(buf, text) == 0;
+}
+static void use_dir(void) {
+#ifdef _WIN32
+    wchar_t w[2048];
+    MultiByteToWideChar(CP_UTF8, 0, g_dir, -1, w, 2048);
+    CreateDirectoryW(w, NULL);
+    SetEnvironmentVariableW(L"USERPROFILE", w);
+    SetEnvironmentVariableW(L"TEMP", w);
+    SetEnvironmentVariableW(L"TMP", w);
+#else
+    mkdir(g_dir, 0700);
+    setenv("HOME", g_dir, 1);
+    setenv("TMPDIR", g_dir, 1);
+#endif
+}
+
+#define DEAD_A ".sked-recovery-2000000001.json" /* pids beyond any real one */
+#define DEAD_B ".sked-recovery-2000000002.json"
+#ifdef _WIN32
+#define COPY_CMD "type ${IN} > ${OUT}"
+#define SLOW_CMD "ping -n 30 127.0.0.1 > ${OUT} & rem ${IN}"
+#else
+#define COPY_CMD "cat ${IN} > ${OUT}"
+#define SLOW_CMD "sleep 30 ; cat ${IN} > ${OUT}"
+#endif
+
+int main(int argc, char **argv) {
+    char own[4096], keep[300];
+    const char *r;
+    if (argc < 2) { printf("usage: native-test <existing scratch directory>\n"); return 2; }
+    snprintf(g_dir, sizeof g_dir, "%s/n\xC3\xA4tive t\xC3\xABst", argv[1]);
+    use_dir();
+    recovery_own_path(own, sizeof own);
+    remove_utf8(own);
+    remove_utf8(in_dir(DEAD_A));
+    remove_utf8(in_dir(DEAD_B));
+    remove_utf8(in_dir(DEAD_B ".damaged"));
+
+    /* --- saving --- */
+    put(in_dir("a.txt"), "old");
+    r = call(cb_write_file, in_dir("a.txt"), "bmV3IHRleHQ=", NULL, NULL);
+    ok(strstr(r, "true") && holds(in_dir("a.txt"), "new text"), "write_file replaces the content");
+    snprintf(keep, sizeof keep, "a.txt.sked-tmp-%ld", own_pid());
+    ok(!exists(in_dir(keep)), "no temporary file is left behind");
+    r = call(cb_write_file, in_dir("missing-dir/a.txt"), "bmV3", NULL, NULL);
+    ok(strstr(r, "false") != NULL, "a failed save is reported as failed");
+    r = call(cb_write_file, in_dir("a.txt"), "", NULL, NULL);
+    ok(strstr(r, "true") && holds(in_dir("a.txt"), ""), "saving an empty file works");
+#ifndef _WIN32
+    {
+        struct stat st;
+        put(in_dir("mode.sh"), "x");
+        chmod(in_dir("mode.sh"), 0750);
+        if (stat(in_dir("mode.sh"), &st) == 0 && (st.st_mode & 07777) == 0750) {
+            call(cb_write_file, in_dir("mode.sh"), "bmV3", NULL, NULL);
+            ok(stat(in_dir("mode.sh"), &st) == 0 && (st.st_mode & 07777) == 0750, "saving keeps the file permissions");
+        } else {
+            printf("skip  file permissions: not supported by this file system\n");
+        }
+        remove(in_dir("link.txt"));
+        ok(symlink("mode.sh", in_dir("link.txt")) == 0, "(create a symbolic link)");
+        call(cb_write_file, in_dir("link.txt"), "dmlhIGxpbms=", NULL, NULL);
+        ok(lstat(in_dir("link.txt"), &st) == 0 && S_ISLNK(st.st_mode) && holds(in_dir("mode.sh"), "via link"),
+           "saving through a symbolic link keeps the link");
+        if (access("/dev/full", W_OK) == 0) {
+            r = call(cb_write_file, "/dev/full", "bmV3", NULL, NULL);
+            ok(strstr(r, "false") != NULL, "a full disk is reported as a failed save");
+        }
+    }
+#endif
+
+    /* --- recovery (the home directory has a non-ASCII name) --- */
+    put(in_dir(DEAD_A), "[{\"title\":\"one ] \\\" [\"}]");
+    put(in_dir(DEAD_B), "[{\"title\":\"cut off");
+    r = call(cb_recovery_claim, NULL, NULL, NULL, NULL);
+    ok(strstr(r, "one ]") && strstr(r, "\"kept\":1"), "claim returns the good buffers and counts the damaged file");
+    ok(!exists(in_dir(DEAD_A)), "a claimed file is deleted although the home path is non-ASCII");
+    ok(holds(own, "[{\"title\":\"one ] \\\" [\"}]"), "claimed buffers are already in this instance's own file");
+    ok(!exists(in_dir(DEAD_B)) && holds(in_dir(DEAD_B ".damaged"), "[{\"title\":\"cut off"),
+       "a damaged recovery file is set aside, not deleted");
+    r = call(cb_recovery_claim, NULL, NULL, NULL, NULL);
+    ok(strstr(r, "one ]") && strstr(r, "\"kept\":0") && exists(own), "claiming again finds them once and keeps the own file");
+    call(cb_recovery_store, "", NULL, NULL, NULL);
+    ok(!exists(own), "storing nothing deletes the own file");
+    r = call(cb_recovery_claim, NULL, NULL, NULL, NULL);
+    ok(strstr(r, "\"tabs\":[]") != NULL, "nothing comes back on the next launch");
+
+    /* --- run commands (the temp path contains a space) --- */
+    r = call(cb_run_filter, COPY_CMD, "abc", "0", "20");
+    ok(strstr(r, "\"code\":0") && strstr(r, "\"YWJj\""), "a run command works with a space in the temp path");
+    {
+        time_t t0 = time(NULL);
+        r = call(cb_run_filter, SLOW_CMD, "abc", "0", "1");
+        ok(strstr(r, "stopped after 1 seconds") && time(NULL) - t0 < 10, "a hanging run command is stopped after the timeout");
+    }
+    {
+        char *s = subst_paths("x ${IN} \"${OUT}\"", "/a b/in", "/a b/out");
+        ok(s && strcmp(s, "x \"/a b/in\" \"/a b/out\"") == 0, "paths are quoted unless already inside quotes");
+        free(s);
+        s = subst_paths("x ${IN}>${OUT}", "/t/in", "/t/out");
+        ok(s && strcmp(s, "x /t/in>/t/out") == 0, "plain paths stay unquoted");
+        free(s);
+    }
+#ifndef _WIN32
+    {
+        char out[256];
+        int code = dialog_with_name("printf %s ", "a'b $(echo HACKED) `id` \"c\".txt", "", out, sizeof out);
+        ok(code == 0 && strcmp(out, "a'b $(echo HACKED) `id` \"c\".txt") == 0,
+           "a file name cannot inject shell commands into the save dialog");
+    }
+#endif
+
+    printf("\n%d/%d native checks passed\n", checks - failures, checks);
+    return failures ? 1 : 0;
+}

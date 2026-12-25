@@ -8,7 +8,7 @@
 #                                into .\webui\ (used instead of the vendored
 #                                source when present — slightly faster builds)
 #   nmake /f NMAKEFILE run        build (if needed) and run sked.exe
-#   nmake /f NMAKEFILE test       run the tokenizer/grammar unit tests (needs node)
+#   nmake /f NMAKEFILE test       run the unit tests (the tokenizer/grammar ones need node)
 #   nmake /f NMAKEFILE clean      remove build outputs (keeps vendored/prebuilt WebUI)
 #   nmake /f NMAKEFILE distclean  remove build outputs and downloaded .\webui\
 #
@@ -56,7 +56,7 @@ WEBUI_INC = $(WEBUI_DIR)\include
 WEBUI_LIB = $(WEBUI_DIR)\webui-2-static.lib
 !ENDIF
 !ENDIF
-!IFDEF HAVE_PREBUILT
+!IF "$(HAVE_PREBUILT)" != ""
 !ELSE
 WEBUI_INC = $(WEBUI_SRC)\include
 WEBUI_LIB = $(BUILDDIR)\webui-2-static.lib
@@ -71,7 +71,7 @@ sked.exe: checkwebui src\main.c src\config.c src\config.h src\utf8file.h $(WEBUI
 checkwebui:
 	@if not exist "$(WEBUI_INC)\webui.h" (echo Error: no WebUI found - expected vendored snapshot in '$(WEBUI_SRC)\' or prebuilt release in '$(WEBUI_DIR)\'. & exit /b 1)
 
-!IFDEF HAVE_PREBUILT
+!IF "$(HAVE_PREBUILT)" != ""
 !ELSE
 # Flags mirror WebUI's own MSVC Makefile (civetweb, no TLS, websocket on);
 # /w silences warnings from the vendored third-party sources.
@@ -101,13 +101,19 @@ webui:
 run: sked.exe
 	.\sked.exe
 
-test:
+# (FORCE: a test\ folder exists, so nmake would call the target up-to-date)
+FORCE:
+
+test: FORCE
 	node test\run-tests.js
 	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
 	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config-test.obj" /c test\config-test.c
 	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config.obj" /c src\config.c
 	$(CC) /nologo "$(BUILDDIR)\config-test.obj" "$(BUILDDIR)\config.obj" /Fe"$(BUILDDIR)\config-test.exe"
 	@"$(BUILDDIR)\config-test.exe"
+	$(CC) /nologo /O2 /W3 /I"$(WEBUI_SRC)\include" /Fo"$(BUILDDIR)\native-test.obj" /c test\native-test.c
+	$(CC) /nologo "$(BUILDDIR)\native-test.obj" "$(BUILDDIR)\config.obj" /Fe"$(BUILDDIR)\native-test.exe" /link $(LIBS)
+	@"$(BUILDDIR)\native-test.exe" "$(BUILDDIR)"
 
 clean:
 	@if exist sked.exe del /q sked.exe

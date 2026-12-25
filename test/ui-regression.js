@@ -1,0 +1,226 @@
+/* ui-regression.js — UI checks for bugs that once existed. They only need a
+ * window running the editor against the dev server, so the same code runs
+ * under jsdom (test/dom-smoke.js) and in a real browser
+ * (test/ui-regression.html), where layout and scrolling are checked too.
+ *
+ * env: { ok(cond, description), launch() -> Promise<window of a new editor> } */
+(function (global) {
+  'use strict';
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  async function uiRegression(env) {
+    const ok = env.ok;
+    let w, d;
+    const q = s => d.querySelector(s);
+    const qa = s => Array.from(d.querySelectorAll(s));
+    const ta = () => q('.editor-surface.active textarea');
+    const key = (el, k, o) => {
+      const e = new w.KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, o));
+      el.dispatchEvent(e);
+      return e;
+    };
+    const ctrl = k => key(w, k, { ctrlKey: true });
+    const type = v => { ta().value = v; ta().dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const newTab = v => { ctrl('n'); type(v); };
+    const titles = () => qa('.tab .title').map(e => e.textContent);
+    const texts = () => qa('.editor-surface textarea').map(t => t.value);
+    const dirty = () => !!q('.tab.active .dirty');
+    const dialogs = () => qa('.sked-dialog').length;
+    const button = label => qa('.sked-dialog-buttons button').find(b => b.textContent === label);
+    const menu = async (name, cmd) => {
+      q('.menu[data-menu=' + name + '] > button').click();
+      await sleep(150);
+      q('.menu[data-menu=' + name + '] button[data-cmd="' + cmd + '"]').click();
+      await sleep(30);
+    };
+    const api = async (p, body) => (await w.fetch('/api/' + p,
+      body === undefined ? undefined : { method: 'POST', body: body })).json();
+    const start = async recovery => {
+      w = await env.launch();
+      await api('config/reset');
+      if (recovery) await api('recovery', JSON.stringify(recovery));
+      w = await env.launch();
+      d = w.document;
+    };
+
+    // --- a recovered buffer stays unsaved until it is saved ---
+    await start([{ title: 'rec.txt', path: null, text: 'recovered', encoding: 'UTF-8', eol: 'LF' }]);
+    type('recoveredx');
+    type('recovered');
+    ok(dirty(), 'recovered buffer stays unsaved after typing and deleting a character');
+    await sleep(900);
+    let rec = (await api('recovery')).data;
+    ok(rec && rec.length === 1 && rec[0].text === 'recovered', 'recovered buffer stays in the recovery store');
+
+    // --- undo reaches the recovery store ---
+    type('one');
+    await sleep(700); // quick edits would become one undo step
+    type('two');
+    await sleep(900);
+    ctrl('z');
+    await sleep(900);
+    rec = (await api('recovery')).data;
+    ok(rec && rec[0].text === 'one', 'undo is mirrored to the recovery store');
+
+    // --- closing tabs ---
+    await start();
+    newTab('A'); newTab('B'); newTab('C');
+    qa('.tab')[2].click();
+    ctrl('w');
+    await sleep(20);
+    key(button('OK'), 'w', { ctrlKey: true });
+    ctrl('q'); ctrl('n');
+    await sleep(20);
+    ok(dialogs() === 1 && qa('.tab').length === 4, 'shortcuts do nothing while a dialog is open');
+    button('OK').click();
+    await sleep(20);
+    ok(texts().indexOf('B') === -1 && texts().indexOf('A') !== -1 && texts().indexOf('C') !== -1,
+       'closing a tab removes that tab only');
+    ctrl('w');
+    await sleep(20);
+    let n = qa('.tab').length;
+    button('Cancel').focus();
+    key(button('Cancel'), 'Enter');
+    await sleep(20);
+    ok(!dialogs() && qa('.tab').length === n, 'Enter on the focused Cancel button cancels');
+    ctrl('w');
+    await sleep(20);
+    key(button('OK'), 'Enter');
+    await sleep(20);
+    ok(qa('.tab').length === n - 1, 'Enter on the OK button confirms');
+
+    // --- encodings and line endings survive open + save ---
+    await start();
+    let saved = null;
+    w.showSaveFilePicker = async () => ({ name: 'out.txt', createWritable: async () => ({
+      write: async b => { saved = Array.from(b); }, close: async () => {} }) });
+    const openRecent = async p => {
+      await api('recent/touch?path=' + encodeURIComponent(p));
+      q('.menu[data-menu=file] > button').click();
+      await sleep(200);
+      qa('#recent-list button').find(b => b.textContent === p).click();
+      await sleep(300);
+    };
+    const save = async () => { saved = null; ctrl('s'); await sleep(100); };
+    const latin1 = [0x63, 0x61, 0x66, 0xE9, 0x20, 0x6E, 0x61, 0xEF, 0x76, 0x65, 0x20, 0x80];
+    await openRecent('test/latin1.txt');
+    ok(ta().value === 'caf\u00E9 na\u00EFve \u20AC' && /Windows-1252/.test(q('#st-enc').textContent),
+       'a file that is not UTF-8 opens as Windows-1252');
+    ok(/not UTF-8/.test(q('#st-msg').textContent), 'the status bar says so');
+    n = qa('.tab').length;
+    await openRecent('test/latin1.txt');
+    ok(qa('.tab').length === n, 'opening the same file again switches to its tab');
+    await save();
+    ok(String(saved) === String(latin1), 'saving it writes the original bytes');
+    type('\u03BB');
+    await save();
+    ok(!saved && dialogs() === 1, 'a character it cannot store asks before converting');
+    button('Cancel').click();
+    await sleep(50);
+    ok(!saved && dirty(), 'Cancel does not save');
+    await save();
+    button('OK').click();
+    await sleep(100);
+    ok(String(saved) === '206,187' && !dirty(), 'OK saves as UTF-8');
+    const drop = async bytes => {
+      const e = new w.Event('drop', { bubbles: true, cancelable: true });
+      e.dataTransfer = { files: [{ name: 'd.txt', arrayBuffer: async () => new Uint8Array(bytes).buffer }] };
+      w.dispatchEvent(e);
+      await sleep(50);
+    };
+    const codes = s => Array.from(s).map(c => c.charCodeAt(0));
+    await drop(codes('a\nb\r\nc\nd'));
+    ok(/LF.*mixed/.test(q('#st-eol').textContent) && /mixed line endings/.test(q('#st-msg').textContent),
+       'mixed line endings are announced');
+    await save();
+    ok(String(saved) === String(codes('a\nb\nc\nd')), 'they become the most frequent one');
+    await drop(codes('a\rb\r'));
+    await save();
+    ok(String(saved) === String(codes('a\rb\r')), 'CR line endings are preserved');
+    const all = [];
+    for (let i = 0; i < 256; i++) if (i !== 13) all.push(i);
+    await drop(all);
+    await save();
+    ok(String(saved) === String(all), 'every byte value round-trips');
+
+    // --- line commands and Ctrl+Alt shortcuts ---
+    await api('selection', JSON.stringify(['0: Sort = sort-asc', '1: Down = sort-desc', '2: Reverse = reverse-lines',
+                                           '3: Up [Ctrl+Alt+G] = uppercase']));
+    const lines = async i => {
+      newTab('c\na\nb\nrest');
+      ta().setSelectionRange(0, 6);
+      q('.menu[data-menu=selection] > button').click();
+      await sleep(150);
+      q('button[data-cmd="sel:' + i + '"]').click();
+      return ta().value;
+    };
+    ok(await lines(0) === 'a\nb\nc\nrest', 'sorting whole lines keeps the final newline in place');
+    ok(await lines(1) === 'c\nb\na\nrest', 'descending too');
+    ok(await lines(2) === 'b\na\nc\nrest', 'reversing too');
+    ta().setSelectionRange(0, 1);
+    key(w, 'g', { ctrlKey: true, altKey: true });
+    ok(ta().value === 'B\na\nc\nrest' && !dialogs(), 'Ctrl+Alt+G runs the configured command, not Go To Line');
+
+    // --- find ---
+    newTab('needle x needle y needle');
+    ta().setSelectionRange(0, 6);
+    ctrl('f');
+    key(w, 'F3', { shiftKey: true });
+    ok(ta().selectionStart === 18, 'Find Previous wraps from a match at the start');
+    ta().setSelectionRange(0, 0);
+    key(q('#find-text'), 'Enter');
+    ok(ta().selectionStart === 0 && ta().selectionEnd === 6, 'Enter finds the first match');
+    const again = key(ta(), 'Enter');
+    ok(again.defaultPrevented && ta().selectionStart === 9, 'a second Enter finds the next one instead of typing');
+    ta().setSelectionRange(2, 2);
+    ok(!key(ta(), 'Enter').defaultPrevented, 'Enter types again once the caret was moved');
+    ctrl('h');
+    q('#replace-text').value = 'pin';
+    ta().setSelectionRange(0, 6);
+    key(q('#replace-text'), 'Enter');
+    key(ta(), 'Enter');
+    key(ta(), 'Enter');
+    ok(ta().value === 'pin x pin y pin' && d.activeElement === q('#find-text'),
+       'Enter replaces match by match, then returns to the find bar');
+    key(q('#find-text'), 'Escape');
+
+    // --- needs real layout ---
+    if (ta().clientHeight > 0) {
+      const long = 'x\n'.repeat(500) + 'needle\n' + 'x\n'.repeat(500);
+      const visible = () => {
+        const lh = parseFloat(w.getComputedStyle(ta()).lineHeight);
+        const y = 500 * lh - ta().scrollTop;
+        return y >= 0 && y < ta().clientHeight;
+      };
+      newTab(long);
+      ta().setSelectionRange(0, 0);
+      ta().scrollTop = 0;
+      q('#find-text').value = 'needle';
+      key(w, 'F3');
+      ok(visible(), 'Find scrolls to a match further down');
+      type('y'.repeat(3000) + 'needle');
+      ta().setSelectionRange(0, 0);
+      ta().scrollLeft = 0;
+      key(w, 'F3');
+      ok(ta().scrollLeft > 0, 'and sideways in a long line');
+
+      newTab(('word '.repeat(200) + '\n').repeat(3) + 'end');
+      await menu('format', 'wrap');
+      await sleep(100);
+      const rows = qa('.editor-surface.active .gl');
+      const total = rows.reduce((s, r) => s + r.offsetHeight, 0);
+      ok(rows.length === 4 && Math.abs(total + 8 - ta().scrollHeight) <= 2,
+         'line numbers follow wrapped lines in Plain Text (' + total + '+8 / ' + ta().scrollHeight + ')');
+      type(ta().value + '\nmore');
+      await sleep(100);
+      ok(qa('.editor-surface.active .gl').length === 5, 'also after typing');
+      await menu('format', 'wrap');
+      ok(qa('.editor-surface.active .gl').length === 0, 'and return to normal without word wrap');
+    }
+    ok(titles().length === qa('.editor-surface').length, 'every tab has exactly one editor');
+    await api('config/reset');
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = uiRegression;
+  else global.uiRegression = uiRegression;
+})(typeof window !== 'undefined' ? window : globalThis);

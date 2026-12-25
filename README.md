@@ -16,7 +16,10 @@ Sked is a portable text editor prototype:
   (custom per-tab
   undo history that survives tab switches), cut/copy/paste, find & replace,
   go-to-line, word wrap, time/date (F5), status bar with Ln/Col, encoding
-  (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF) preservation. Browser "AI"
+  (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF/CR) preservation. Files that are
+  not valid Unicode open as Windows-1252 and are saved back unharmed; files
+  with mixed line endings are saved with the most frequent one, which the
+  status bar announces. Browser "AI"
   popups on text selections (e.g. Edge's Rewrite with Copilot) are
   suppressed in the editor by default via the standard `writingsuggestions`
   attribute; **View → Selection Embellishment** allows them again (the
@@ -50,8 +53,9 @@ Sked is a portable text editor prototype:
   replacement); `${COL}` is replaced by the 0-based column of the selection
   start, and `${ARGS}` — if present — makes a small *Arguments:* dialog
   appear first, whose entered text is inserted verbatim. The command is
-  executed by `system()` with Sked's own directory as the current directory,
-  so tools placed next to the executable need no path. The output file must
+  executed by the shell with Sked's own directory as the current directory,
+  so tools placed next to the executable need no path; it is stopped after
+  `selectionTimeout` seconds. The two paths are put in quotes where needed. The output file must
   be valid UTF-8 without zero bytes and no larger than `selectionOutputLimit`
   bytes; a non-zero exit code, a missing output file or invalid output leaves
   the selection untouched and the status bar says why. The replacement — by a
@@ -172,27 +176,31 @@ indentSize = 2             # Tab/Shift-Tab indent: 2, 4 or 8 spaces
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
-selectionTimeout = 20     # reserved (run commands execute via system()
-                          # and are not currently interrupted)
+selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
-
-[selection]               # Selection menu commands, one per line, verbatim
-0: Convert to lowercase = lowercase
-1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
-3: Reverse = run rev ${IN} > ${OUT}
-                          # <id>: <Menu Name> [<Shortcut>] = <symbol>
-                          # symbols: lowercase, uppercase, titlecase,
-                          # trim-eol, trim, sort-asc, sort-desc, reverse-lines
-                          # or = run <command> with ${IN}, ${OUT}, and
-                          # optionally ${COL} and ${ARGS} (see above)
 selectionEmbellishment = false  # true allows the browser's selection
                                 # popups (e.g. Rewrite with Copilot)
 
+[selection]
+# Selection menu commands, one per line, verbatim:
+#   <id>: <Menu Name> [<Shortcut>] = <symbol>
+# symbols: lowercase, uppercase, titlecase,
+#   trim-eol, trim, sort-asc, sort-desc, reverse-lines
+# or = run <command> with ${IN}, ${OUT}, and
+#   optionally ${COL} and ${ARGS} (see above)
+0: Convert to lowercase = lowercase
+1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
+3: Reverse = run rev ${IN} > ${OUT}
+
 [recent]
-C:\Users\me\notes.scm     # Open Recent list, one path per line,
-C:\Users\me\todo.txt      # most recently used first (max 10)
+# Open Recent list, one path per line, most recently used first (max 10)
+C:\Users\me\notes.scm
+C:\Users\me\todo.txt
 ```
+
+In `[settings]` a `#` after a space starts a comment. In the other two
+sections a comment needs a line of its own.
 
 If you upgraded from a version that kept the recent list in
 `sked-recent.txt` next to the executable, those paths are imported once
@@ -214,6 +222,9 @@ browser is installed for WebUI to launch, `BROWSER=/bin/true SKED_PORT=9090
 node tools/devserver.js 8080     # no npm install needed
 # open http://localhost:8080/ui/
 ```
+
+The server accepts connections from this computer only, because its API can
+run the configured `run` commands.
 
 Opening/saving then uses the File System Access API in Chromium, or falls back
 to an `<input type=file>` picker and downloads in other browsers.
@@ -259,13 +270,16 @@ number forms, character literals, and pipe-quoted symbols).
 
 ```sh
 node test/run-tests.js     # 84 tokenizer/grammar checks, exits non-zero on failure
-make test                  # the above, plus the config-file C unit test (38 checks)
+make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
 `test/test.scm` is the visual-parity corpus (same constructs as the reference
 TextMate-Scheme screenshots); open it in the editor to compare.
 `test/dom-smoke.js` is an optional jsdom-based end-to-end UI test (dev tooling
-only; it needs `npm install jsdom` and a running dev server).
+only; it needs `npm install jsdom` and a running dev server). The checks in
+`test/ui-regression.js` are part of it and also run in a real browser: start
+the dev server and open `http://localhost:8080/test/ui-regression.html`.
+They reset the dev server's own settings, never `~/.skedrc`.
 
 ## Keyboard shortcuts
 

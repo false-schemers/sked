@@ -11,7 +11,7 @@
  *   # comment lines are allowed (they are rewritten when the editor
  *   # saves settings, but unknown keys are preserved)
  *   [settings]
- *   theme = scheme-light.css
+ *   theme = scheme-light.css     # a comment may follow a value
  *   fontSize = 14
  *   indentSize = 2
  *   wordWrap = false
