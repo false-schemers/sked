@@ -151,6 +151,23 @@ this code. MinGW also works: compile `src\main.c` together with
 `vendor\webui\src\webui.c` and `vendor\webui\src\civetweb\civetweb.c` per the
 flags in the Makefile, or use a prebuilt MinGW release via `-lwebui-2-static`.)
 
+### Packages
+
+`make package` (Linux, macOS) and `nmake /f NMAKEFILE package` (Windows) build
+Sked and pack it into `sked-<version>.tar.gz` or `sked-<version>.zip`. The
+version number comes from the file `VERSION`; change it there for a new
+release.
+
+A package needs no installation: unpack it anywhere, and start `sked` or
+`sked.exe` inside the `sked-<version>` folder. It contains the program, `ui/`,
+`grammars/`, `themes/`, the documentation and the licenses. Settings stay in
+your home directory (see below), so a newer version unpacked next to an older
+one uses the same settings. A web browser must be present. A package runs on
+the kind of system it was built on: the same processor type and, on Linux, a
+C library at least as new.
+
+### Running
+
 Run from the repository root (the app serves `ui/index.html` and discovers
 `grammars/` and `themes/` from the working directory):
 

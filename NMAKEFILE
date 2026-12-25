@@ -9,6 +9,8 @@
 #                                source when present — slightly faster builds)
 #   nmake /f NMAKEFILE run        build (if needed) and run sked.exe
 #   nmake /f NMAKEFILE test       run the unit tests (the tokenizer/grammar ones need node)
+#   nmake /f NMAKEFILE package    pack sked.exe and everything it needs to run into
+#                                sked-<version>.zip (the version is in .\VERSION)
 #   nmake /f NMAKEFILE clean      remove build outputs (keeps vendored/prebuilt WebUI)
 #   nmake /f NMAKEFILE distclean  remove build outputs and downloaded .\webui\
 #
@@ -60,6 +62,15 @@ WEBUI_LIB = $(WEBUI_DIR)\webui-2-static.lib
 !ELSE
 WEBUI_INC = $(WEBUI_SRC)\include
 WEBUI_LIB = $(BUILDDIR)\webui-2-static.lib
+!ENDIF
+
+# ---- Sked's version: the first word in .\VERSION ---------------------------
+# (nmake cannot read a value from a file or a command, only include a makefile)
+VERSION =
+!IF [(for /f %v in (VERSION) do @echo VERSION=%v) > "sked-version.tmp" 2>nul] == 0
+!INCLUDE "sked-version.tmp"
+!ENDIF
+!IF [del /q "sked-version.tmp" 2>nul]
 !ENDIF
 
 all: sked.exe
@@ -118,6 +129,34 @@ test: FORCE
 	$(CC) /nologo /O2 /w /D NDEBUG /D NO_CACHING /D NO_CGI /D USE_WEBSOCKET /D NO_SSL /I"$(WEBUI_SRC)\src\civetweb" /Fo"$(BUILDDIR)\civetweb-test.obj" /c $(WEBUI_SRC)\src\civetweb\civetweb.c
 	$(CC) /nologo "$(BUILDDIR)\webui-patch-test.obj" "$(BUILDDIR)\civetweb-test.obj" /Fe"$(BUILDDIR)\webui-patch-test.exe" /link $(LIBS)
 	@"$(BUILDDIR)\webui-patch-test.exe"
+
+# A folder that runs from anywhere: unzip, start sked.exe in it.
+# (tar.exe of Windows 10 1803+ writes zip files, too; full path, because a
+# GNU tar found first in PATH cannot. "if" makes nmake use the shell's own
+# mkdir and rmdir, not programs of that name, such as Git's.)
+PKG_ROOT = $(BUILDDIR)\package
+PKG      = $(PKG_ROOT)\sked-$(VERSION)
+
+package: sked.exe
+	@if "$(VERSION)" == "" (echo Error: .\VERSION is missing or empty. & exit /b 1)
+	@if exist "$(PKG_ROOT)" rmdir /s /q "$(PKG_ROOT)"
+	@if exist "sked-$(VERSION).zip" del /q "sked-$(VERSION).zip"
+	@if not exist "$(PKG)" mkdir "$(PKG)"
+	@copy /y sked.exe "$(PKG)" >nul
+	@copy /y README.md "$(PKG)" >nul
+	@copy /y LICENSE "$(PKG)" >nul
+	@copy /y VERSION "$(PKG)" >nul
+	@copy /y "$(WEBUI_SRC)\LICENSE" "$(PKG)\LICENSE-WebUI" >nul
+	@xcopy /e /i /q /y ui "$(PKG)\ui" >nul
+	@xcopy /e /i /q /y grammars "$(PKG)\grammars" >nul
+	@xcopy /e /i /q /y themes "$(PKG)\themes" >nul
+	@xcopy /e /i /q /y docs "$(PKG)\docs" >nul
+	"%SystemRoot%\System32\tar.exe" -a -cf "sked-$(VERSION).zip" -C "$(PKG_ROOT)" "sked-$(VERSION)"
+	@if exist "$(PKG_ROOT)" rmdir /s /q "$(PKG_ROOT)"
+	@echo Packed sked-$(VERSION).zip
+!IF "$(HAVE_PREBUILT)" != ""
+	@echo Note: built with the prebuilt WebUI in .\$(WEBUI_DIR)\, without Sked's patches to it.
+!ENDIF
 
 clean:
 	@if exist sked.exe del /q sked.exe

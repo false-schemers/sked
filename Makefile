@@ -7,6 +7,8 @@
 #                   source when present — slightly faster builds)
 #   make run        build (if needed) and run ./sked
 #   make test       run the unit tests (the tokenizer/grammar ones need node)
+#   make package    pack ./sked and everything it needs to run into
+#                   sked-<version>.tar.gz (the version is in ./VERSION)
 #   make clean      remove build outputs (keeps vendored/prebuilt WebUI)
 #   make distclean  remove build outputs and the downloaded ./webui/
 #
@@ -139,6 +141,31 @@ test:
 	$(CC) $(CFLAGS) -I$(WEBUI_SRC)/include -o $(BUILDDIR)/native-test test/native-test.c src/config.c
 	./$(BUILDDIR)/native-test $(BUILDDIR)
 
+# A folder that runs from anywhere: unpack, cd into it, ./sked
+# (tr: the working copy may have Windows line endings)
+VERSION := $(shell tr -d ' \r\n' < VERSION)
+PACKAGE := sked-$(VERSION)
+# keep the name of whoever builds the package out of the archive
+ifeq ($(PLATFORM),macos)
+  TAR_OWNER := --uid 0 --gid 0 --uname root --gname root
+else
+  TAR_OWNER := --owner=root:0 --group=root:0
+endif
+
+package: $(TARGET)
+	@if [ -z "$(VERSION)" ]; then echo "Error: ./VERSION is missing or empty."; exit 1; fi
+	rm -rf "$(BUILDDIR)/$(PACKAGE)" "$(PACKAGE).tar.gz"
+	mkdir -p "$(BUILDDIR)/$(PACKAGE)"
+	cp -R $(TARGET) ui grammars themes docs README.md LICENSE VERSION "$(BUILDDIR)/$(PACKAGE)/"
+	cp $(WEBUI_SRC)/LICENSE "$(BUILDDIR)/$(PACKAGE)/LICENSE-WebUI"
+	chmod -R u=rwX,go=rX "$(BUILDDIR)/$(PACKAGE)"
+	COPYFILE_DISABLE=1 tar $(TAR_OWNER) -czf "$(PACKAGE).tar.gz" -C "$(BUILDDIR)" "$(PACKAGE)"
+	rm -rf "$(BUILDDIR)/$(PACKAGE)"
+	@echo "Packed $(PACKAGE).tar.gz"
+ifneq ($(HAVE_PREBUILT),)
+	@echo "Note: built with the prebuilt WebUI in ./$(WEBUI_DIR)/, without Sked's patches to it."
+endif
+
 clean:
 	rm -f $(TARGET)
 	rm -rf $(BUILDDIR)
@@ -146,4 +173,4 @@ clean:
 distclean: clean
 	rm -rf "$(WEBUI_DIR)" webui.zip
 
-.PHONY: all check-webui webui run test clean distclean
+.PHONY: all check-webui webui run test package clean distclean
