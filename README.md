@@ -67,6 +67,14 @@ Sked is a portable text editor prototype:
   menu opens, without a restart. Menus never steal the editor's keyboard
   focus, so the selection highlight stays visible while a menu is pulled
   down or used.
+- **Clickable status bar** (as in VS Code): `Ln, Col` opens Go To Line;
+  the character count, language, font size, theme and gear icons open the
+  Selection, Language, Format, Theme and View menus; `Spaces` sets the
+  indentation. Language, Format and Theme are found only here: if the status
+  bar is hidden, View → Status Bar brings it back. The encoding and line ending indicators choose how the file
+  will be saved: UTF-8 with or without BOM, UTF-16 LE/BE, Windows-1252;
+  CRLF, LF or CR. Changing them marks the file as unsaved. In a narrow
+  window the less important indicators are hidden.
 - **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at
   the caret (brackets inside strings, `|pipe-quoted symbols|` and comments
   are ignored — vertical bars act as double quotes for symbols; unmatched
@@ -74,7 +82,7 @@ Sked is a portable text editor prototype:
   `Ctrl+Shift+]` selects to the matching bracket (`Ctrl+]` jumps there and
   back), and Tab/Shift-Tab
   indent/dedent the selected lines by a configurable width (2 spaces by
-  default — Format menu).
+  default — `Spaces` in the status bar).
 - **Language-sensitive double-click**: in Scheme mode, double-clicking a
   symbol, number, boolean or character literal selects the whole atom as the
   grammar tokenizes it (`string->number`, `#x17`, `#\newline`...), and
@@ -110,7 +118,7 @@ Sked is a portable text editor prototype:
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
-| `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu. |
+| `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
 | `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
 | `test/` | Node unit tests for the engine + grammar, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
@@ -182,7 +190,7 @@ but unknown keys are preserved). Help → About shows the exact path.
 [settings]
 theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
 fontSize = 14              # editor font size in pixels (8..40)
-indentSize = 2             # Tab/Shift-Tab indent: 2, 4 or 8 spaces
+indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
@@ -299,7 +307,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab · `Tab`/`Shift+Tab`
-indent/dedent selection by `indentSize` spaces (2/4/8, Format menu);
+indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status bar);
 `Tab` without a selection inserts the same number of spaces.
 
 ## Known prototype limits (honest list)

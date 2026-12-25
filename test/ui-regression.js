@@ -144,6 +144,93 @@
     await save();
     ok(String(saved) === String(all), 'every byte value round-trips');
 
+    // --- clickable status bar ---
+    const bar = name => q('#statusbar .menu[data-menu=' + name + ']');
+    const labels = m => Array.from(m.querySelectorAll('.menu-dropdown button')).map(b => b.className + ':' + b.textContent);
+    const pick = async (name, cmd) => {
+      bar(name).querySelector('button').click();
+      await sleep(100);
+      bar(name).querySelector('button[data-cmd="' + cmd + '"]').click();
+      await sleep(30);
+    };
+    await drop(codes('a\r\nb'));
+    await save();
+    ok(!dirty(), 'a saved file is clean');
+    await pick('eol', 'eol:LF');
+    ok(dirty() && /LF/.test(q('#st-eol').textContent), 'choosing other line endings makes the file unsaved');
+    await pick('eol', 'eol:CRLF');
+    ok(!dirty(), 'choosing the old ones again makes it clean');
+    await pick('eol', 'eol:LF');
+    await save();
+    ok(String(saved) === String(codes('a\nb')) && !dirty(), 'the chosen line endings are saved');
+    for (const [name, bytes] of [['UTF-8 BOM', [0xEF, 0xBB, 0xBF, 0xC3, 0xA9]], ['UTF-16 LE BOM', [0xFF, 0xFE, 0xE9, 0]],
+                                 ['UTF-16 BE BOM', [0xFE, 0xFF, 0, 0xE9]], ['Windows-1252', [0xE9]], ['UTF-8', [0xC3, 0xA9]]]) {
+      type('\u00E9');
+      await pick('encoding', 'enc:' + name);
+      await save();
+      ok(String(saved) === String(bytes) && q('#st-enc').textContent === name && !dirty(), 'saves as ' + name);
+    }
+    type('\u03BB');
+    await pick('encoding', 'enc:Windows-1252');
+    ok(/cannot store/.test(q('#st-msg').textContent), 'an encoding that cannot store the text is announced');
+    await pick('encoding', 'enc:UTF-8');
+    await drop(codes('a\nb\r\nc\nd'));
+    await pick('eol', 'eol:LF');
+    ok(dirty() && !/mixed/.test(q('#st-eol').textContent), 'mixed line endings can be made uniform');
+    ctrl('n');
+    await pick('eol', 'eol:CR');
+    ok(!dirty(), 'an empty new buffer does not become unsaved');
+    type('x');
+    for (const name of ['selection', 'view']) {
+      const top = q('#menubar .menu[data-menu=' + name + ']');
+      top.querySelector('button').click();
+      await sleep(100);
+      const a = labels(top).join('|');
+      bar(name).querySelector('button').click();
+      await sleep(100);
+      ok(a && a === labels(bar(name)).join('|') && qa('.menu.open').length === 1, 'the status bar has the ' + name + ' menu');
+    }
+    ok(['format', 'language', 'theme'].every(n => bar(n) && !q('#menubar [data-menu=' + n + ']')),
+       'the Format, Language and Theme menus are in the status bar only');
+    key(ta(), 'Escape');
+    ok(!q('.menu.open'), 'Escape closes a menu');
+    await pick('indent', 'indent:1');
+    type('a\nb');
+    ta().setSelectionRange(0, 3);
+    key(ta(), 'Tab');
+    const indented = ta().value;
+    key(ta(), 'Tab', { shiftKey: true });
+    ok(indented === ' a\n b' && ta().value === 'a\nb', 'Tab and Shift+Tab can use a single space');
+    await sleep(100);
+    const cfgIndent = (await api('config')).settings.indentSize;
+    const restarted = await env.launch();
+    ok(cfgIndent === '1' && restarted.document.getElementById('st-indent').textContent === 'Spaces: 1',
+       'and it is remembered after a restart');
+    w = restarted;
+    d = w.document;
+    newTab('x');
+    await pick('indent', 'indent:8');
+    ok(q('#st-indent').textContent === 'Spaces: 8', 'the indentation indicator sets it');
+    await pick('language', 'lang:scheme');
+    ok(/Scheme/.test(q('#st-lang').textContent), 'the language indicator sets the language');
+    await pick('format', 'fontbigger');
+    ok(q('#st-font').textContent === '15 px', 'the font size indicator follows');
+    await pick('format', 'fontsmaller');
+    q('#st-pos').click();
+    ok(dialogs() === 1, 'Ln/Col opens Go To Line');
+    button('Cancel').click();
+    await sleep(30);
+    if (q('#st-view').offsetWidth) { // with layout only
+      for (const m of qa('#statusbar .menu')) {
+        m.querySelector('button').click();
+        await sleep(100);
+        const r = m.querySelector('.menu-dropdown').getBoundingClientRect();
+        ok(r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= w.innerWidth + 1 &&
+           r.bottom <= m.getBoundingClientRect().top + 1, 'the ' + m.dataset.menu + ' menu opens upwards inside the window');
+      }
+      key(ta(), 'Escape');
+    }
+
     // --- line commands and Ctrl+Alt shortcuts ---
     await api('selection', JSON.stringify(['0: Sort = sort-asc', '1: Down = sort-desc', '2: Reverse = reverse-lines',
                                            '3: Up [Ctrl+Alt+G] = uppercase']));
@@ -317,6 +404,16 @@
       ok(qa('.editor-surface.active .gl').length === 0, 'and return to normal without word wrap');
     }
     ok(titles().length === qa('.editor-surface').length, 'every tab has exactly one editor');
+    while (q('.tab')) {
+      ctrl('w');
+      await sleep(30);
+      if (dialogs()) { button('OK').click(); await sleep(30); }
+    }
+    ok(q('#statusbar').classList.contains('no-tab'), 'without a tab its indicators are hidden');
+    await pick('view', 'linenumbers');
+    bar('view').querySelector('button').click();
+    ok(!bar('view').querySelector('[data-cmd=linenumbers]').className, 'but the settings can still be changed');
+    key(w, 'Escape');
     await api('config/reset');
   }
 

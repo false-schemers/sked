@@ -13,8 +13,9 @@
 <!-- Runs test/ui-regression.js in this browser. Start the dev server, then
      open http://localhost:8080/test/ui-regression.html -->
 <h1 id="result">Running…</h1>
-<div id="log"></div>
+<!-- above the log: browsers stop drawing a frame that is scrolled out of view -->
 <div id="stage"></div>
+<div id="log"></div>
 <script src="ui-regression.js"></script>
 <script>
 (async function () {

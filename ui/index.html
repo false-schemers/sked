@@ -77,22 +77,6 @@
         <button data-cmd="selectstring">Select String or |Symbol| <span class="shortcut">Ctrl+Shift+[</span></button>
       </div>
     </div>
-    <div class="menu" data-menu="format">
-      <button type="button">Format</button>
-      <div class="menu-dropdown">
-        <button data-cmd="wrap">Word Wrap</button>
-        <button data-cmd="fontbigger">Bigger Font <span class="shortcut">Ctrl+=</span></button>
-        <button data-cmd="fontsmaller">Smaller Font <span class="shortcut">Ctrl+-</span></button>
-      </div>
-    </div>
-    <div class="menu" data-menu="language">
-      <button type="button">Language</button>
-      <div class="menu-dropdown"></div>
-    </div>
-    <div class="menu" data-menu="theme">
-      <button type="button">Theme</button>
-      <div class="menu-dropdown"></div>
-    </div>
     <div class="menu" data-menu="view">
       <button type="button">View</button>
       <div class="menu-dropdown">
@@ -129,12 +113,43 @@
   <div id="dialog-veil" tabindex="-1" style="display:none"></div>
 
   <div id="statusbar">
-    <div class="cell" id="st-pos">Ln 1, Col 1</div>
-    <div class="cell" id="st-len">0 characters</div>
-    <div class="cell" id="st-lang">Plain Text</div>
-    <div class="cell" id="st-eol">Unix (LF)</div>
-    <div class="cell" id="st-enc">UTF-8</div>
-    <div class="cell" id="st-msg"></div>
+    <!-- Messages on the left, clickable indicators on the right. The .menu
+         items work exactly like those of the menu bar: see MENU_BUILDERS in
+         app.js, which fills both. -->
+    <div id="st-msg"></div>
+    <button type="button" class="needs-tab" id="st-pos" data-cmd="goto" title="Go To Line (Ctrl+G)">Ln 1, Col 1</button>
+    <div class="menu needs-tab" data-menu="selection">
+      <button type="button" id="st-len" title="Selection">0 characters</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu needs-tab" data-menu="indent">
+      <button type="button" id="st-indent" title="Indentation">Spaces: 2</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu needs-tab" data-menu="encoding">
+      <button type="button" id="st-enc" title="Encoding the file is saved in">UTF-8</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu needs-tab" data-menu="eol">
+      <button type="button" id="st-eol" title="Line endings the file is saved with">Unix (LF)</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu needs-tab" data-menu="language">
+      <button type="button" id="st-lang" title="Language">Plain Text</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu" data-menu="format">
+      <button type="button" id="st-font" title="Font size and word wrap">14 px</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu" data-menu="theme">
+      <button type="button" id="st-theme" title="Theme"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu" data-menu="view">
+      <button type="button" id="st-view" title="View settings"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(0 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(45 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(90 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(135 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(180 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(225 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(270 8 8)"/><rect x="7" y="0.8" width="2" height="3" rx="0.5" transform="rotate(315 8 8)"/></g><circle cx="8" cy="8" r="3.9" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <div class="menu-dropdown"></div>
+    </div>
   </div>
 
   <!-- WebUI injects its bridge at /webui.js in the native app — root-absolute

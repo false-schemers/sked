@@ -58,7 +58,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(pre.innerHTML.indexOf('tok-comment') !== -1, 'comments colored');
   ok(pre.innerHTML.indexOf('tok-constant-language-boolean-true') !== -1, '#t distinctly scoped');
   ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'status bar shows Scheme grammar');
-  ok(q('#statusbar').children.length === 6, 'status bar cells present');
+  ok(q('#statusbar').children.length === 10, 'status bar message and indicators present');
   ok(q('#st-pos').textContent === 'Ln 1, Col 1', 'Ln/Col starts at 1,1');
   ok(doc.title.indexOf('untitled-1') === 0, 'document title set');
 
@@ -255,7 +255,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   fmtBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
   const indentItems = [...q('.menu[data-menu=format] .menu-dropdown').querySelectorAll('button')].filter(b => /Indent: \d/.test(b.textContent));
-  ok(indentItems.length === 3, 'Format menu offers Indent: 2/4/8 (' + indentItems.map(b => b.textContent).join(', ') + ')');
+  ok(indentItems.length === 4, 'Format menu offers Indent: 1/2/4/8 (' + indentItems.map(b => b.textContent).join(', ') + ')');
   // switch to 4 and verify Tab now inserts 4 spaces
   indentItems.find(b => /4/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);

@@ -147,7 +147,7 @@ static void save(void) {
           "#   theme        file name of a stylesheet in themes/\n"
           "#                (scheme-light.css, scheme-dark.css, ...)\n"
           "#   fontSize     editor font size in pixels (8..40)\n"
-          "#   indentSize   spaces per indent for Tab/Shift-Tab (2, 4 or 8)\n"
+          "#   indentSize   spaces per indent for Tab/Shift-Tab (1, 2, 4 or 8)\n"
           "#   wordWrap     true | false\n"
           "#   lineNumbers  true | false\n"
           "#   statusBar    true | false\n"

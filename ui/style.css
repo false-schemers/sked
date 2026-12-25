@@ -68,6 +68,9 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .menu-dropdown button .shortcut { color: #888; }
 .menu-dropdown button:hover .shortcut { color: #eee; }
 .menu-dropdown .sep { height: 1px; background: var(--ui-border); margin: 2px 4px; }
+/* the mark stays next to its label, a shortcut at the right edge */
+.menu-dropdown .check, .menu-dropdown .radio, .menu-dropdown .radio-off { justify-content: flex-start; gap: 6px; }
+.menu-dropdown .check .shortcut { margin-left: auto; }
 .menu-dropdown .check::before { content: "✓ "; }
 .menu-dropdown .radio::before { content: "◉ "; }
 .menu-dropdown .radio-off::before { content: "○ "; }
@@ -279,13 +282,28 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
 #statusbar {
   display: flex; gap: 0; background: var(--ui-bg);
   border-top: 1px solid var(--ui-border); flex: 0 0 auto;
-  user-select: none; font-size: 12px;
+  user-select: none; font-size: 12px; height: 27px;
 }
-#statusbar .cell {
-  padding: 2px 10px; border-right: 1px solid var(--ui-border);
-  white-space: nowrap;
+#st-msg {
+  flex: 1 1 0; min-width: 0; padding: 0 10px; line-height: 26px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#statusbar .cell:last-child { border-right: 0; flex: 1; }
+#statusbar > button, #statusbar .menu > button {
+  display: flex; align-items: center; height: 100%;
+  border: 0; background: transparent; padding: 0 8px;
+  font: inherit; color: inherit; cursor: pointer; white-space: nowrap;
+}
+#statusbar > button:hover, #statusbar .menu > button:hover,
+#statusbar .menu.open > button { background: #d8d8d8; }
+#statusbar.no-tab .needs-tab { display: none; }
+/* menus open upwards, their right edges aligned with the indicator
+   (placeStatusMenu() in app.js keeps them inside a narrow window) */
+#statusbar .menu-dropdown {
+  top: auto; bottom: 100%; left: auto; right: 0;
+  font-size: 13px; max-height: calc(100vh - 40px); overflow-y: auto;
+}
+@media (max-width: 720px) { #statusbar [data-menu=selection] { display: none; } }
+@media (max-width: 560px) { #statusbar [data-menu=indent], #statusbar [data-menu=eol] { display: none; } }
 
 /* --- dark theme adjustments for the chrome --- */
 body.dark {
@@ -293,6 +311,8 @@ body.dark {
   --ui-active: #1e1e1e; --gutter-bg: #252525; --gutter-text: #858585;
 }
 body.dark .menu > button:hover, body.dark .menu.open > button { background: #444; }
+body.dark #statusbar > button:hover, body.dark #statusbar .menu > button:hover,
+body.dark #statusbar .menu.open > button { background: #444; }
 body.dark .menu-dropdown { background: #333; }
 body.dark .menu-submenu { background: #333; }
 body.dark .menu-dropdown button .shortcut, body.dark #recent-btn .shortcut { color: #9a9a9a; }

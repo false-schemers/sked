@@ -35,6 +35,7 @@
     selectionOutputLimit: 1048576,
     indentSize: 2
   };
+  var INDENT_SIZES = [1, 2, 4, 8]; // what indentSize can be
   var findState = { visible: false, withReplace: false };
 
   var EMPTY_STATE = { stack: [] };
@@ -50,6 +51,7 @@
   function saveSettings() {
     try { localStorage.setItem('sked.settings', JSON.stringify(settings)); } catch (e) {}
     persistBackendSettings();
+    updateSettingsStatus();
   }
 
   /* ---- backend config file (~/.skedrc): settings as strings ---- */
@@ -65,7 +67,7 @@
     }
     if (key === 'indentSize') {
       var m = parseInt(raw, 10);
-      return (m === 2 || m === 4 || m === 8) ? m : undefined;
+      return INDENT_SIZES.indexOf(m) !== -1 ? m : undefined;
     }
     if (key === 'selectionTimeout') {
       var t = parseInt(raw, 10);
@@ -171,6 +173,16 @@
 
   function eolName(eol) {
     return eol === 'CRLF' ? 'Windows (CRLF)' : eol === 'CR' ? 'Old Mac (CR)' : 'Unix (LF)';
+  }
+
+  function encodingName(tab) {
+    return tab.encoding + (tab.bom ? ' BOM' : '');
+  }
+
+  // How the text is stored in the file. Changing it is a change to the file,
+  // even though the text itself stays the same.
+  function fileFormat(tab) {
+    return encodingName(tab) + '|' + tab.eol + (tab.mixedEol ? '|mixed' : '');
   }
 
   // What the user should know about a freshly opened file, or ''.
@@ -286,6 +298,8 @@
       bracketMatch: null,
       jumpBack: null
     };
+
+    tab.savedFormat = fileFormat(tab);
 
     // --- DOM: gutter + (pre + textarea) ---
     var surface = document.createElement('div');
@@ -498,9 +512,14 @@
     applyUndoState(tab, tab.undoStack[tab.undoPos]);
   }
 
+  function isDirty(tab) {
+    if (tab.savedText === null || tab.textarea.value !== tab.savedText) return true;
+    // an empty new buffer has nothing to lose, whatever its format
+    return !!(tab.path || tab.handle || tab.savedText) && fileFormat(tab) !== tab.savedFormat;
+  }
   function updateDirty(tab) {
     var was = tab.dirty;
-    tab.dirty = tab.savedText === null || tab.textarea.value !== tab.savedText;
+    tab.dirty = isDirty(tab);
     if (was !== tab.dirty) { renderTabBar(); updateTitle(); }
   }
 
@@ -1192,7 +1211,8 @@
   // text: what was written to the file (default: the current content)
   function markClean(tab, text) {
     tab.savedText = text === undefined ? tab.textarea.value : text;
-    tab.dirty = tab.textarea.value !== tab.savedText;
+    tab.savedFormat = fileFormat(tab);
+    tab.dirty = isDirty(tab);
     renderTabBar();
     updateTitle();
     scheduleRecoverySync(); // saved work drops out of the recovery store
@@ -1232,6 +1252,7 @@
     // gutter in exact vertical lock-step (see style.css).
     document.documentElement.style.setProperty('--editor-line-height',
       Math.round(settings.fontSize * 1.35) + 'px');
+    updateSettingsStatus();
   }
 
   // Change the font size, keeping the text at height clientY (default: the
@@ -1413,8 +1434,16 @@
     }
   }
 
+  // The indicators that show settings rather than the active tab.
+  function updateSettingsStatus() {
+    document.getElementById('st-indent').textContent = 'Spaces: ' + settings.indentSize;
+    document.getElementById('st-font').textContent = settings.fontSize + ' px';
+    document.getElementById('st-theme').title = 'Theme: ' + settings.theme.replace(/\.css$/i, '');
+  }
+
   function updateStatus() {
     var tab = activeTab;
+    document.getElementById('statusbar').classList.toggle('no-tab', !tab);
     if (!tab) {
       var ids = ['st-pos', 'st-len', 'st-lang', 'st-eol', 'st-enc'];
       for (var i = 0; i < ids.length; i++) document.getElementById(ids[i]).textContent = '';
@@ -1432,7 +1461,7 @@
     if (tab.hlDisabled) langName += ' (coloring off: large file)';
     document.getElementById('st-lang').textContent = langName;
     document.getElementById('st-eol').textContent = eolName(tab.eol) + (tab.mixedEol ? ', mixed' : '');
-    document.getElementById('st-enc').textContent = tab.encoding + (tab.bom ? ' BOM' : '');
+    document.getElementById('st-enc').textContent = encodingName(tab);
     updateBracketMatch(tab);
   }
 
@@ -1808,7 +1837,7 @@
 
   // Tab: indent selection (or insert spaces without one);
   // Shift+Tab: dedent selection (or the current line). Width is
-  // settings.indentSize (Format menu, default 2).
+  // settings.indentSize (status bar, default 2).
   function handleTabKey(tab, shift) {
     var ta = tab.textarea;
     var indent = new Array(settings.indentSize + 1).join(' ');
@@ -1871,7 +1900,39 @@
 
   /* ================= menus ================= */
 
+  // One builder per data-menu name; menus without one are fixed in index.html.
+  // The menu bar and the status bar share them.
+  var MENU_BUILDERS = {
+    file: function () { buildNewMenu(); buildRecentMenu(); },
+    selection: function (menu) {
+      buildSelectionMenu(menu);
+      refreshSelectionCommands().then(function () {
+        if (!menu.classList.contains('open')) return;
+        buildSelectionMenu(menu);
+        placeStatusMenu(menu);
+      });
+    },
+    format: buildFormatMenu,
+    language: buildLanguageMenu,
+    theme: buildThemeMenu,
+    view: buildViewMenu,
+    indent: buildIndentMenu,
+    encoding: buildEncodingMenu,
+    eol: buildEolMenu
+  };
+
+  // Status bar menus grow to the left: push one back that would leave the
+  // window there.
+  function placeStatusMenu(menu) {
+    if (!menu.closest('#statusbar')) return;
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.style.right = '';
+    var left = dd.getBoundingClientRect().left;
+    if (left < 2) dd.style.right = (left - 2) + 'px';
+  }
+
   function initMenus() {
+    var bars = [document.getElementById('menubar'), document.getElementById('statusbar')];
     // Clicking menu buttons and items must NOT move focus out of the
     // editor: Chromium stops painting a textarea's ::selection the moment
     // it blurs, so pulling down a menu used to make the selection
@@ -1879,8 +1940,10 @@
     // the highlight layer, not in the textarea). Preventing mousedown's
     // default keeps keyboard focus — and the visible selection — in the
     // editor while menus are opened and used.
-    document.getElementById('menubar').addEventListener('mousedown', function (e) {
-      if (e.target && e.target.closest && e.target.closest('button')) e.preventDefault();
+    bars.forEach(function (bar) {
+      bar.addEventListener('mousedown', function (e) {
+        if (e.target && e.target.closest && e.target.closest('button')) e.preventDefault();
+      });
     });
     var menus = document.querySelectorAll('.menu');
     menus.forEach(function (menu) {
@@ -1890,18 +1953,10 @@
         var wasOpen = menu.classList.contains('open');
         closeMenus();
         if (!wasOpen) {
-          if (menu.dataset.menu === 'language') buildLanguageMenu(menu);
-          if (menu.dataset.menu === 'theme') buildThemeMenu(menu);
-          if (menu.dataset.menu === 'format') buildFormatMenu(menu);
-          if (menu.dataset.menu === 'view') buildViewMenu(menu);
-          if (menu.dataset.menu === 'selection') {
-            buildSelectionMenu(menu);
-            refreshSelectionCommands().then(function () {
-              if (menu.classList.contains('open')) buildSelectionMenu(menu);
-            });
-          }
-          if (menu.dataset.menu === 'file') { buildNewMenu(); buildRecentMenu(); }
+          var build = MENU_BUILDERS[menu.dataset.menu];
+          if (build) build(menu);
           menu.classList.add('open');
+          placeStatusMenu(menu);
         }
       });
     });
@@ -1915,12 +1970,14 @@
       }
     });
     document.addEventListener('click', closeMenus);
-    document.getElementById('menubar').addEventListener('click', function (e) {
-      var cmd = e.target.closest && e.target.closest('button[data-cmd]');
-      if (cmd) {
-        closeMenus();
-        runCommand(cmd.dataset.cmd);
-      }
+    bars.forEach(function (bar) {
+      bar.addEventListener('click', function (e) {
+        var cmd = e.target.closest && e.target.closest('button[data-cmd]');
+        if (cmd) {
+          closeMenus();
+          runCommand(cmd.dataset.cmd);
+        }
+      });
     });
   }
 
@@ -1930,6 +1987,59 @@
       var h = document.getElementById(id + '-host');
       if (h) h.classList.remove('open'); // submenu state resets with the menu
     });
+  }
+
+  function addRadio(dd, cmd, label, on) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.cmd = cmd;
+    b.className = on ? 'radio' : 'radio-off';
+    b.textContent = label;
+    dd.appendChild(b);
+  }
+
+  function addIndentItems(dd) {
+    INDENT_SIZES.forEach(function (n) {
+      addRadio(dd, 'indent:' + n, 'Indent: ' + n + (n === 1 ? ' space' : ' spaces'), settings.indentSize === n);
+    });
+  }
+
+  function buildIndentMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    addIndentItems(dd);
+  }
+
+  // UTF-16 always gets its BOM: without one the file could not be recognized
+  // when it is opened again.
+  var ENCODINGS = ['UTF-8', 'UTF-8 BOM', 'UTF-16 LE BOM', 'UTF-16 BE BOM', 'Windows-1252'];
+
+  function buildEncodingMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    ENCODINGS.forEach(function (name) {
+      addRadio(dd, 'enc:' + name, name, !!activeTab && encodingName(activeTab) === name);
+    });
+  }
+
+  function buildEolMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    ['CRLF', 'LF', 'CR'].forEach(function (eol) {
+      addRadio(dd, 'eol:' + eol, eolName(eol),
+               !!activeTab && !activeTab.mixedEol && activeTab.eol === eol);
+    });
+  }
+
+  // The file format of the tab was changed from the status bar.
+  function formatChanged(tab, before) {
+    updateDirty(tab);
+    updateStatus();
+    scheduleRecoverySync();
+    if (fileFormat(tab) === before) return;
+    var lossy = tab.encoding === 'Windows-1252' && encodeCp1252(tab.textarea.value) === null;
+    setMessage(lossy ? 'Windows-1252 cannot store some of these characters — saving will offer UTF-8 instead'
+                     : 'Will be saved as ' + encodingName(tab) + ', ' + eolName(tab.eol));
   }
 
   function buildLanguageMenu(menu) {
@@ -2008,9 +2118,7 @@
     add('fontbigger', 'Bigger Font', '', 'Ctrl+=');
     add('fontsmaller', 'Smaller Font', '', 'Ctrl+-');
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
-    [2, 4, 8].forEach(function (n) {
-      add('indent:' + n, 'Indent: ' + n + ' spaces', settings.indentSize === n ? 'radio' : 'radio-off');
-    });
+    addIndentItems(dd);
   }
 
   /* ================= unsaved-buffer recovery ================= */
@@ -2395,8 +2503,9 @@
 
   function runCommand(cmd) {
     var tab = activeTab;
-    if (!tab && ['new', 'open', 'about', 'selembell', 'exit'].indexOf(cmd) === -1 &&
-        cmd.indexOf('theme:') !== 0 && cmd.indexOf('recent:') !== 0 &&
+    if (!tab && ['new', 'open', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
+                 'linenumbers', 'statusbar'].indexOf(cmd) === -1 &&
+        cmd.indexOf('theme:') !== 0 && cmd.indexOf('indent:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
     if (cmd.indexOf('sel:') === 0) { runSelectionCommand(parseInt(cmd.slice(4), 10)); return; }
@@ -2415,6 +2524,18 @@
       var v = cmd.slice(5);
       tab.grammarOverride = v === 'auto' ? null : v;
       rehighlight(tab, true);
+      return;
+    }
+    if (cmd.indexOf('enc:') === 0 || cmd.indexOf('eol:') === 0) {
+      var before = fileFormat(tab), to = cmd.slice(4);
+      if (cmd.indexOf('eol:') === 0) {
+        tab.eol = to;
+        tab.mixedEol = false; // saving writes this one everywhere
+      } else {
+        tab.bom = / BOM$/.test(to);
+        tab.encoding = to.replace(/ BOM$/, '');
+      }
+      formatChanged(tab, before);
       return;
     }
     if (cmd.indexOf('theme:') === 0) {
@@ -2498,6 +2619,7 @@
             (mod && /^[^acvxyz]$/i.test(e.key))) e.preventDefault();
         return;
       }
+      if (e.key === 'Escape' && document.querySelector('.menu.open')) { e.preventDefault(); closeMenus(); return; }
       if (runSelectionShortcut(e)) { e.preventDefault(); return; }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); cmdNew(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); cmdOpen(); }
