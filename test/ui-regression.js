@@ -38,6 +38,7 @@
     const start = async recovery => {
       w = await env.launch();
       await api('config/reset');
+      w.localStorage.removeItem('sked.settings');
       if (recovery) await api('recovery', JSON.stringify(recovery));
       w = await env.launch();
       d = w.document;
@@ -203,6 +204,59 @@
       ta().scrollLeft = 0;
       key(w, 'F3');
       ok(ta().scrollLeft > 0, 'and sideways in a long line');
+
+      // text, line numbers and textarea must sit at the same position
+      const offsets = () => {
+        const row = i => q('.editor-surface.active pre .l:nth-child(' + (i + 1) + ')').getBoundingClientRect();
+        const box = ta().getBoundingClientRect();
+        const gut = q('.editor-surface.active .gutter-rows').getBoundingClientRect();
+        return [row(0).top - (box.top + 4 - ta().scrollTop), row(0).left - (box.left + 8 - ta().scrollLeft),
+                gut.top - (box.top + 4 - ta().scrollTop)].map(v => Math.round(v * 10) / 10 + 0);
+      };
+      // rendered frames, not time: a background page draws rarely
+      const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(r => w.requestAnimationFrame(r)); };
+      q('.menu[data-menu=file] > button').click();
+      await sleep(150);
+      q('button[data-cmd="new:scheme"]').click();
+      type(('(define x "' + 'y'.repeat(400) + '")\n').repeat(1500));
+      await sleep(200);
+      const seen = [];
+      for (const [top, left] of [[0, 0], [777, 333], [15000, 0], [1e9, 1e9]]) {
+        ta().scrollTop = top;
+        ta().scrollLeft = left;
+        await frames();
+        seen.push(offsets().join(','));
+      }
+      ok(seen.every(s => s === '0,0,0'), 'colored text and line numbers follow the textarea (' + seen.join(' | ') + ')');
+
+      // pinch gesture
+      const wheel = (dy, o) => {
+        const box = ta().getBoundingClientRect();
+        const e = new w.WheelEvent('wheel', Object.assign({ deltaY: dy, ctrlKey: true, bubbles: true, cancelable: true,
+          clientX: box.left + 50, clientY: box.top + 100 }, o));
+        ta().dispatchEvent(e);
+        return e;
+      };
+      const size = () => parseFloat(w.getComputedStyle(ta()).fontSize);
+      const lineAt = () => (ta().scrollTop + 100 - 4) / parseFloat(w.getComputedStyle(ta()).lineHeight);
+      ta().scrollTop = 20000;
+      const size0 = size(), line0 = lineAt();
+      ok(!wheel(-5, { ctrlKey: false }).defaultPrevented && size() === size0, 'plain scrolling is left alone');
+      let prevented = true;
+      for (let i = 0; i < 20; i++) prevented = wheel(-2).defaultPrevented && prevented;
+      ok(prevented && size() === 21, 'spreading two fingers enlarges the font, not the page (' + size0 + ' -> ' + size() + ')');
+      ok(Math.abs(lineAt() - line0) < 0.2, 'the line under the pointer stays there');
+      await frames();
+      ok(offsets().join() === '0,0,0', 'text stays aligned after the gesture (' + offsets().join() + ')');
+      for (let i = 0; i < 100; i++) wheel(5);
+      ok(size() === 8, 'pinching shrinks it down to the minimum');
+      await sleep(600);
+      ok((await api('config')).settings.fontSize === '8', 'the size is saved once the gesture ends');
+      wheel(-100);
+      ok(size() === 9, 'Ctrl + one wheel notch is one step');
+      ctrl('=');
+      ok(size() === 10, 'Ctrl+= still works');
+      for (let i = 0; i < 4; i++) ctrl('=');
 
       newTab(('word '.repeat(200) + '\n').repeat(3) + 'end');
       await menu('format', 'wrap');

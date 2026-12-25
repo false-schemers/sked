@@ -288,7 +288,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
-`Ctrl+=`/`Ctrl+-` font size · `Ctrl+Tab` next tab · `Tab`/`Shift+Tab`
+`Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab · `Tab`/`Shift+Tab`
 indent/dedent selection by `indentSize` spaces (2/4/8, Format menu);
 `Tab` without a selection inserts the same number of spaces.
 

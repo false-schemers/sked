@@ -289,6 +289,9 @@
     surface.className = 'editor-surface';
     var gutter = document.createElement('div');
     gutter.className = 'gutter';
+    var gutterRows = document.createElement('div');
+    gutterRows.className = 'gutter-rows';
+    gutter.appendChild(gutterRows);
     var wrapEl = document.createElement('div');
     wrapEl.className = 'code-wrap';
     var pre = document.createElement('pre');
@@ -307,6 +310,7 @@
 
     tab.el = surface;
     tab.gutter = gutter;
+    tab.gutterRows = gutterRows;
     tab.wrapEl = wrapEl;
     tab.pre = pre;
     tab.codeEl = code;
@@ -318,11 +322,7 @@
 
     // --- events ---
     ta.addEventListener('input', function (e) { onTabInput(tab, e); });
-    ta.addEventListener('scroll', function () {
-      pre.scrollTop = ta.scrollTop;
-      pre.scrollLeft = ta.scrollLeft;
-      gutter.scrollTop = ta.scrollTop;
-    });
+    ta.addEventListener('scroll', function () { syncScroll(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
     ta.addEventListener('mousedown', function () { tab.findEnter = null; });
@@ -1011,8 +1011,7 @@
     }
     tab.codeEl.innerHTML = out;
     syncScrollPad(tab);
-    tab.pre.scrollTop = tab.textarea.scrollTop;
-    tab.pre.scrollLeft = tab.textarea.scrollLeft;
+    syncScroll(tab);
     updateGutter(tab);
     updateStatus();
   }
@@ -1051,11 +1050,11 @@
       tab._gutterMeasured = false;
       var s = '';
       for (var j = 1; j <= count; j++) s += j + '\n';
-      tab.gutter.textContent = s;
+      tab.gutterRows.textContent = s;
     } else {
       tab.lineCount = count;
       tab._gutterMeasured = true;
-      var g = tab.gutter;
+      var g = tab.gutterRows;
       g.textContent = '';
       for (var k = 0; k < count; k++) {
         var d = document.createElement('div');
@@ -1065,6 +1064,22 @@
         g.appendChild(d);
       }
     }
+    syncScroll(tab);
+  }
+
+  // The colored text and the line numbers must move with the textarea. The
+  // browser scrolls a textarea on its own thread, ahead of any script, so
+  // copying the position from a scroll event leaves them trailing behind
+  // the selection. Where CSS scroll-driven animations exist (Chrome and
+  // Edge 116+), style.css ties them to the scroll position without any
+  // script; the copying below is the fallback for other browsers.
+  var CSS_SCROLL_SYNC = !!(window.CSS && CSS.supports &&
+    CSS.supports('animation-timeline', '--x') && CSS.supports('timeline-scope', '--x'));
+
+  function syncScroll(tab) {
+    if (CSS_SCROLL_SYNC) return;
+    tab.pre.scrollTop = tab.textarea.scrollTop;
+    tab.pre.scrollLeft = tab.textarea.scrollLeft;
     tab.gutter.scrollTop = tab.textarea.scrollTop;
   }
 
@@ -1121,12 +1136,56 @@
     tab.pre.style.paddingRight = (8 + sbw) + 'px';
   }
 
-  function applySettings() {
+  function applyFontSize() {
     document.documentElement.style.setProperty('--editor-font-size', settings.fontSize + 'px');
     // Integer line height keeps the textarea, the highlight layer and the
     // gutter in exact vertical lock-step (see style.css).
     document.documentElement.style.setProperty('--editor-line-height',
       Math.round(settings.fontSize * 1.35) + 'px');
+  }
+
+  // Change the font size, keeping the text at height clientY (default: the
+  // top of the editor) where it is. Does not save the setting.
+  function setFontSize(size, clientY) {
+    size = Math.max(8, Math.min(40, Math.round(size)));
+    if (size === settings.fontSize) return;
+    var ta = activeTab && activeTab.textarea;
+    var pad = 4, y = 0, rows = 0; // pad: top padding, see style.css
+    if (ta) {
+      var box = ta.getBoundingClientRect();
+      if (clientY >= box.top && clientY <= box.bottom) y = clientY - box.top;
+      rows = (ta.scrollTop + y - pad) / Math.round(settings.fontSize * 1.35);
+    }
+    settings.fontSize = size;
+    applyFontSize();
+    if (!ta) return;
+    applySettingsToTab(activeTab); // other tabs follow when activated
+    ta.scrollTop = Math.max(0, rows * Math.round(size * 1.35) + pad - y);
+    syncScroll(activeTab);
+  }
+
+  // The touchpad pinch gesture reaches the page as wheel events with ctrlKey
+  // set, just like Ctrl + mouse wheel. Unhandled, the browser magnifies the
+  // whole user interface; in an editor it should change the font size.
+  function initZoomGesture() {
+    var target = 0, idle = null; // target: exact size while a gesture lasts
+    window.addEventListener('wheel', function (e) {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      if (modalOpen()) return;
+      if (!idle) target = settings.fontSize;
+      // a pinch sends many small steps, a wheel notch a single big one
+      var step = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+      step = Math.max(-10, Math.min(10, step));
+      target = Math.max(8, Math.min(40, target * Math.exp(-step / 100)));
+      setFontSize(target, e.clientY);
+      clearTimeout(idle);
+      idle = setTimeout(function () { idle = null; saveSettings(); }, 400);
+    }, { passive: false });
+  }
+
+  function applySettings() {
+    applyFontSize();
     document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
     var finps = document.querySelectorAll('#findbar input');
     for (var j = 0; j < finps.length; j++) {
@@ -2308,8 +2367,8 @@
       case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
       case 'datetime': insertDateTime(tab); break;
       case 'wrap': settings.wordWrap = !settings.wordWrap; applySettings(); break;
-      case 'fontbigger': settings.fontSize = Math.min(40, settings.fontSize + 1); applySettings(); break;
-      case 'fontsmaller': settings.fontSize = Math.max(8, settings.fontSize - 1); applySettings(); break;
+      case 'fontbigger': setFontSize(settings.fontSize + 1); saveSettings(); break;
+      case 'fontsmaller': setFontSize(settings.fontSize - 1); saveSettings(); break;
       case 'linenumbers': settings.lineNumbers = !settings.lineNumbers; applySettings(); break;
       case 'statusbar': settings.statusBar = !settings.statusBar; applySettings(); break;
       case 'selembell':
@@ -2482,6 +2541,7 @@
     initFindBar();
     initDragDrop();
     initLayoutResync();
+    initZoomGesture();
     initUnloadGuard();
     document.getElementById('newtab').addEventListener('click', function () { cmdNew(); });
     var veil = document.getElementById('dialog-veil');

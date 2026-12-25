@@ -19,6 +19,9 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+/* no page magnification by pinching on a touch screen (touchpad pinches
+   arrive as wheel events: initZoomGesture() in app.js) */
+html { touch-action: pan-x pan-y; }
 body {
   font-family: var(--ui-font);
   font-size: 13px;
@@ -245,6 +248,32 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .code-wrap.plain textarea { color: inherit; background: #fff; }
 .code-wrap.plain textarea::selection { background: #0078d7; color: #fff; }
 body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #fff; }
+
+/* --- text, line numbers and selection scroll as one ---
+   The textarea is the scroller. The highlight layer and the line numbers
+   are animated by its scroll position, pixel for pixel: the browser applies
+   that in the same frame as the scrolling itself, which a script reacting
+   to scroll events cannot (see syncScroll() in app.js, the fallback). The
+   range only has to be longer than any document. */
+.code-wrap textarea { overscroll-behavior: none; } /* no bounce: only the textarea would */
+.code-wrap pre code { display: block; }
+@supports (animation-timeline: --x) and (timeline-scope: --x) {
+  .editor-surface { timeline-scope: --sked-y, --sked-x; }
+  .code-wrap textarea { scroll-timeline: --sked-y block, --sked-x inline; }
+  .code-wrap pre code {
+    animation: sked-scroll-y linear both, sked-scroll-x linear both;
+    animation-timeline: --sked-y, --sked-x;
+    animation-range: 0px 10000000px;
+  }
+  .gutter-rows {
+    animation: sked-scroll-y linear both;
+    animation-timeline: --sked-y;
+    animation-range: 0px 10000000px;
+  }
+}
+/* two different properties, so that both apply to one element */
+@keyframes sked-scroll-y { from { transform: translateY(0); } to { transform: translateY(-10000000px); } }
+@keyframes sked-scroll-x { from { translate: 0; } to { translate: -10000000px; } }
 
 /* --- status bar --- */
 #statusbar {
