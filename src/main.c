@@ -122,6 +122,94 @@ static void enable_dpi_awareness(void) {
     SetProcessDPIAware(); /* older Windows: system-DPI aware, still crisp */
 }
 
+/* The browser shows its own icon on Sked's window (and taskbar button) until
+ * the page has loaded. So a thread puts Sked's icon on the new window as
+ * soon as it exists, and again whenever the browser changes it. After ICON_KEEP_MS the browser is left
+ * alone: the page's own icon is the same picture (see ui/index.html). */
+#define ICON_FIND_MS 60000 /* how long to wait for the window... */
+#define ICON_KEEP_MS 30000 /* ...and to watch it: the browser settles by then */
+
+struct icon_search {
+    HWND known[64]; /* windows of other running Skeds */
+    int known_count;
+    int collect;    /* 1: fill known, 0: find the new one */
+    HWND result;
+};
+
+static BOOL CALLBACK icon_search_cb(HWND hwnd, LPARAM lp) {
+    static const wchar_t cls[] = L"Chrome_WidgetWin_"; /* all Chromium-based browsers */
+    static const wchar_t tail[] = L"\x2014 Sked"; /* document.title, see updateTitle() in app.js */
+    struct icon_search *is = (struct icon_search *)lp;
+    wchar_t buf[600];
+    size_t n;
+    int i;
+    /* (not only visible windows: the icon had better be there first) */
+    if (!GetClassNameW(hwnd, buf, 600) || wcsncmp(buf, cls, wcslen(cls)) != 0) return TRUE;
+    n = (size_t)GetWindowTextW(hwnd, buf, 600);
+    /* before the page has a title, the window is named after its address */
+    if (!wcsstr(buf, L"localhost_/ui%2Findex.html") && wcscmp(buf, L"Sked") != 0 &&
+        (n < wcslen(tail) || wcscmp(buf + n - wcslen(tail), tail) != 0)) return TRUE;
+    if (is->collect) {
+        if (is->known_count < 64) is->known[is->known_count++] = hwnd;
+        return TRUE;
+    }
+    for (i = 0; i < is->known_count; i++) if (is->known[i] == hwnd) return TRUE;
+    is->result = hwnd;
+    return FALSE;
+}
+
+/* which: ICON_SMALL (0) or ICON_BIG (1); the icon itself comes from sked.rc */
+static HICON load_sked_icon(int which) {
+    return (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(which == ICON_BIG ? SM_CXICON : SM_CXSMICON),
+        GetSystemMetrics(which == ICON_BIG ? SM_CYICON : SM_CYSMICON), 0);
+}
+
+static DWORD WINAPI icon_thread(LPVOID arg) {
+    struct icon_search *is = (struct icon_search *)arg;
+    HICON icon[2], next[2];
+    int changes = 0;
+    DWORD start = GetTickCount();
+    icon[0] = icon[1] = NULL;
+    next[0] = load_sked_icon(0);
+    next[1] = load_sked_icon(1);
+    while (next[0] && next[1] && !is->result && GetTickCount() - start < ICON_FIND_MS) {
+        EnumWindows(icon_search_cb, (LPARAM)is);
+        if (!is->result) Sleep(15);
+    }
+    start = GetTickCount();
+    while (is->result && IsWindow(is->result) && changes < 100 && GetTickCount() - start < ICON_KEEP_MS) {
+        int i;
+        for (i = 0; i < 2; i++) {
+            DWORD_PTR cur = 0;
+            if (!SendMessageTimeoutW(is->result, WM_GETICON, (WPARAM)i, 0, SMTO_ABORTIFHUNG, 200, &cur)) continue;
+            if ((HICON)cur == icon[i] && icon[i]) continue;
+            /* a new copy every time: the browser may delete the icon it replaces */
+            if (!next[i]) continue;
+            icon[i] = next[i];
+            SendMessageTimeoutW(is->result, WM_SETICON, (WPARAM)i, (LPARAM)icon[i], SMTO_ABORTIFHUNG, 200, &cur);
+            next[i] = load_sked_icon(i);
+            changes++;
+        }
+        Sleep(15);
+    }
+    free(is); /* the icons stay: the window may be using them */
+    return 0;
+}
+
+/* Call before the window is opened. */
+static void window_icon_init(void) {
+    struct icon_search *is = (struct icon_search *)calloc(1, sizeof *is);
+    HANDLE thread;
+    if (!is) return;
+    is->collect = 1;
+    EnumWindows(icon_search_cb, (LPARAM)is);
+    is->collect = 0;
+    thread = CreateThread(NULL, 0, icon_thread, is, 0, NULL);
+    if (thread) CloseHandle(thread);
+    else free(is);
+}
+
 struct owner_search { const wchar_t *title; HWND result; };
 
 static BOOL CALLBACK owner_search_cb(HWND hwnd, LPARAM lp) {
@@ -1392,6 +1480,9 @@ int main(int argc, char **argv) {
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension
        mechanism) are one level up, reachable via relative URLs. */
+#ifdef _WIN32
+    window_icon_init();
+#endif
     webui_show(win, "ui/index.html");
     webui_wait();
     webui_clean();
