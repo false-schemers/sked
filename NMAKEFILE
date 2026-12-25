@@ -57,26 +57,22 @@ VERSION =
 
 all: sked.exe
 
-sked.exe: checkwebui src\main.c src\config.c src\config.h src\utf8file.h $(WEBUI_LIB)
+sked.exe: src\main.c src\config.c src\config.h src\utf8file.h $(WEBUI_LIB)
 	$(CC) $(CFLAGS) /I"$(WEBUI_INC)" src\main.c src\config.c /Fe:sked.exe $(LINKFLAGS) $(WEBUI_LIB) $(LIBS)
 	@echo Built sked.exe - run it from the repository root: sked.exe [files...]
-
-checkwebui:
-	@if not exist "$(WEBUI_INC)\webui.h" (echo Error: no WebUI found - expected vendored snapshot in '$(WEBUI_SRC)\'. & exit /b 1)
 
 # Flags mirror WebUI's own MSVC Makefile (civetweb, no TLS, websocket on);
 # /w silences warnings from the vendored third-party sources.
 $(WEBUI_LIB): $(BUILDDIR)\webui.obj $(BUILDDIR)\civetweb.obj
 	lib /nologo /OUT:$(WEBUI_LIB) $(BUILDDIR)\webui.obj $(BUILDDIR)\civetweb.obj
 
-$(BUILDDIR)\webui.obj: $(WEBUI_SRC)\src\webui.c "$(WEBUI_SRC)\include\webui.h" makedirs
+$(BUILDDIR)\webui.obj: $(WEBUI_SRC)\src\webui.c $(WEBUI_SRC)\include\webui.h $(WEBUI_SRC)\bridge\webui_bridge.h $(WEBUI_SRC)\src\civetweb\civetweb.h
+	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
 	$(CC) /nologo /O2 /w /EHsc /D NO_SSL /I"$(WEBUI_SRC)\include" /Fo"$(BUILDDIR)\webui.obj" /c $(WEBUI_SRC)\src\webui.c
 
-$(BUILDDIR)\civetweb.obj: $(WEBUI_SRC)\src\civetweb\civetweb.c "$(WEBUI_SRC)\src\civetweb\civetweb.h" makedirs
-	$(CC) /nologo /O2 /w /EHsc /D NDEBUG /D NO_CACHING /D NO_CGI /D USE_WEBSOCKET /D NO_SSL /I"$(WEBUI_SRC)\include" /I"$(WEBUI_SRC)\src\civetweb" /Fo"$(BUILDDIR)\civetweb.obj" /c $(WEBUI_SRC)\src\civetweb\civetweb.c
-
-makedirs:
+$(BUILDDIR)\civetweb.obj: $(WEBUI_SRC)\src\civetweb\civetweb.c $(WEBUI_SRC)\src\civetweb\civetweb.h
 	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
+	$(CC) /nologo /O2 /w /EHsc /D NDEBUG /D NO_CACHING /D NO_CGI /D USE_WEBSOCKET /D NO_SSL /I"$(WEBUI_SRC)\include" /I"$(WEBUI_SRC)\src\civetweb" /Fo"$(BUILDDIR)\civetweb.obj" /c $(WEBUI_SRC)\src\civetweb\civetweb.c
 
 run: sked.exe
 	.\sked.exe
@@ -105,10 +101,13 @@ test: FORCE
 # such as Git's.)
 PKG_ROOT = $(BUILDDIR)\package
 PKG      = $(PKG_ROOT)\sked-$(VERSION)
+# Delete PKG_ROOT, trying for about 10 seconds: while a virus scanner or
+# Explorer still looks at a file in it, rmdir fails ("directory not empty").
+RM_PKG   = (for /l %i in (1,1,10) do @if exist "$(PKG_ROOT)" (rmdir /s /q "$(PKG_ROOT)" 2>nul & if exist "$(PKG_ROOT)" ping -n 2 127.0.0.1 >nul))
 
 package: sked.exe
 	@if "$(VERSION)" == "" (echo Error: .\VERSION is missing or empty. & exit /b 1)
-	@if exist "$(PKG_ROOT)" rmdir /s /q "$(PKG_ROOT)"
+	@$(RM_PKG) & if exist "$(PKG_ROOT)" (echo Error: cannot delete $(PKG_ROOT) - is a file in it open? & exit 1) else exit 0
 	@if exist "sked-$(VERSION).zip" del /q "sked-$(VERSION).zip"
 	@if not exist "$(PKG)" mkdir "$(PKG)"
 	@copy /y sked.exe "$(PKG)" >nul
@@ -121,10 +120,10 @@ package: sked.exe
 	@xcopy /e /i /q /y themes "$(PKG)\themes" >nul
 	@xcopy /e /i /q /y docs "$(PKG)\docs" >nul
 	@powershell -NoProfile -ExecutionPolicy Bypass -File tools\zip.ps1 "$(PKG)" "sked-$(VERSION).zip"
-	@if exist "$(PKG_ROOT)" rmdir /s /q "$(PKG_ROOT)"
+	@$(RM_PKG) & exit 0
 	@echo Packed sked-$(VERSION).zip
 
 clean:
 	@if exist sked.exe del /q sked.exe
 	@if exist *.obj del /q *.obj
-	@if exist "$(BUILDDIR)" rmdir /s /q "$(BUILDDIR)"
+	@$(RM_PKG) & (if exist "$(BUILDDIR)" rmdir /s /q "$(BUILDDIR)") & if exist "$(BUILDDIR)" (ping -n 3 127.0.0.1 >nul & rmdir /s /q "$(BUILDDIR)") & if exist "$(BUILDDIR)" (exit 1) else exit 0

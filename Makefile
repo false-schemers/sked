@@ -50,7 +50,8 @@ $(WEBUI_LIB): $(BUILDDIR)/webui.o $(BUILDDIR)/civetweb.o
 	ar rc $@ $^
 	ranlib $@
 
-$(BUILDDIR)/webui.o: $(WEBUI_SRC)/src/webui.c $(WEBUI_SRC)/include/webui.h | $(BUILDDIR)
+$(BUILDDIR)/webui.o: $(WEBUI_SRC)/src/webui.c $(WEBUI_SRC)/include/webui.h \
+    $(WEBUI_SRC)/bridge/webui_bridge.h $(WEBUI_SRC)/src/civetweb/civetweb.h | $(BUILDDIR)
 	$(CC) -O2 -w -DNO_SSL -I$(WEBUI_INC) -c -o $@ $<
 
 # Flags mirror WebUI's own GNUmakefile (civetweb, no TLS, websocket on).
@@ -65,7 +66,7 @@ $(BUILDDIR):
 
 all: $(TARGET)
 
-$(TARGET): src/main.c src/config.c src/config.h src/utf8file.h $(WEBUI_LIB) check-webui
+$(TARGET): src/main.c src/config.c src/config.h src/utf8file.h $(WEBUI_LIB) | check-webui
 	$(CC) $(CFLAGS) -I$(WEBUI_INC) -o $@ src/main.c src/config.c $(WEBUI_LIB) $(LDFLAGS)
 	@echo "Built ./$(TARGET) — run it from the repository root: ./$(TARGET) [files...]"
 
