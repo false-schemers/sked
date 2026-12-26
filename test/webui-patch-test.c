@@ -1,6 +1,7 @@
 /* webui-patch-test.c — checks Sked's patches to the vendored WebUI
  * (vendor/webui/patches): browsers get --test-type on Windows before 10 and
- * nowhere else, and open outside of the screen on request. Windows only; run by `nmake /f NMAKEFILE test`.
+ * nowhere else, open outside of the screen on request, and get an IPv4
+ * address. Windows only; run by `nmake /f NMAKEFILE test`.
  *
  * Includes webui.c itself and hands it a pretended Windows version. */
 #include <stdio.h>
@@ -66,6 +67,13 @@ int main(void) {
     check(6, 1, Firefox, 0, "Windows 7, Firefox: options unchanged");
     check(10, 0, Vivaldi, 0, "Windows 10 and 11, Vivaldi: options unchanged");
     check(10, 0, Chrome, 0, "Windows 10 and 11, Chrome: options unchanged");
+    {
+        const char *url = webui_get_url(webui_new_window()); /* starts the server, no browser */
+        int ok = url && strncmp(url, "http://127.0.0.1:", 17) == 0;
+        checks++;
+        if (!ok) failures++;
+        printf("%s pages are opened by IPv4 address\n", ok ? "ok   " : "FAIL ");
+    }
     { /* the real call, against NtMajorVersion in the page Windows shares
          with every process (KUSER_SHARED_DATA, fixed address) */
         int old = *(volatile DWORD *)0x7FFE026C < 10, ok;

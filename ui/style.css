@@ -72,8 +72,13 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .menu-dropdown .check, .menu-dropdown .radio, .menu-dropdown .radio-off { justify-content: flex-start; gap: 6px; }
 .menu-dropdown .check .shortcut { margin-left: auto; }
 .menu-dropdown .check::before { content: "✓ "; }
-.menu-dropdown .radio::before { content: "◉ "; }
-.menu-dropdown .radio-off::before { content: "○ "; }
+/* drawn, not characters: fonts disagree about the size of circles */
+.menu-dropdown .radio::before, .menu-dropdown .radio-off::before {
+  content: ""; box-sizing: border-box; flex: none; align-self: center;
+  width: 12px; height: 12px; margin-right: 3px; padding: 2px;
+  border: 1px solid currentColor; border-radius: 50%;
+}
+.menu-dropdown .radio::before { background: currentColor content-box; }
 
 /* New File and Open Recent submenus (inside the File dropdown) */
 #recent-host, #new-host { position: relative; }

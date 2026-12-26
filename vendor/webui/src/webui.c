@@ -5865,7 +5865,8 @@ static bool _webui_show_window(_webui_window_t * win, const char* content, int t
 
     // Generate the server URL
     win->url = (char*)_webui_malloc(32); // [http][domain][port]
-    sprintf(win->url, WEBUI_HTTP_PROTOCOL "localhost:%zu", win->server_port);
+    // [Sked patch] Not "localhost", see patches/0003-ipv4-address.patch
+    sprintf(win->url, WEBUI_HTTP_PROTOCOL "127.0.0.1:%zu", win->server_port);
 
     // Generate the window URL
     char* window_url = NULL;
@@ -5904,7 +5905,7 @@ static bool _webui_show_window(_webui_window_t * win, const char* content, int t
         const char* file_url_encoded = _webui_url_encode(user_file);
         char* url_encoded =
             (char*)_webui_malloc(64 + _webui_strlen(file_url_encoded)); // [http][domain][port] [file_encoded]
-        sprintf(url_encoded, WEBUI_HTTP_PROTOCOL "localhost:%zu/%s", win->server_port, file_url_encoded);
+        sprintf(url_encoded, WEBUI_HTTP_PROTOCOL "127.0.0.1:%zu/%s", win->server_port, file_url_encoded);
         _webui_free_mem((void * ) file_url_encoded);
         _webui_free_mem((void * ) user_file);
 

@@ -57,8 +57,8 @@
         throw new Error('webui function not available: ' + name);
       } catch (e) {
         var msg = String((e && e.message) || e);
-        if (attempt < 50 && /not connected/i.test(msg)) {
-          await new Promise(function (r) { setTimeout(r, 100); });
+        if (attempt < 250 && /not connected/i.test(msg)) {
+          await new Promise(function (r) { setTimeout(r, 20); });
           continue;
         }
         throw e;

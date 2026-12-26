@@ -27,9 +27,14 @@ Patches (already applied to the sources; marked "[Sked patch]" there):
       window below all screens, so that src/main.c can show it when the page
       is complete, and paint it there as usual. (webui_set_position() does not
       allow such a position, and the page would move the window back by itself.)
+  patches/0003-ipv4-address.patch
+      Open pages as http://127.0.0.1 instead of http://localhost. The server
+      listens on the IPv4 address only, but localhost is tried over IPv6 first,
+      and Vivaldi then waits 0.3 seconds for every new connection.
 
 Do not make other edits to these files. To update, replace the snapshot
 wholesale (re-copy from the new tag), then reapply the patches from the repository root:
   git apply vendor/webui/patches/0001-old-windows-notice.patch
   git apply vendor/webui/patches/0002-start-offscreen.patch
+  git apply vendor/webui/patches/0003-ipv4-address.patch
 `nmake /f NMAKEFILE test` fails if a patch is missing.

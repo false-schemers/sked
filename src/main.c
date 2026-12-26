@@ -163,7 +163,7 @@ static BOOL CALLBACK icon_search_cb(HWND hwnd, LPARAM lp) {
     if (!GetClassNameW(hwnd, buf, 600) || wcsncmp(buf, cls, wcslen(cls)) != 0) return TRUE;
     n = (size_t)GetWindowTextW(hwnd, buf, 600);
     /* before the page has a title, the window is named after its address */
-    if (!wcsstr(buf, L"localhost_/ui%2Findex.html") && wcscmp(buf, L"Sked") != 0 &&
+    if (!wcsstr(buf, L"_/ui%2Findex.html") && wcscmp(buf, L"Sked") != 0 &&
         (n < wcslen(tail) || wcscmp(buf + n - wcslen(tail), tail) != 0)) return TRUE;
     if (is->collect) {
         if (is->known_count < 64) is->known[is->known_count++] = hwnd;
