@@ -22,6 +22,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [ ] Open all dropped files (now only the first one)
 - [ ] Auto-indent: Enter keeps the indentation of the line above
 - [ ] Right-click a tab: Close to the Right, Show in Explorer
+- [x] Tab stops for tabs in the text (`Tabs` in the status bar), separate from indentation
+- [x] Selection > Convert Spaces to Tabs, Convert Tabs to Spaces
 
 ## 2. Moderate
 

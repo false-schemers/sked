@@ -74,6 +74,9 @@
         <button data-cmd="selectall">Select All <span class="shortcut">Ctrl+A</span></button>
         <button data-cmd="selectmatch">Select to Matching Bracket <span class="shortcut">Ctrl+Shift+]</span></button>
         <button data-cmd="selectstring">Select String or |Symbol| <span class="shortcut">Ctrl+Shift+[</span></button>
+        <div class="sep"></div>
+        <button data-cmd="tabify">Convert Spaces to Tabs</button>
+        <button data-cmd="untabify">Convert Tabs to Spaces</button>
       </div>
     </div>
     <div class="menu" data-menu="view">
@@ -162,7 +165,11 @@
       <div class="menu-dropdown"></div>
     </div>
     <div class="menu needs-tab" data-menu="indent">
-      <button type="button" id="st-indent" title="Indentation">Spaces: 2</button>
+      <button type="button" id="st-indent" title="Indentation: spaces for the Tab key">Spaces: 2</button>
+      <div class="menu-dropdown"></div>
+    </div>
+    <div class="menu needs-tab" data-menu="tabs">
+      <button type="button" id="st-tabs" title="Tab stops: how wide tabs in the text are displayed">Tabs: 8</button>
       <div class="menu-dropdown"></div>
     </div>
     <div class="menu needs-tab" data-menu="encoding">

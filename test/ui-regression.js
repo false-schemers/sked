@@ -371,6 +371,60 @@
        'and is there again after a restart');
     await menu('view', 'margin');
     ok(!line(), 'the View menu hides it');
+    const tabStops = () => ['textarea', 'pre', '.marks', '.signs'].map(s => w.getComputedStyle(q('.editor-surface.active ' + s)).tabSize).join();
+    ok(q('#st-tabs').textContent === 'Tabs: 8' && (/^8,8,8,8$/.test(tabStops()) || !w.document.body.offsetWidth), 'tab stops are every 8 columns at first (' + tabStops() + ')');
+    type('\tx');
+    await pick('tabs', 'tabsize:4');
+    ok(q('#st-tabs').textContent === 'Tabs: 4' && q('#st-indent').textContent === 'Spaces: 8', 'they are set apart from the indentation');
+    ok(ta().value === '\tx', 'and leave the text alone');
+    await pick('indent', 'indent:2');
+    await sleep(100);
+    const cfgTabs = (await api('config')).settings;
+    ok(cfgTabs.tabSize === '4' && cfgTabs.indentSize === '2', 'both are saved');
+    w = await env.launch();
+    d = w.document;
+    newTab('x');
+    ok(q('#st-tabs').textContent === 'Tabs: 4' && (/^4,4,4,4$/.test(tabStops()) || !w.document.body.offsetWidth), 'and are there again after a restart');
+    // converting between spaces and tabs: tab stops are every 4 columns here
+    const convert = async (text, a, b, cmd) => {
+      type(text);
+      ta().setSelectionRange(a, b === undefined ? text.length : b);
+      await menu('selection', cmd);
+      return ta().value;
+    };
+    const conversions = [
+      ['tabify', '        x', '\t\tx'], ['tabify', '      x', '\t  x'], ['tabify', '   x', '   x'],
+      ['tabify', 'ab  cd  e', 'ab\tcd\te'], ['tabify', 'abc d', 'abc d'], ['tabify', 'abc  d', 'abc\t d'],
+      ['tabify', '  \tx \ty', '\tx\ty'], ['tabify', 'a\n    b\n\n    ', 'a\n\tb\n\n\t'],
+      ['untabify', '\tx\ty', '    x   y'], ['untabify', 'abc\td', 'abc d'], ['untabify', 'a  b', 'a  b'],
+      ['untabify', ' \t\tx\n\ty', '        x\n    y'], ['untabify', '\u00E9\u03BB\tx', '\u00E9\u03BB  x'],
+      // only the selection changes, but what is before it counts
+      ['tabify', '    ab  c   d', '    ab\tc   d', 4, 9], ['untabify', '\tab\tc\td', '\tab  c\td', 1, 5],
+      ['tabify', 'x\nabc     d', 'x\nabc \td', 6, 10], ['untabify', '\n\tx', '\n    x', 0]
+    ];
+    const wrong = [];
+    for (const [cmd, text, want, a, b] of conversions) {
+      const got = await convert(text, a || 0, b, cmd);
+      if (got !== want) wrong.push(JSON.stringify([cmd, text, got]));
+    }
+    ok(!wrong.length, 'spaces and tabs are converted at their columns ' + wrong.join(' '));
+    await convert('x\ty\tz', 0, 3, 'untabify');
+    ok(ta().value === 'x   y\tz' && ta().selectionStart === 0 && ta().selectionEnd === 5, 'the result stays selected');
+    ctrl('z');
+    ok(ta().value === 'x\ty\tz', 'one undo step brings the tabs back');
+    await convert('plain', 0, 5, 'tabify');
+    ok(/No spaces/.test(q('#st-msg').textContent), 'nothing to convert is reported');
+    ta().setSelectionRange(0, 0);
+    q('.menu[data-menu=selection] > button').click();
+    await sleep(150);
+    ok(['tabify', 'untabify'].every(c => q('#menubar [data-cmd=' + c + ']').disabled), 'without a selection both are disabled');
+    key(ta(), 'Escape');
+    type('\nabc');
+    ta().setSelectionRange(0, 1);
+    key(ta(), 'Tab');
+    ok(ta().value === '  \nabc', 'Tab indents a selected empty first line');
+    await pick('format', 'tabsize:8');
+    ok(q('#st-tabs').textContent === 'Tabs: 8', 'the font menu has them, too');
     await pick('language', 'lang:scheme');
     ok(/Scheme/.test(q('#st-lang').textContent), 'the language indicator sets the language');
     await pick('format', 'fontbigger');
@@ -483,6 +537,15 @@
     await sleep(150);
     ok(parts().length === 2 && parts()[0] === 'Undo,Redo-,Cut,Copy,Paste,Find…,Replace…' &&
        parts()[1] === 'Select All,Convert to lowercase,Convert to UPPERCASE', 'and on a selection (' + parts().join('|') + ')');
+    key(w, 'Escape');
+    type('a  b\tc d');
+    const converts = (a, b) => { ta().setSelectionRange(a, b); context(ta()); const s = (parts()[1].match(/Convert (Spaces|Tabs)/g) || []).join(); key(w, 'Escape'); return s; };
+    ok(converts(0, 4) === 'Convert Spaces' && converts(3, 6) === 'Convert Tabs' && converts(0, 6) === 'Convert Spaces,Convert Tabs' && !converts(5, 8),
+       'converting spaces or tabs is offered where there are any');
+    type('one two');
+    ta().setSelectionRange(0, 3);
+    context(ta());
+    await sleep(150);
     ok(d.activeElement === ta() && ta().selectionEnd === 3, 'the text keeps the keyboard, so the selection stays visible');
     key(ta(), 'ArrowUp');
     key(ta(), 'Enter');
@@ -1095,6 +1158,79 @@
       await menu('view', 'whitespace');
       await menu('view', 'nonascii');
       ctrl('-');
+      ctrl('w');
+      await sleep(30);
+      button('Discard').click();
+      await sleep(30);
+
+      // tab stops: all layers and the caret calculation agree
+      ctrl('n');
+      await pick('language', 'lang:scheme');
+      type('\tx\n' + '0'.repeat(20) + '\nab\tx\n' + '\t'.repeat(100) + 'end');
+      const stops = [];
+      for (const size of [1, 2, 4, 8]) {
+        await pick('tabs', 'tabsize:' + size);
+        await frames();
+        const row = qa('.editor-surface.active pre .l'), range = d.createRange();
+        const x = (r, c) => {
+          const walk = d.createTreeWalker(row[r], 4);
+          let node;
+          while ((node = walk.nextNode()) && c >= node.length) c -= node.length;
+          range.setStart(node, c);
+          range.setEnd(node, c + 1);
+          return range.getBoundingClientRect().left;
+        };
+        const cw = (x(1, 10) - x(1, 0)) / 10;
+        stops.push([(x(0, 1) - x(1, 0)) / cw, (x(2, 3) - x(1, 0)) / cw].map(v => Math.round(v * 10) / 10).join('+'));
+        ta().scrollLeft = 0;
+        ta().setSelectionRange(0, 0);
+        q('#st-pos').click();
+        await sleep(30);
+        q('.sked-dialog-input').value = '4:101';
+        button('Go').click();
+        await sleep(50);
+        const at = 100 * size * cw - ta().scrollLeft;
+        if (at < 0 || at > ta().clientWidth) stops.push('caret out of view at ' + size);
+      }
+      // converting keeps every visible character where it is
+      const where = () => {
+        const out = [];
+        qa('.editor-surface.active pre .l').forEach((l, r) => {
+          const walk = d.createTreeWalker(l, 4), range = d.createRange();
+          let node;
+          while ((node = walk.nextNode())) {
+            for (let i = 0; i < node.length; i++) {
+              if (/[ \t\uDC00-\uDFFF]/.test(node.data[i])) continue;
+              range.setStart(node, i);
+              range.setEnd(node, i + 1);
+              out.push([range.getBoundingClientRect().left, r]);
+            }
+          }
+        });
+        return out;
+      };
+      const mixed = '  a    b\tc   \t  d          e\n\t\tx  y \u00E9\u03BB   z\t\tq\n      "s   \t t"      ; end\n';
+      const wide = '\u6F22\u5B57   a      b\tc\n\uD83D\uDE00   \tx      y\te\u0301   \tz';
+      const moved = [];
+      for (const [text, limit] of [[mixed, 1], [wide, 5]]) {
+        for (const size of [2, 4, 8]) {
+          await pick('tabs', 'tabsize:' + size);
+          type(text);
+          await sleep(100);
+          const at = where();
+          for (const cmd of ['tabify', 'untabify', 'tabify']) {
+            ta().select();
+            await menu('selection', cmd);
+            await sleep(100);
+            const now = where();
+            const most = Math.max(...now.map((p, i) => Math.abs(p[0] - at[i][0])));
+            if (now.length !== at.length || !(most <= limit)) moved.push(cmd + ' at ' + size + ': ' + most.toFixed(1));
+            if (cmd === 'untabify' && /\t/.test(ta().value) || cmd === 'tabify' && /\t/.test(ta().value) === false) moved.push(cmd + ' did nothing');
+          }
+        }
+      }
+      ok(!moved.length, 'converting spaces and tabs moves nothing on the screen ' + moved.join(', '));
+      ok(stops.join() === '1+3,2+4,4+4,8+8', 'tabs reach the chosen stops, and the caret behind many of them is in view (' + stops + ')');
       ctrl('w');
       await sleep(30);
       button('Discard').click();

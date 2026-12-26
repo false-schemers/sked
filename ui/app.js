@@ -33,7 +33,8 @@
     selectionEmbellishment: false,
     selectionTimeout: 20,
     selectionOutputLimit: 1048576,
-    indentSize: 2,
+    indentSize: 2, // spaces the Tab key inserts
+    tabSize: 8,    // tab stops, where actual tabs in the text are displayed
     rightMargin: 80,        // column; what external commands get as ${MARGIN}
     showRightMargin: false, // the dotted line there
     showWhiteSpace: false,
@@ -44,6 +45,7 @@
     findMarkAll: true
   };
   var INDENT_SIZES = [1, 2, 4, 8]; // what indentSize can be
+  var TAB_SIZES = [1, 2, 4, 8];    // likewise tabSize
   var MAX_MARGIN = 1000;
   var MAX_SIGNS = 20000; // drawn at a time, see drawSigns()
   var findState = {
@@ -96,6 +98,10 @@
     if (key === 'indentSize') {
       var m = parseInt(raw, 10);
       return INDENT_SIZES.indexOf(m) !== -1 ? m : undefined;
+    }
+    if (key === 'tabSize') {
+      var w = parseInt(raw, 10);
+      return TAB_SIZES.indexOf(w) !== -1 ? w : undefined;
     }
     if (key === 'rightMargin') {
       var c = parseInt(raw, 10);
@@ -1066,7 +1072,7 @@
     var cw = probe.getBoundingClientRect().width / 100;
     probe.remove();
     var cols = 0;
-    for (var i = lineStart; i < before.length; i++) cols += before.charAt(i) === '\t' ? 4 - cols % 4 : 1;
+    for (var i = lineStart; i < before.length; i++) cols += before.charAt(i) === '\t' ? settings.tabSize - cols % settings.tabSize : 1;
     var x = cols * cw;
     if (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - 4 * cw) {
       ta.scrollLeft = x < ta.clientWidth - 4 * cw ? 0 : x - ta.clientWidth / 2;
@@ -1480,6 +1486,7 @@
 
   function applySettings() {
     applyFontSize();
+    document.documentElement.style.setProperty('--tab-size', settings.tabSize);
     document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
     var finps = document.querySelectorAll('#findbar input');
     for (var j = 0; j < finps.length; j++) {
@@ -1635,6 +1642,7 @@
   // The indicators that show settings rather than the active tab.
   function updateSettingsStatus() {
     document.getElementById('st-indent').textContent = 'Spaces: ' + settings.indentSize;
+    document.getElementById('st-tabs').textContent = 'Tabs: ' + settings.tabSize;
     document.getElementById('st-font').textContent = settings.fontSize + ' px';
     document.getElementById('st-theme').title = 'Theme: ' + settings.theme.replace(/\.css$/i, '');
   }
@@ -2665,7 +2673,7 @@
     var blockEnd = selEnd;
     // a selection ending exactly at a line start does not include that line
     if (hasSel && blockEnd > selStart && val.charAt(blockEnd - 1) === '\n') blockEnd--;
-    var lineStart = val.lastIndexOf('\n', selStart - 1) + 1;
+    var lineStart = selStart ? val.lastIndexOf('\n', selStart - 1) + 1 : 0;
     var lineEnd = val.indexOf('\n', blockEnd);
     if (lineEnd === -1) lineEnd = val.length;
     var block = val.slice(lineStart, lineEnd);
@@ -2685,6 +2693,70 @@
     ta.setSelectionRange(lineStart, lineEnd);
     ta.setRangeText(lines.join('\n'), lineStart, lineEnd, 'select');
     onTabInput(tab);
+  }
+
+  // How many columns text without tabs takes. Characters other than ASCII are
+  // measured: some have no width, others are wider than a column.
+  function columnsOf(text) {
+    var cols = text.replace(/[^\x00-\x7F]+/g, '').length;
+    if (cols === text.length) return cols;
+    var ctx = columnsOf.ctx || (columnsOf.ctx = document.createElement('canvas').getContext('2d'));
+    var others = text.match(/[^\x00-\x7F]+/g);
+    if (!ctx) return cols + Array.from(others.join('')).length;
+    var style = getComputedStyle(activeTab.textarea);
+    ctx.font = style.fontSize + ' ' + style.fontFamily;
+    var one = ctx.measureText('0').width;
+    return others.reduce(function (sum, s) { return sum + ctx.measureText(s).width / one; }, cols);
+  }
+
+  // Selection > Convert Spaces to Tabs and back ("tabify", "untabify"): only
+  // blanks in the selection are replaced, but their columns count from the
+  // start of the line, so that nothing moves on the screen. A single space
+  // between words stays a space, even if it ends at a tab stop.
+  function convertBlanks(tab, toTabs) {
+    var ta = tab.textarea, text = ta.value, size = settings.tabSize;
+    var start = ta.selectionStart, end = ta.selectionEnd;
+    if (start === end) return;
+    // where a tab at col ends; like the browser (and CSS) it skips a stop less
+    // than half a column away
+    var tabEnd = function (col) {
+      var next = (Math.floor(col / size) + 1) * size;
+      return next - col < 0.5 ? next + size : next;
+    };
+    // was, is: the column in the old and the new text; they differ only by
+    // fractions, behind characters that are not a whole number of columns wide
+    var was = 0, is = 0, out = '';
+    var pass = function (part, convert) {
+      (part.match(/\n|[ \t]+|[^ \t\n]+/g) || []).forEach(function (s) {
+        var c = s.charAt(0), from = is;
+        if (c === '\n') was = is = 0;
+        else if (c !== ' ' && c !== '\t') { var w = columnsOf(s); was += w; is += w; }
+        else {
+          for (var i = 0; i < s.length; i++) {
+            if (s.charAt(i) === ' ') { was++; is++; }
+            else { was = tabEnd(was); is = tabEnd(is); }
+          }
+          var tabsIn = s.indexOf('\t') !== -1;
+          if (convert && (toTabs ? s.length > 1 && s.indexOf(' ') !== -1 : tabsIn)) {
+            for (s = ''; toTabs && tabEnd(from) < was + 0.5; from = tabEnd(from)) s += '\t';
+            var spaces = Math.max(s ? 0 : 1, Math.round(was - from));
+            s += new Array(spaces + 1).join(' ');
+            is = from + spaces;
+          }
+        }
+        if (convert) out += s;
+      });
+    };
+    pass(text.slice(start ? text.lastIndexOf('\n', start - 1) + 1 : 0, start), false);
+    pass(text.slice(start, end), true);
+    if (out === text.slice(start, end)) {
+      setMessage(toTabs ? 'No spaces to convert in the selection' : 'No tabs in the selection');
+      return;
+    }
+    ta.focus();
+    ta.setRangeText(out, start, end, 'select'); // one undo step, result stays selected
+    onTabInput(tab);
+    setMessage(toTabs ? 'Spaces converted to tabs' : 'Tabs converted to spaces');
   }
 
   function insertDateTime(tab) {
@@ -2754,6 +2826,7 @@
     theme: buildThemeMenu,
     view: buildViewMenu,
     indent: buildIndentMenu,
+    tabs: buildTabsMenu,
     encoding: buildEncodingMenu,
     eol: buildEolMenu
   };
@@ -2897,13 +2970,16 @@
     // label and shortcut as in the menu bar
     function item(cmd, disabled) {
       var b = document.querySelector('#menubar [data-cmd=' + cmd + ']');
-      return { label: b.firstChild.data.trim(), shortcut: b.querySelector('.shortcut').textContent,
+      return { label: b.firstChild.data.trim(), shortcut: (b.querySelector('.shortcut') || {}).textContent,
                disabled: disabled, run: function () { runCommand(cmd); } };
     }
     var items = [item('undo', tab.undoPos <= 0), item('redo', tab.undoPos >= tab.undoStack.length - 1)];
     if (hasSel) {
       items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'),
                  null, item('selectall'));
+      var sel = ta.value.slice(pos, ta.selectionEnd);
+      if (/ [ \t]|\t /.test(sel)) items.push(item('tabify'));
+      if (sel.indexOf('\t') !== -1) items.push(item('untabify'));
       selectionCommands.forEach(function (c, i) {
         items.push({ label: c.label, shortcut: c.shortcutText, run: function () { runCommand('sel:' + i); } });
       });
@@ -2965,6 +3041,18 @@
     var dd = menu.querySelector('.menu-dropdown');
     dd.innerHTML = '';
     addIndentItems(dd);
+  }
+
+  function addTabSizeItems(dd) {
+    TAB_SIZES.forEach(function (n) {
+      addRadio(dd, 'tabsize:' + n, 'Tab Stops: every ' + (n === 1 ? 'column' : n + ' columns'), settings.tabSize === n);
+    });
+  }
+
+  function buildTabsMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
+    addTabSizeItems(dd);
   }
 
   // UTF-16 always gets its BOM: without one the file could not be recognized
@@ -3081,6 +3169,8 @@
     add('fontsmaller', 'Smaller Font', '', 'Ctrl+-');
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
     addIndentItems(dd);
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    addTabSizeItems(dd);
   }
 
   /* ================= unsaved-buffer recovery ================= */
@@ -3449,6 +3539,9 @@
     add('selectall', 'Select All', 'Ctrl+A', hasTab);
     add('selectmatch', 'Select to Matching Bracket', 'Ctrl+Shift+]', hasTab);
     add('selectstring', 'Select String or |Symbol|', 'Ctrl+Shift+[', hasTab);
+    sep();
+    add('tabify', 'Convert Spaces to Tabs', '', hasSel);
+    add('untabify', 'Convert Tabs to Spaces', '', hasSel);
     if (selectionCommands.length) {
       sep();
       for (var i = 0; i < selectionCommands.length; i++) {
@@ -3548,7 +3641,7 @@
     if (!tab && ['new', 'open', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
                  'linenumbers', 'statusbar', 'margin', 'margincolumn',
                  'whitespace', 'nonascii'].indexOf(cmd) === -1 &&
-        cmd.indexOf('theme:') !== 0 && cmd.indexOf('indent:') !== 0 && cmd.indexOf('recent:') !== 0 &&
+        cmd.indexOf('theme:') !== 0 && cmd.indexOf('indent:') !== 0 && cmd.indexOf('tabsize:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
     if (cmd.indexOf('sel:') === 0) { runSelectionCommand(parseInt(cmd.slice(4), 10)); return; }
@@ -3591,6 +3684,11 @@
       saveSettings();
       return;
     }
+    if (cmd.indexOf('tabsize:') === 0) {
+      settings.tabSize = parseInt(cmd.slice(8), 10) || 8;
+      applySettings();
+      return;
+    }
     switch (cmd) {
       case 'new': cmdNew(); break;
       case 'exit': cmdExit(); break;
@@ -3603,6 +3701,8 @@
       case 'redo': tab.textarea.focus(); redo(tab); break;
       case 'selectmatch': selectToMatchingBracket(tab); break;
       case 'selectstring': selectString(tab); break;
+      case 'tabify': convertBlanks(tab, true); break;
+      case 'untabify': convertBlanks(tab, false); break;
       case 'jumpmatch': jumpToMatchingBracket(tab); break;
       case 'jumpstring': jumpToMatchingQuote(tab); break;
       case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;

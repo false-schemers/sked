@@ -57,7 +57,10 @@ Sked is a portable text editor prototype:
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
   Matching Bracket (`Ctrl+]`), Go to Matching Quote or `|Bar|` (`Ctrl+[`).
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
-  Matching Bracket, Select String or `|Symbol|`, followed by commands
+  Matching Bracket, Select String or `|Symbol|`; Convert Spaces to Tabs and
+  Convert Tabs to Spaces, which change only the selection and, with the current
+  tab stops (`Tabs` in the status bar), leave the text where it is on the screen
+  (a single space between words stays a space); followed by commands
   configured in the `[selection]` section of the config file, enabled only
   when the selection is nonempty. Each config line has the form
   `<id>: <Menu Name> [<Shortcut>] = <definition>`, where the id is a number
@@ -102,7 +105,9 @@ Sked is a portable text editor prototype:
 - **Clickable status bar** (as in VS Code): `Ln, Col` opens Go to Line;
   the character count, language, font size, theme and gear icons open the
   Selection, Language, Format, Theme and View menus; `Spaces` sets the
-  indentation. Language, Format and Theme are found only here: if the status
+  indentation, `Tabs` how wide actual tabs in the text are displayed (tab stops
+  every 1, 2, 4 or 8 columns, 8 at first). The two are independent, and neither
+  changes tabs already in the text. Language, Format and Theme are found only here: if the status
   bar is hidden, View → Status Bar brings it back. The encoding and line ending indicators choose how the file
   will be saved: UTF-8 with or without BOM, UTF-16 LE/BE, Windows-1252;
   CRLF, LF or CR. Changing them marks the file as unsaved. In a narrow
@@ -231,6 +236,7 @@ but unknown keys are preserved). Help → About shows the exact path.
 theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
 fontSize = 14              # editor font size in pixels (8..40)
 indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
+tabSize = 8                # tab stops for tabs in the text: 1, 2, 4 or 8
 rightMargin = 80           # right margin column (1..1000)
 showRightMargin = false    # true shows a dotted line there
 showWhiteSpace = false     # true shows spaces as dots, tabs as arrows
