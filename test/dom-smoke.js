@@ -904,7 +904,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await openSelMenu();
   let items = selItems();
   const labels = items.map(b => b.textContent.replace(/Ctrl\+Shift\+\]|Ctrl\+Shift\+\[|Ctrl\+Alt\+U|Ctrl\+A/g, '').trim());
-  ok(labels.join('|') === 'Select All|Select to Matching Bracket|Select String or |Symbol||Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse|Echo Args|Fail|Binary|Big',
+  ok(labels.join('|') === 'Select All|Select to Matching Bracket|Select String, |Symbol| or Comment|Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse|Echo Args|Fail|Binary|Big',
      'Selection menu shows fixed group + valid configured commands in ascending id order (' + labels.join('|') + ')');
   ok(!items.some(b => /Broken/.test(b.textContent)), 'a run command without ${IN} is rejected with a warning, not listed');
   ok(items.some(b => /Convert to UPPERCASE/.test(b.textContent) && /Ctrl\+Alt\+U/.test(b.textContent)),

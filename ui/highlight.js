@@ -127,20 +127,47 @@
     return this._wordChars;
   };
 
+  // The rules for block comments, as {rule, begin, end}: those named
+  // comment.block... that start and end with plain characters, and do start
+  // in ordinary code. (In Scheme, neither #;( nor a ( inside that is one.)
+  Grammar.prototype.blockComments = function () {
+    if (!this._blockComments) {
+      var self = this;
+      var plain = function (source) {
+        return /^(?:[^\\.*+?()[\]{}|^$]|\\[^\w\s])+$/.test(source || '') ? source.replace(/\\(.)/g, '$1') : '';
+      };
+      this._blockComments = this.allRules().filter(function (r) {
+        return /^comment\.block/.test(r.name || '') && plain(r.begin) && plain(r.end);
+      }).map(function (r) {
+        return { rule: r, begin: plain(r.begin), end: plain(r.end) };
+      }).filter(function (k) {
+        var marks = [];
+        self.tokenizeLine(k.begin, null, marks);
+        return marks.length === 1 && marks[0].rule === k.rule;
+      });
+    }
+    return this._blockComments;
+  };
+
+  // Rules at the top and in the repository, and those directly inside these.
+  Grammar.prototype.allRules = function () {
+    var rules = this.rootPatterns.slice(), repository = this.repository;
+    Object.keys(repository).forEach(function (k) {
+      rules.push(repository[k]);
+      rules = rules.concat(repository[k].patterns || []);
+    });
+    return rules.filter(function (r, i) { return r && rules.indexOf(r) === i; });
+  };
+
   // What starts a comment that goes on to the end of the line: lineComment of
   // the grammar file, or else the plain characters before .* in a rule named
   // comment.line... '' if the language has no such comments.
   Grammar.prototype.lineComment = function () {
     if (typeof this.json.lineComment === 'string') return this.json.lineComment;
     if (this._lineComment === undefined) {
-      var self = this, found = '';
-      var rules = this.rootPatterns.slice();
-      Object.keys(this.repository).forEach(function (k) {
-        rules.push(self.repository[k]);
-        rules = rules.concat(self.repository[k].patterns || []);
-      });
-      rules.forEach(function (r) {
-        if (found || !r || !/^comment\.line/.test(r.name || '')) return;
+      var found = '';
+      this.allRules().forEach(function (r) {
+        if (found || !/^comment\.line/.test(r.name || '')) return;
         var m = /^((?:[^\\.*+?()[\]{}|^$]|\\[^\w\s])+)\.\*\$?$/.exec(r.match || '');
         if (m) found = m[1].replace(/\\(.)/g, '$1');
       });
@@ -242,7 +269,9 @@
     if (pos < end) pushToken(tokens, pos, end, defaultScope, line);
   }
 
-  Grammar.prototype.tokenizeLine = function (line, state) {
+  // marks, if given, collects where begin/end rules start and end:
+  // {rule, open: true or false, start, end} of what begin or end matched.
+  Grammar.prototype.tokenizeLine = function (line, state, marks) {
     var stack = (state && state.stack) ? state.stack.slice() : [];
     var tokens = [];
     var pos = 0;
@@ -287,6 +316,7 @@
         if (bestPattern.begin != null) {
           emitWithCaptures(tokens, best, bestPattern.beginCaptures, bestPattern.name || bestPattern.scope || '', line);
           pos = best.index + best[0].length;
+          if (marks) marks.push({ rule: bestPattern, open: true, start: best.index, end: pos });
           stack.push({
             rule: bestPattern,
             patterns: bestPattern.patterns || []
@@ -301,6 +331,7 @@
         var popped = stack.pop();
         emitWithCaptures(tokens, endMatch, popped.rule.endCaptures, popped.rule.name || popped.rule.scope || '', line);
         pos = endIdx + endMatch[0].length;
+        if (marks) marks.push({ rule: popped.rule, open: false, start: endIdx, end: pos });
         if (endMatch[0].length === 0) pos++;
       } else {
         pushToken(tokens, pos, line.length, currentScope.call(self), line);

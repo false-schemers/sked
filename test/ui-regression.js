@@ -695,6 +695,79 @@
     ok(ta().value === '; x' && ['comment', 'uncomment'].every(c => q('#menubar [data-cmd=' + c + ']').disabled), 'Plain Text has no comments');
     key(ta(), 'Escape');
 
+    // --- block comments as brackets ---
+    ctrl('n');
+    await pick('language', 'lang:scheme');
+    const misses = [];
+    const dbl = () => ta().dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+    const selCom = () => key(ta(), '{', { ctrlKey: true, shiftKey: true, code: 'BracketLeft' });
+    const jumpCom = () => key(ta(), '[', { ctrlKey: true, code: 'BracketLeft' });
+    // text with < > around what must get selected, from each of the offsets
+    const selects = (run, name, s, offsets, width) => {
+      const from = s.indexOf('<'), to = s.indexOf('>') - 1, text = s.replace(/[<>]/g, '');
+      if (ta().value !== text) type(text);
+      offsets.forEach(o => {
+        ta().setSelectionRange(o, o + (width || 0));
+        run();
+        if (ta().selectionStart !== from || ta().selectionEnd !== to) misses.push(name + ' ' + s + ' at ' + o + ': ' + ta().selectionStart + '-' + ta().selectionEnd);
+      });
+    };
+    selects(dbl, 'double-click', 'a <#| (b "c |#> d', [2, 3, 11, 12], 1);
+    selects(dbl, 'double-click', '<#| a\n#| b |#\nc |#>', [0, 1, 15, 16], 1);
+    selects(dbl, 'double-click', '#| a\n<#| b |#>\nc |#', [5, 6, 10, 11], 1);
+    selects(selCom, 'select', '<#| a\n#| b |#\nc |#>', [0, 1, 2, 4, 13, 15, 16, 17]);
+    selects(selCom, 'select', '#| a\n<#| b |#>\nc |#', [5, 6, 8, 10, 11, 12]);
+    selects(selCom, 'select', '#| a |#<#| b |#>', [7, 9]);
+    selects(selCom, 'a string', '<"#| a">', [0, 3, 7]);
+    ok(!misses.length, 'a block comment is selected as a whole, nested or not ' + misses.join('; '));
+    // inside, nothing but its own two markers plays any role
+    misses.length = 0;
+    [
+      '<#| "#| x |#" |#> y |#',        // in quotes they count
+      '<#| " |#> " |#',
+      '<#| ; #| x |#\n |#> y |#',      // after ; too
+      '<#| ; |#> x\n |#',
+      '<#| |a #| b| |# |#> |#',        // in bars
+      '<#| #\\#| x |# |#> |#',         // after #\
+      '<#| #\\|#> |#',
+      '<#| #;#| x |# |#> |#',          // after #;
+      '<#| "a\\" ( [ { |#> ) " |#'     // unpaired quotes and brackets
+    ].forEach(s => {
+      const end = s.indexOf('>') - 1;
+      selects(dbl, 'double-click', s, [0, 1, end - 2, end - 1], 1);
+      selects(selCom, 'select', s, [0, 1, 2, end - 2, end - 1]);
+    });
+    ok(!misses.length, 'quotes, bars, ; #\\ #; and brackets mean nothing inside a block comment ' + misses.join('; '));
+    type('#| a #| ( |# " |#');
+    const jumps = (from, to) => {
+      ta().setSelectionRange(from, from);
+      jumpCom();
+      const there = ta().selectionStart;
+      jumpCom();
+      return there === to && ta().selectionStart === from;
+    };
+    ok(jumps(0, 15) && jumps(15, 0) && jumps(17, 0) && jumps(5, 10) && jumps(10, 5) && jumps(3, 15), 'Ctrl+[ jumps to the other marker and back');
+    type('(a b)  c');
+    ta().setSelectionRange(4, 7);
+    dbl();
+    ok(ta().selectionStart === 0 && ta().selectionEnd === 5, 'a bracket is found also if the browser selects the spaces behind it');
+    type('#| a #| b |#');
+    ta().setSelectionRange(0, 0);
+    selCom();
+    ok(ta().selectionEnd === 0 && /no end marker/.test(q('#st-msg').textContent), 'one that does not end is not selected');
+    ta().setSelectionRange(0, 1);
+    dbl();
+    ok(ta().selectionEnd === 1, 'nor by a double-click');
+    type('; #| a\n"#|" b |c|');
+    ta().setSelectionRange(2, 3);
+    dbl();
+    const untouched = ta().selectionEnd === 3;
+    ta().setSelectionRange(8, 9);
+    dbl();
+    ok(untouched && ta().selectionEnd === 9, 'markers in a line comment or string are none');
+    type('#| a |# b');
+    ok(/Select String, .*Go to Matching Quote/.test(await offered(4)) && !/Select String/.test(await offered(9)), 'the right-click menu offers it in a block comment');
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();

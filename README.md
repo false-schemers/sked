@@ -61,9 +61,10 @@ Sked is a portable text editor prototype:
   Remove Line Comment (`Ctrl+Shift+;`) takes one away again. Empty lines are
   skipped, and the selection stays on the same text.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
-  Matching Bracket (`Ctrl+]`), Go to Matching Quote or `|Bar|` (`Ctrl+[`).
+  Matching Bracket (`Ctrl+]`), Go to Matching Quote, `|Bar|` or
+  Comment (`Ctrl+[`).
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
-  Matching Bracket, Select String or `|Symbol|`; Convert Spaces to Tabs and
+  Matching Bracket, Select String, `|Symbol|` or Comment; Convert Spaces to Tabs and
   Convert Tabs to Spaces, which change only the selection and, with the current
   tab stops (`Tabs` in the status bar), leave the text where it is on the screen
   (a single space between words stays a space); followed by commands
@@ -137,6 +138,11 @@ Sked is a portable text editor prototype:
   literals and escaped quotes included, exactly where the colorizer detects
   their start and end — and `Ctrl+Shift+[` does the same for the literal at
   the caret (also from anywhere inside it).
+  Block comments work the same way: double-clicking `#|` or `|#` selects the
+  whole comment, `Ctrl+Shift+[` does so from anywhere inside it, and `Ctrl+[`
+  jumps to its other end. Comments nested in it are balanced; nothing
+  else inside plays any role, be it quotes, `;`, bars or brackets. The markers come from the `comment.block` rules of
+  the grammar.
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the

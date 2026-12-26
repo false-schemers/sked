@@ -415,7 +415,7 @@
       if (scrolledAway(tab, tab.signsDrawn)) drawSigns(tab);
     });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
-    ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
+    ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
     ta.addEventListener('click', updateStatus);
     ta.addEventListener('keyup', updateStatus);
@@ -833,21 +833,56 @@
     paintBracketMarks(tab);
   }
 
+  // Is the mouse on the character at offset pos? Looked up in the colored copy
+  // of the text, which lies exactly under the text field.
+  function mouseIsOn(tab, e, pos) {
+    var text = tab.textarea.value;
+    if (pos < 0 || tab.hlText !== text || /\s/.test(text.charAt(pos))) return false;
+    var starts = lineStarts(text), line = lineAt(starts, pos), left = pos - starts[line];
+    var row = tab.codeEl.children[line], node;
+    var walk = row && document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    while (walk && (node = walk.nextNode()) && left >= node.length) left -= node.length;
+    if (!node) return false;
+    var range = document.createRange();
+    range.setStart(node, left);
+    range.setEnd(node, left + 1);
+    var box = range.getBoundingClientRect();
+    return e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom;
+  }
+
   // Language-sensitive double-click. Plain Text keeps the native word
-  // selection. In grammar mode: double-clicking a bracket selects through its
+  // selection. In grammar mode: double-clicking a marker of a block comment
+  // selects all of that comment; double-clicking a bracket selects through its
   // matching bracket (like Ctrl+Shift+]); double-clicking an "atom" (symbol,
   // number, boolean, character literal...) selects the whole token that the
   // grammar's own tokenizer produces for it — the atomic scope prefixes are
   // declared by the grammar file (atomScopes in scheme.json), not hard-wired.
-  function onEditorDblClick(tab) {
+  function onEditorDblClick(tab, e) {
     var g = grammarForTab(tab);
     if (!g) return; // plain text mode: nothing to do
     var ta = tab.textarea;
     var val = ta.value;
     var s = ta.selectionStart, en = ta.selectionEnd;
+    // On the right half of a character, the browser takes what follows it.
+    if (mouseIsOn(tab, e, s - 1)) { s--; en = s + 1; }
+    while (en > s + 1 && /[ \t]/.test(val.charAt(en - 1))) en--; // Windows adds the spaces behind it
     var isBr = function (c) {
       return c === '(' || c === ')' || c === '[' || c === ']' || c === '{' || c === '}';
     };
+    // --- double-click on a marker of a block comment: select all of it ---
+    if (g.blockComments().some(function (k) {
+      return [k.begin, k.end].some(function (mark) {
+        for (var o = 0; o < mark.length; o++) if (s >= o && val.startsWith(mark, s - o)) return true;
+        return false;
+      });
+    })) {
+      var bc = findBlockComment(tab, s);
+      if (bc && !bc.unmatched && (s < bc.a + bc.begin || s >= bc.b - bc.end)) {
+        ta.setSelectionRange(bc.a, bc.b);
+        updateStatus();
+      }
+      if (bc) return; // otherwise the browser's selection stays
+    }
     // --- double-click on a bracket: select the range through its match ---
     var bp = -1;
     if (en === s + 1 && isBr(val.charAt(s))) bp = s;            // browser picked the bracket char
@@ -1034,15 +1069,61 @@
     return { a: a, b: infos[bLine].off + bTok.end };
   }
 
-  // Ctrl+Shift+[: select the whole string literal or |pipe-quoted symbol| at/in
-  // which the caret sits.
+  // The innermost block comment around offset pos, markers included, just as
+  // the colorizer sees it: {a, b} like findQuotedExtent(), with the lengths of
+  // its markers {begin, end}; {a, begin, unmatched: true} without an end marker.
+  // Only comments of its own kind nest in it, brackets and quotes do not count.
+  function findBlockComment(tab, pos) {
+    var g = grammarForTab(tab), text = tab.textarea.value;
+    var kinds = g ? g.blockComments().filter(function (k) { return text.indexOf(k.begin) !== -1; }) : [];
+    if (!kinds.length || pos < 0 || pos >= text.length) return null;
+    var isBlock = function (x) { return kinds.some(function (k) { return k.rule === x.rule; }); };
+    var starts = lineStarts(text), at = lineAt(starts, pos), i = 0, state = EMPTY_STATE;
+    if (tab.hlText === text && tab.hlGrammar === g) { // else from the first line
+      for (i = at; tab.lineCache[i].stateIn.stack.some(isBlock); i--);
+      state = tab.lineCache[i].stateIn;
+    }
+    var open = []; // comments not closed yet, the innermost last
+    for (; i < starts.length; i++) {
+      var marks = [];
+      state = g.tokenizeLine(text.slice(starts[i], i + 1 < starts.length ? starts[i + 1] - 1 : text.length), state, marks).state;
+      for (var m = 0; m < marks.length; m++) {
+        if (!isBlock(marks[m])) continue;
+        var from = starts[i] + marks[m].start, to = starts[i] + marks[m].end;
+        if (marks[m].open) { open.push({ a: from, begin: to - from }); continue; }
+        var c = open.pop();
+        if (c && c.a <= pos && pos < to) return { a: c.a, b: to, begin: c.begin, end: to - from };
+      }
+      if (i >= at && !open.some(function (o) { return o.a <= pos; })) return null;
+    }
+    open = open.filter(function (o) { return o.a <= pos; });
+    return open.length ? { a: open[open.length - 1].a, begin: open[open.length - 1].begin, unmatched: true } : null;
+  }
+
+  // The string, |symbol| or block comment that the caret at pos is in, or at
+  // whose end it is. Right after a nested comment it is that one, not the one
+  // around it, unless another marker follows: the same as for brackets.
+  function findEnclosing(tab, pos) {
+    var at = findBlockComment(tab, pos), before = pos > 0 ? findBlockComment(tab, pos - 1) : null;
+    var onMarker = at && (pos < at.a + at.begin || pos >= at.b - at.end);
+    if (before && before.b === pos && !onMarker) return before;
+    return at || findQuotedExtent(tab, pos) || before ||
+           (pos > 0 ? findQuotedExtent(tab, pos - 1) : null);
+  }
+
+  // Why selecting it, or jumping to its other end, is impossible; '' if not.
+  function enclosingProblem(m) {
+    return !m ? 'No string, |symbol| or block comment at the caret'
+      : !m.unmatched ? '' : m.begin ? 'Block comment has no end marker' : 'String has no closing quote';
+  }
+
+  // Ctrl+Shift+[: select the whole string literal, |pipe-quoted symbol| or
+  // block comment at/in which the caret sits.
   function selectString(tab) {
     var ta = tab.textarea;
     var pos = ta.selectionStart;
-    var m = findQuotedExtent(tab, pos);
-    if (!m && pos > 0) m = findQuotedExtent(tab, pos - 1);
-    if (!m) { setMessage('No string or |symbol| at the caret'); return; }
-    if (m.unmatched) { setMessage('String has no closing quote'); return; }
+    var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
+    if (problem) { setMessage(problem); return; }
     ta.focus();
     ta.setSelectionRange(m.a, m.b);
     updateStatus();
@@ -1112,8 +1193,9 @@
   }
 
   // Jump (without selecting) to the other quote of the string literal or
-  // |pipe-quoted symbol| at the caret. Pressing Ctrl+[ again returns to the
-  // exact position the jump started from.
+  // |pipe-quoted symbol|, or the other marker of the block comment, at the
+  // caret. Pressing Ctrl+[ again returns to the exact position the jump started
+  // from.
   function jumpToMatchingQuote(tab) {
     var ta = tab.textarea;
     var pos = ta.selectionStart;
@@ -1126,13 +1208,12 @@
       updateStatus();
       return;
     }
-    var m = findQuotedExtent(tab, pos);
-    if (!m && pos > 0) m = findQuotedExtent(tab, pos - 1);
-    if (!m) { setMessage('No string or |symbol| at the caret'); return; }
-    if (m.unmatched) { setMessage('String has no closing quote'); return; }
+    var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
+    if (problem) { setMessage(problem); return; }
     // at the closing delimiter → jump to the opening one; otherwise jump to
-    // the closing delimiter (the paired quote/bar)
-    var target = (pos >= m.b - 1) ? m.a : m.b - 1;
+    // the closing delimiter (the paired quote/bar/marker)
+    var close = m.b - (m.end || 1);
+    var target = pos >= close ? m.a : close;
     tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
     ta.focus();
     ta.setSelectionRange(target, target);
@@ -3122,7 +3203,7 @@
       return items;
     }
     var bracket = findBracketMatch(ta.value, pos, bracketLineComment(tab));
-    var quote = findQuotedExtent(tab, pos) || (pos > 0 ? findQuotedExtent(tab, pos - 1) : null);
+    var quote = findEnclosing(tab, pos);
     bracket = bracket && !bracket.unmatched && bracket.b != null;
     quote = quote && !quote.unmatched;
     items.push(item('paste'), item('datetime'));
@@ -3675,7 +3756,7 @@
     }
     add('selectall', 'Select All', 'Ctrl+A', hasTab);
     add('selectmatch', 'Select to Matching Bracket', 'Ctrl+Shift+]', hasTab);
-    add('selectstring', 'Select String or |Symbol|', 'Ctrl+Shift+[', hasTab);
+    add('selectstring', 'Select String, |Symbol| or Comment', 'Ctrl+Shift+[', hasTab);
     sep();
     add('tabify', 'Convert Spaces to Tabs', '', hasSel);
     add('untabify', 'Convert Tabs to Spaces', '', hasSel);

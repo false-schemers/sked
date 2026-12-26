@@ -34,7 +34,9 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Right-click menu in the text, from the Edit and Selection menus: what applies to the
   selection, or to the bracket or string at the caret
 - [x] Insert Line Comment (Ctrl+;), Remove Line Comment (Ctrl+Shift+;)
-- [ ] The same for block comments, with markers from the grammar
+- [x] Block comments, nested ones too, are selected and jumped over like brackets: double-click
+  on a marker, Ctrl+Shift+[, Ctrl+[
+- [ ] Insert and remove block comments, with markers from the grammar
 - [ ] Line commands: move up/down, duplicate, delete, join
 - [ ] Current line highlight
 - [x] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be

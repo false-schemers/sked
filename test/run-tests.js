@@ -208,5 +208,15 @@ checkLineComment('escaped ones', commentRule('\\*>.*'), '*>');
 checkLineComment('not a choice of several', commentRule('(;|#).*$'), '');
 checkLineComment('none without such a rule', { patterns: [{ match: '#.*$', name: 'string.x' }] }, '');
 
+function checkBlocks(desc, json, want) {
+  checks++;
+  const got = new Grammar(json).blockComments().map(k => k.begin + ' ' + k.end).join();
+  if (got !== want) failures++;
+  console.log((got === want ? 'ok   ' : 'FAIL ') + desc + (got === want ? '' : ': ' + got));
+}
+checkBlocks('block comment markers from scheme.json, without #;(', grammarJson, '#| |#');
+checkBlocks('those of C', { patterns: [{ begin: '/\\*', end: '\\*/', name: 'comment.block.c' }] }, '/* */');
+checkBlocks('none in a language without them', { patterns: [{ begin: '"', end: '"', name: 'string.x' }] }, '');
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 process.exit(failures ? 1 : 0);
