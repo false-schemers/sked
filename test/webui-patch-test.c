@@ -1,6 +1,6 @@
-/* webui-patch-test.c — checks Sked's patch to the vendored WebUI
+/* webui-patch-test.c — checks Sked's patches to the vendored WebUI
  * (vendor/webui/patches): browsers get --test-type on Windows before 10 and
- * nowhere else. Windows only; run by `nmake /f NMAKEFILE test`.
+ * nowhere else, and open outside of the screen on request. Windows only; run by `nmake /f NMAKEFILE test`.
  *
  * Includes webui.c itself and hands it a pretended Windows version. */
 #include <stdio.h>
@@ -40,7 +40,26 @@ static void check(DWORD major, DWORD minor, size_t browser, int expected, const 
     printf("%s %s\n", ok ? "ok   " : "FAIL ", what);
 }
 
+static void check_offscreen(int request, int position, size_t browser, int expected, const char *what) {
+    static _webui_window_t win;
+    char args[1024] = {0};
+    int ok;
+    memset(&win, 0, sizeof win);
+    win.start_offscreen = request != 0;
+    win.position_set = position != 0;
+    _webui_get_browser_args(&win, browser, args, sizeof args);
+    ok = (strstr(args, " --window-position=10,30000 ") != NULL) == expected;
+    checks++;
+    if (!ok) failures++;
+    printf("%s %s\n", ok ? "ok   " : "FAIL ", what);
+}
+
 int main(void) {
+    check_offscreen(1, 0, Vivaldi, 1, "off-screen start requested, Vivaldi");
+    check_offscreen(1, 0, Edge, 1, "off-screen start requested, Edge");
+    check_offscreen(0, 0, Edge, 0, "off-screen start not requested");
+    check_offscreen(1, 1, Edge, 0, "a position set by the program wins");
+    check_offscreen(1, 0, Firefox, 0, "off-screen start, Firefox: options unchanged");
     check(6, 1, Vivaldi, 1, "Windows 7, Vivaldi: notice suppressed");
     check(6, 1, Chrome, 1, "Windows 7, Chrome: notice suppressed");
     check(6, 3, Edge, 1, "Windows 8.1, Edge: notice suppressed");

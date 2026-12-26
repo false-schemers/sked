@@ -17,6 +17,7 @@
  *   recent_clear()             -> []           (forgets everything)
  *   get_config()               -> {"ok":true,"path":"...","settings":{...},"recent":[...]}
  *   set_setting(key, value)    -> {"ok":true}  (persists immediately)
+ *   ui_ready(title)            -> ""  (the page is complete: show the window)
  *
  * Settings and the recent-files list are kept by config.c in a single
  * human-editable file, ~/.skedrc (on Windows %USERPROFILE%\.skedrc):
@@ -57,6 +58,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <shellapi.h> /* CommandLineToArgvW */
+#include <shlobj.h> /* ITaskbarList */
 #include <wchar.h>
 #include <process.h> /* _getpid: per-instance recovery file names */
 #else
@@ -122,12 +124,24 @@ static void enable_dpi_awareness(void) {
     SetProcessDPIAware(); /* older Windows: system-DPI aware, still crisp */
 }
 
-/* The browser shows its own icon on Sked's window (and taskbar button) until
- * the page has loaded. So a thread puts Sked's icon on the new window as
- * soon as it exists, and again whenever the browser changes it. After ICON_KEEP_MS the browser is left
- * alone: the page's own icon is the same picture (see ui/index.html). */
+/* While a page loads, the browser shows its own icon and changing titles. So
+ * the window is opened outside of the screen (webui_set_start_offscreen), and
+ * a thread moves it into place when the UI calls ui_ready(), or after
+ * SHOW_MAX_MS. Until then it is owned by a hidden window of ours, because owned
+ * windows get no taskbar button. Hiding the window or making it transparent
+ * instead does not work: the browser is too busy to react until the window has
+ * been visible for a moment, and Windows animates its opening with a picture
+ * of it that stays visible even longer.
+ * The thread also puts Sked's icon on the window, and again whenever the
+ * browser changes it. After ICON_KEEP_MS the browser is left alone: the
+ * page's own icon is the same picture (see ui/index.html). */
 #define ICON_FIND_MS 60000 /* how long to wait for the window... */
-#define ICON_KEEP_MS 30000 /* ...and to watch it: the browser settles by then */
+#define SHOW_MIN_MS  350   /* ...to keep it outside: the opening animation... */
+#define SHOW_MAX_MS  10000 /* ...and if the UI never calls... */
+#define ICON_KEEP_MS 30000 /* ...and to watch its icon: the browser settles by then */
+
+static HANDLE g_ui_ready = NULL; /* event: set by ui_ready() */
+static wchar_t g_ui_title[512];  /* the title the window is about to get */
 
 struct icon_search {
     HWND known[64]; /* windows of other running Skeds */
@@ -165,22 +179,74 @@ static HICON load_sked_icon(int which) {
         GetSystemMetrics(which == ICON_BIG ? SM_CYICON : SM_CYSMICON), 0);
 }
 
+/* Move the window to where browsers open it without a position. */
+static void window_reveal(HWND hwnd) {
+    HDC dc = GetDC(NULL);
+    int gap = MulDiv(10, dc ? GetDeviceCaps(dc, LOGPIXELSX) : 96, 96);
+    RECT area = {0, 0, 0, 0};
+    ITaskbarList *bar = NULL;
+    int active = GetForegroundWindow() == hwnd; /* else the user has moved on */
+    if (dc) ReleaseDC(NULL, dc);
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
+    SetWindowPos(hwnd, NULL, area.left + gap, area.top + gap, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    /* The taskbar does not notice by itself that the window has no owner any
+     * more. (Hiding and showing the window would do, but then the page loses
+     * the keyboard focus.) */
+    if (SUCCEEDED(CoInitialize(NULL))) {
+        if (SUCCEEDED(CoCreateInstance(&CLSID_TaskbarList, NULL, CLSCTX_INPROC_SERVER,
+                                       &IID_ITaskbarList, (void **)&bar))) {
+            if (SUCCEEDED(bar->lpVtbl->HrInit(bar))) {
+                bar->lpVtbl->AddTab(bar, hwnd);
+                if (active) bar->lpVtbl->ActivateTab(bar, hwnd);
+            }
+            bar->lpVtbl->Release(bar);
+        }
+        CoUninitialize();
+    }
+}
+
+/* Sleep, but answer messages to the owner window; returns 1 if ev is set. */
+static int wait_pumping(HANDLE ev, DWORD ms) {
+    MSG msg;
+    DWORD r = MsgWaitForMultipleObjects(ev ? 1 : 0, &ev, FALSE, ms, QS_ALLINPUT);
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+    return ev && r == WAIT_OBJECT_0;
+}
+
+/* The browser puts a new page title on its window a little later. */
+static void window_await_title(HWND hwnd) {
+    wchar_t buf[512];
+    int i;
+    for (i = 0; i < 50 && g_ui_title[0]; i++) {
+        if (GetWindowTextW(hwnd, buf, 512) && wcsncmp(buf, g_ui_title, wcslen(g_ui_title)) == 0) return;
+        wait_pumping(NULL, 10);
+    }
+}
+
 static DWORD WINAPI icon_thread(LPVOID arg) {
     struct icon_search *is = (struct icon_search *)arg;
     HICON icon[2], next[2];
-    int changes = 0;
-    DWORD start = GetTickCount();
+    HWND owner = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    int changes = 0, outside = 0, shown = 0, ready = 0;
+    DWORD start = GetTickCount(), since = 0;
     icon[0] = icon[1] = NULL;
     next[0] = load_sked_icon(0);
     next[1] = load_sked_icon(1);
-    while (next[0] && next[1] && !is->result && GetTickCount() - start < ICON_FIND_MS) {
+    while (!is->result && GetTickCount() - start < ICON_FIND_MS) {
         EnumWindows(icon_search_cb, (LPARAM)is);
-        if (!is->result) Sleep(15);
+        if (!is->result) wait_pumping(NULL, 5);
+    }
+    if (is->result && g_ui_ready) {
+        /* at once: the browser is about to show it */
+        if (owner) SetWindowLongPtrW(is->result, GWLP_HWNDPARENT, (LONG_PTR)owner);
+        outside = 1;
     }
     start = GetTickCount();
-    while (is->result && IsWindow(is->result) && changes < 100 && GetTickCount() - start < ICON_KEEP_MS) {
+    while (is->result && IsWindow(is->result) && GetTickCount() - start < ICON_KEEP_MS) {
         int i;
-        for (i = 0; i < 2; i++) {
+        for (i = 0; i < 2 && changes < 100; i++) {
             DWORD_PTR cur = 0;
             if (!SendMessageTimeoutW(is->result, WM_GETICON, (WPARAM)i, 0, SMTO_ABORTIFHUNG, 200, &cur)) continue;
             if ((HICON)cur == icon[i] && icon[i]) continue;
@@ -191,23 +257,37 @@ static DWORD WINAPI icon_thread(LPVOID arg) {
             next[i] = load_sked_icon(i);
             changes++;
         }
-        Sleep(15);
+        if (!outside || ready) wait_pumping(NULL, 15);
+        else ready = wait_pumping(g_ui_ready, 15);
+        if (outside && !shown && IsWindowVisible(is->result)) {
+            shown = 1;
+            since = GetTickCount();
+        }
+        if (outside && ((ready && shown && GetTickCount() - since >= SHOW_MIN_MS) ||
+                        GetTickCount() - start > SHOW_MAX_MS)) {
+            window_await_title(is->result);
+            window_reveal(is->result);
+            outside = 0;
+        }
     }
+    if (owner) DestroyWindow(owner);
     free(is); /* the icons stay: the window may be using them */
     return 0;
 }
 
 /* Call before the window is opened. */
-static void window_icon_init(void) {
+static void window_icon_init(size_t win) {
     struct icon_search *is = (struct icon_search *)calloc(1, sizeof *is);
     HANDLE thread;
     if (!is) return;
     is->collect = 1;
     EnumWindows(icon_search_cb, (LPARAM)is);
     is->collect = 0;
+    g_ui_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
     thread = CreateThread(NULL, 0, icon_thread, is, 0, NULL);
-    if (thread) CloseHandle(thread);
-    else free(is);
+    if (!thread) { free(is); return; }
+    CloseHandle(thread);
+    if (g_ui_ready) webui_set_start_offscreen(win);
 }
 
 struct owner_search { const wchar_t *title; HWND result; };
@@ -1233,6 +1313,18 @@ static void cb_set_setting(webui_event_t *e) {
     webui_return_string(e, "{\"ok\":true}");
 }
 
+/* The page is complete: its window may be seen now (see icon_thread). */
+static void cb_ui_ready(webui_event_t *e) {
+#ifdef _WIN32
+    const char *title = webui_get_string_at(e, 0);
+    if (g_ui_ready && WaitForSingleObject(g_ui_ready, 0) == WAIT_TIMEOUT) {
+        if (!title || !MultiByteToWideChar(CP_UTF8, 0, title, -1, g_ui_title, 512)) g_ui_title[0] = 0;
+        SetEvent(g_ui_ready);
+    }
+#endif
+    webui_return_string(e, "");
+}
+
 /* ---------------- native file dialogs ---------------- */
 
 #ifdef _WIN32
@@ -1476,12 +1568,13 @@ int main(int argc, char **argv) {
     webui_bind(win, "recovery_store", cb_recovery_store);
     webui_bind(win, "recovery_claim", cb_recovery_claim);
     webui_bind(win, "run_filter", cb_run_filter);
+    webui_bind(win, "ui_ready", cb_ui_ready);
 
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension
        mechanism) are one level up, reachable via relative URLs. */
 #ifdef _WIN32
-    window_icon_init();
+    window_icon_init(win);
 #endif
     webui_show(win, "ui/index.html");
     webui_wait();

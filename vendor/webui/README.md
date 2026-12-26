@@ -22,8 +22,14 @@ Patches (already applied to the sources; marked "[Sked patch]" there):
       They would otherwise open every session with a bar saying that updates
       need a newer Windows. Nothing changes on Windows 10 and later or on
       other systems.
+  patches/0002-start-offscreen.patch
+      Adds webui_set_start_offscreen(): Chromium-based browsers open the
+      window below all screens, so that src/main.c can show it when the page
+      is complete, and paint it there as usual. (webui_set_position() does not
+      allow such a position, and the page would move the window back by itself.)
 
 Do not make other edits to these files. To update, replace the snapshot
 wholesale (re-copy from the new tag), then reapply the patches from the repository root:
   git apply vendor/webui/patches/0001-old-windows-notice.patch
-`nmake /f NMAKEFILE test` fails if the patch is missing.
+  git apply vendor/webui/patches/0002-start-offscreen.patch
+`nmake /f NMAKEFILE test` fails if a patch is missing.

@@ -5,7 +5,7 @@
  *  1. WebUI  (window.webui present): native C bindings in main.c
  *       read_file / write_file / list_dir / open_dialog / save_dialog / startup_files
  *       recent_files / recent_touch / recent_remove / recent_clear
- *       get_config / set_setting
+ *       get_config / set_setting / ui_ready
  *  2. Dev server (/api/list responds): server.js, a dependency-free Node
  *     static server that mimics the bridge for browser development.
  *  3. Plain static hosting: grammars/index.json + themes/index.json
@@ -297,6 +297,12 @@
 
   /* ---------- startup files (argv passed through main.c) ---------- */
 
+  // Tell the native app that the page is complete and can be seen.
+  async function uiReady() {
+    if (mode !== 'webui') return;
+    try { await callNative('ui_ready', document.title); } catch (e) { /* it shows the window by itself */ }
+  }
+
   async function startupFiles() {
     if (mode !== 'webui') return [];
     try {
@@ -436,6 +442,7 @@
     openFile: openFile,
     saveFile: saveFile,
     startupFiles: startupFiles,
+    uiReady: uiReady,
     recentFiles: recentFiles,
     recentTouch: recentTouch,
     recentRemove: recentRemove,

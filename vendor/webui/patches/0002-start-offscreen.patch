@@ -1,0 +1,72 @@
+diff --git a/vendor/webui/include/webui.h b/vendor/webui/include/webui.h
+index 728ae9f..8ff4745 100644
+--- a/vendor/webui/include/webui.h
++++ b/vendor/webui/include/webui.h
+@@ -408,6 +408,16 @@ WEBUI_EXPORT void webui_set_size(size_t window, unsigned int width, unsigned int
+  */
+ WEBUI_EXPORT void webui_set_position(size_t window, unsigned int x, unsigned int y);
+ 
++/**
++ * @brief [Sked patch] Let Chromium-based browsers open the window outside of
++ * the screen. The program has to move it into view. Call before `webui_show()`.
++ *
++ * @param window The window number
++ *
++ * @example webui_set_start_offscreen(myWindow);
++ */
++WEBUI_EXPORT void webui_set_start_offscreen(size_t window);
++
+ /**
+  * @brief Set the web browser profile to use. An empty `name` and `path` means
+  * the default user profile. Need to be called before `webui_show()`.
+diff --git a/vendor/webui/src/webui.c b/vendor/webui/src/webui.c
+index 9f4d451..2d9b42a 100644
+--- a/vendor/webui/src/webui.c
++++ b/vendor/webui/src/webui.c
+@@ -161,6 +161,7 @@ typedef struct _webui_window_t {
+     unsigned int x;
+     unsigned int y;
+     bool position_set;
++    bool start_offscreen; // [Sked patch] See patches/0002-start-offscreen.patch
+     size_t process_id;
+     #ifdef _WIN32
+     HANDLE server_thread;
+@@ -1736,6 +1737,18 @@ void webui_set_size(size_t window, unsigned int width, unsigned int height) {
+     }
+ }
+ 
++// [Sked patch] See patches/0002-start-offscreen.patch
++void webui_set_start_offscreen(size_t window) {
++
++    // Initialization
++    _webui_init();
++
++    // Dereference
++    if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
++        return;
++    _webui_core.wins[window]->start_offscreen = true;
++}
++
+ void webui_set_position(size_t window, unsigned int x, unsigned int y) {
+ 
+     #ifdef WEBUI_LOG
+@@ -3525,7 +3538,8 @@ static const char* _webui_generate_js_bridge(_webui_window_t * win) {
+         token, win->ws_port, win->window_number, event_cb_js_array, log
+     );
+     // Window Size
+-    if (win->size_set)
++    // [Sked patch] Resizing would also move an off-screen window into view
++    if (win->size_set && !win->start_offscreen)
+         c += sprintf(js + c, "winW: %u, winH: %u, ", win->width, win->height);
+     // Window Position
+     if (win->position_set)
+@@ -4894,6 +4908,9 @@ static int _webui_get_browser_args(_webui_window_t * win, size_t browser, char*
+             // Window Position
+             if (win->position_set)
+                 c += sprintf(buffer + c, " --window-position=%u,%u", win->x, win->y);
++            // [Sked patch] Below all screens, but painted as if it were visible
++            else if (win->start_offscreen)
++                c += sprintf(buffer + c, " %s", "--window-position=10,30000 --disable-backgrounding-occluded-windows");
+ 
+             // URL (END)
+             c += sprintf(buffer + c, " %s", "--app=");

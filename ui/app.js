@@ -2828,5 +2828,14 @@
   window.skedConfirm = showConfirm;
   window.skedPrompt = showPrompt;
 
-  startup();
+  // The native app keeps its window out of sight until the page is complete
+  // (also after a failed startup): report once everything has been painted.
+  function reportReady() {
+    var done = false;
+    function report() { if (!done) { done = true; Bridge.uiReady(); } }
+    requestAnimationFrame(function () { requestAnimationFrame(report); });
+    setTimeout(report, 300); // no frames are drawn for a covered window
+  }
+
+  startup().finally(reportReady);
 })();

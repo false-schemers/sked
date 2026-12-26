@@ -29,6 +29,7 @@ void webui_wait(void) {}
 void webui_clean(void) {}
 void webui_set_timeout(size_t s) { (void)s; }
 void webui_set_size(size_t w, unsigned int a, unsigned int b) { (void)w; (void)a; (void)b; }
+void webui_set_start_offscreen(size_t w) { (void)w; }
 bool webui_set_port(size_t w, size_t p) { (void)w; (void)p; return true; }
 const char *webui_get_string_at(webui_event_t *e, size_t i) { (void)e; return i < 4 ? g_args[i] : NULL; }
 void webui_return_string(webui_event_t *e, const char *s) {

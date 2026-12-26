@@ -409,6 +409,16 @@ WEBUI_EXPORT void webui_set_size(size_t window, unsigned int width, unsigned int
 WEBUI_EXPORT void webui_set_position(size_t window, unsigned int x, unsigned int y);
 
 /**
+ * @brief [Sked patch] Let Chromium-based browsers open the window outside of
+ * the screen. The program has to move it into view. Call before `webui_show()`.
+ *
+ * @param window The window number
+ *
+ * @example webui_set_start_offscreen(myWindow);
+ */
+WEBUI_EXPORT void webui_set_start_offscreen(size_t window);
+
+/**
  * @brief Set the web browser profile to use. An empty `name` and `path` means
  * the default user profile. Need to be called before `webui_show()`.
  *
