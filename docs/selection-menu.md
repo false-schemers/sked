@@ -11,7 +11,8 @@
 > the parser warns and skips the line otherwise) are replaced with full paths
 > of temporary files; the selection (UTF-8, internal `\n`) is written to
 > `${IN}` before the run and `${OUT}` is read back afterwards. **`${COL}`**
-> becomes the 0-based column of the selection start. **`${ARGS}`**, when
+> becomes the 0-based column of the selection start, **`${MARGIN}`** the right
+> margin column (`rightMargin`, shown or not). **`${ARGS}`**, when
 > present, opens a small *Arguments:* dialog first; the entered text replaces
 > it verbatim ("sanitation is not performed"); Cancel aborts. Output
 > validation: non-zero exit code, no output file, zero bytes in the output,

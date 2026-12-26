@@ -34,12 +34,18 @@
     selectionTimeout: 20,
     selectionOutputLimit: 1048576,
     indentSize: 2,
+    rightMargin: 80,        // column; what external commands get as ${MARGIN}
+    showRightMargin: false, // the dotted line there
+    showWhiteSpace: false,
+    showNonAscii: false,
     findCase: false,
     findWord: false,
     findRegexp: false,
     findMarkAll: true
   };
   var INDENT_SIZES = [1, 2, 4, 8]; // what indentSize can be
+  var MAX_MARGIN = 1000;
+  var MAX_SIGNS = 20000; // drawn at a time, see drawSigns()
   var findState = {
     visible: false,
     results: null, // of the last search: { key, text, starts, ends, error }
@@ -91,6 +97,10 @@
       var m = parseInt(raw, 10);
       return INDENT_SIZES.indexOf(m) !== -1 ? m : undefined;
     }
+    if (key === 'rightMargin') {
+      var c = parseInt(raw, 10);
+      return isNaN(c) ? undefined : Math.max(1, Math.min(MAX_MARGIN, c));
+    }
     if (key === 'selectionTimeout') {
       var t = parseInt(raw, 10);
       return isNaN(t) ? undefined : Math.max(0, Math.min(3600, t));
@@ -101,7 +111,8 @@
     }
     if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
         key === 'selectionEmbellishment' || key === 'findCase' || key === 'findWord' ||
-        key === 'findRegexp' || key === 'findMarkAll') {
+        key === 'findRegexp' || key === 'findMarkAll' || key === 'showRightMargin' ||
+        key === 'showWhiteSpace' || key === 'showNonAscii') {
       if (raw === 'true' || raw === '1') return true;
       if (raw === 'false' || raw === '0') return false;
       return undefined;
@@ -290,6 +301,8 @@
   function applyTheme() {
     document.getElementById('theme-link').href = rootUrl('themes/' + settings.theme);
     document.body.classList.toggle('dark', /dark/i.test(settings.theme));
+    document.body.classList.toggle('show-margin', settings.showRightMargin);
+    document.documentElement.style.setProperty('--right-margin', settings.rightMargin);
   }
 
   /* ================= tabs ================= */
@@ -346,14 +359,26 @@
     var marksRows = document.createElement('div');
     marksRows.className = 'marks-rows';
     marks.appendChild(marksRows);
+    var margin = document.createElement('div'); // clips the right margin line
+    margin.className = 'margin-layer';
+    var marginLine = document.createElement('div');
+    marginLine.className = 'margin-line';
+    margin.appendChild(marginLine);
     var ta = document.createElement('textarea');
     ta.spellcheck = false;
     ta.setAttribute('autocomplete', 'off');
     ta.setAttribute('autocapitalize', 'off');
     ta.setAttribute('wrap', 'off');
+    wrapEl.appendChild(margin);
     wrapEl.appendChild(marks);
     wrapEl.appendChild(pre);
     wrapEl.appendChild(ta);
+    var signs = document.createElement('div');
+    signs.className = 'signs';
+    var signsRows = document.createElement('div');
+    signsRows.className = 'marks-rows';
+    signs.appendChild(signsRows);
+    wrapEl.appendChild(signs);
     surface.appendChild(gutter);
     surface.appendChild(wrapEl);
     document.getElementById('editors').appendChild(surface);
@@ -366,6 +391,9 @@
     tab.codeEl = code;
     tab.marks = marks;
     tab.marksRows = marksRows;
+    tab.marginLine = marginLine;
+    tab.signs = signs;
+    tab.signsRows = signsRows;
     tab.textarea = ta;
     ta.value = opts.text || '';
     ta.setSelectionRange(0, 0); // Notepad opens with the caret at the top
@@ -377,7 +405,8 @@
     ta.addEventListener('scroll', function () {
       if (tab === activeTab) { tab.scrollTop = ta.scrollTop; tab.scrollLeft = ta.scrollLeft; }
       syncScroll(tab);
-      marksScrolled(tab);
+      if (scrolledAway(tab, tab.marksDrawn)) drawMarks(tab);
+      if (scrolledAway(tab, tab.signsDrawn)) drawSigns(tab);
     });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
@@ -491,6 +520,7 @@
       syncScrollPad(tab);
       updateGutter(tab);
     }
+    drawSigns(tab);
     renderTabBar();
     updateStatus();
     updateTitle();
@@ -1196,6 +1226,7 @@
       renderPlainRows(tab, text);
       syncScrollPad(tab);
       updateGutter(tab);
+      drawSigns(tab);
       updateStatus();
       return;
     }
@@ -1211,6 +1242,7 @@
     syncScrollPad(tab);
     syncScroll(tab);
     updateGutter(tab);
+    drawSigns(tab);
     updateStatus();
   }
 
@@ -1328,8 +1360,9 @@
     // moved, not scrolled: unlike the textarea these layers have no scrollbars,
     // so they could not scroll quite as far
     var x = -tab.textarea.scrollLeft, y = -tab.textarea.scrollTop;
-    tab.codeEl.style.transform = tab.marksRows.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    tab.codeEl.style.transform = tab.marksRows.style.transform = tab.signsRows.style.transform = 'translate(' + x + 'px,' + y + 'px)';
     tab.gutterRows.style.transform = 'translate(0,' + y + 'px)';
+    tab.marginLine.style.transform = 'translate(' + x + 'px,0)';
   }
 
   function onTabInput(tab, e) {
@@ -1345,6 +1378,9 @@
     scheduleRecoverySync(); // mirror unsaved work (debounced)
     clearTimeout(tab.hlTimer);
     tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, HL_DEBOUNCE_MS);
+    // uncolored text appears at once, and so must its signs; otherwise they
+    // are redrawn together with the colors (or the measured rows)
+    if (tab.wrapEl.classList.contains('plain') && !settings.wordWrap) drawSigns(tab);
     updateBracketMatch(tab);
     updateStatus();
   }
@@ -1377,6 +1413,7 @@
     syncScrollPad(tab);
     updateGutter(tab);
     drawMarks(tab);
+    drawSigns(tab);
   }
 
   // In word-wrap mode the textarea shows a classic scrollbar which narrows its
@@ -1386,6 +1423,9 @@
     var ta = tab.textarea;
     var sbw = ta.offsetWidth - ta.clientWidth;
     if (sbw < 0) sbw = 0;
+    // the signs lie above the textarea: they must end where its scrollbars begin
+    tab.signs.style.right = sbw + 'px';
+    tab.signs.style.bottom = Math.max(0, ta.offsetHeight - ta.clientHeight) + 'px';
     tab.pre.style.paddingRight = tab.marks.style.paddingRight = (8 + sbw) + 'px';
   }
 
@@ -2442,20 +2482,10 @@
       return;
     }
     if (r.text !== ta.value) return; // the next search is on its way
-    var starts = lineStarts(r.text), n = starts.length;
-    var lh = Math.round(settings.fontSize * 1.35);
-    var rows = settings.wordWrap ? tab.codeEl.children : null; // measured there
-    if (rows && rows.length !== n) { tab.marksRows.textContent = ''; return; }
-    var top = function (i) { return rows ? rows[i].offsetTop - rows[0].offsetTop : i * lh; };
-    var lineAtY = function (y) {
-      if (!rows) return Math.max(0, Math.min(n - 1, Math.floor(y / lh)));
-      var lo = 0, hi = n - 1;
-      while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (top(mid) <= y) lo = mid; else hi = mid - 1; }
-      return lo;
-    };
-    var h = ta.clientHeight;
-    var first = lineAtY(ta.scrollTop - h), last = lineAtY(ta.scrollTop + 2 * h);
-    tab.marksDrawn = { top: first ? ta.scrollTop - h : -1, bottom: last < n - 1 ? ta.scrollTop + 2 * h : Infinity };
+    var starts = lineStarts(r.text), n = starts.length, view = linesInView(tab, n);
+    if (!view) { tab.marksRows.textContent = ''; return; }
+    var rows = view.rows, top = view.top, first = view.first, last = view.last;
+    tab.marksDrawn = view;
     var cur = currentMatch(tab), html = '', k = firstMatch(r.ends, starts[first]);
     for (var line = first; line <= last && k < r.starts.length; line++) {
       var from = starts[line], end = line + 1 < n ? starts[line + 1] - 1 : r.text.length;
@@ -2479,9 +2509,68 @@
     tab.marksRows.innerHTML = html;
   }
 
-  function marksScrolled(tab) {
-    var d = tab.marksDrawn, ta = tab.textarea;
-    if (d && (ta.scrollTop < d.top + ta.clientHeight / 2 || ta.scrollTop + ta.clientHeight * 1.5 > d.bottom)) drawMarks(tab);
+  // The lines on the screen and a screenful around them, of the n lines of a
+  // tab: { first, last, top(line) = its y position, rows = the measured rows
+  // with word wrap, above, below = scroll positions this is good for }. Null
+  // while the measured rows are not those of the current text.
+  function linesInView(tab, n) {
+    var ta = tab.textarea, lh = Math.round(settings.fontSize * 1.35);
+    var rows = settings.wordWrap ? tab.codeEl.children : null;
+    if (rows && rows.length !== n) return null;
+    var top = function (i) { return rows ? rows[i].offsetTop - rows[0].offsetTop : i * lh; };
+    var lineAtY = function (y) {
+      if (!rows) return Math.max(0, Math.min(n - 1, Math.floor(y / lh)));
+      var lo = 0, hi = n - 1;
+      while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (top(mid) <= y) lo = mid; else hi = mid - 1; }
+      return lo;
+    };
+    var h = ta.clientHeight;
+    var first = lineAtY(ta.scrollTop - h), last = lineAtY(ta.scrollTop + 2 * h);
+    return { first: first, last: last, top: top, rows: rows,
+             above: first ? ta.scrollTop - h : -1, below: last < n - 1 ? ta.scrollTop + 2 * h : Infinity };
+  }
+
+  // Is it time to draw the lines around the new scroll position?
+  function scrolledAway(tab, view) {
+    var ta = tab.textarea;
+    return !!view && (ta.scrollTop < view.above + ta.clientHeight / 2 ||
+                      ta.scrollTop + ta.clientHeight * 1.5 > view.below);
+  }
+
+  // View > White Space and Non-ASCII Characters: dots for spaces, arrows for
+  // tabs, grey rectangles around other characters than ASCII. Like the marks
+  // these are invisible copies of the lines, but above the text, so that they
+  // show in a selection, too. The text itself never changes.
+  function drawSigns(tab) {
+    tab.signsDrawn = null;
+    var kinds = [];
+    if (settings.showWhiteSpace) kinds.push(' +', '\\t');
+    if (settings.showNonAscii) kinds.push('[^\\x00-\\x7F]+');
+    var text = tab.textarea.value, starts = lineStarts(text), n = starts.length;
+    var view = kinds.length && tab === activeTab ? linesInView(tab, n) : null;
+    if (!view) {
+      if (tab.signsRows.firstChild) tab.signsRows.textContent = '';
+      return;
+    }
+    tab.signsDrawn = view;
+    var re = new RegExp(kinds.join('|'), 'g'), html = '', count = 0;
+    for (var i = view.first; i <= view.last && count < MAX_SIGNS; i++) {
+      var line = text.slice(starts[i], i + 1 < n ? starts[i + 1] - 1 : text.length);
+      var row = '', pos = 0, m;
+      re.lastIndex = 0;
+      while (count < MAX_SIGNS && (m = re.exec(line))) {
+        var c = m[0].charAt(0);
+        row += Highlight.escapeHtml(line.slice(pos, m.index)) +
+               (c === ' ' ? '<span class="sp" data-dots="' + new Array(m[0].length + 1).join('\u00B7') + '">'
+                : c === '\t' ? '<span class="ht">' : '<span class="na">') +
+               Highlight.escapeHtml(m[0]) + '</span>';
+        pos = re.lastIndex;
+        count++;
+      }
+      // wrapping depends on the whole line
+      if (row) html += '<div style="top:' + view.top(i) + 'px">' + row + (view.rows ? Highlight.escapeHtml(line.slice(pos)) : '') + '</div>';
+    }
+    tab.signsRows.innerHTML = html;
   }
 
   // Select the next or previous match. skipEmpty: not an empty one at the
@@ -2630,6 +2719,16 @@
     tab.textarea.setSelectionRange(pos, pos);
     scrollCaretIntoView(tab);
     updateStatus();
+  }
+
+  async function setRightMargin() {
+    var answer = await showPrompt('Column, 1 to ' + MAX_MARGIN, String(settings.rightMargin), 'Set', 'Right Margin');
+    if (!answer || !answer.trim()) return;
+    var column = /^\s*\d+\s*$/.test(answer) ? parseInt(answer, 10) : 0;
+    if (column < 1 || column > MAX_MARGIN) { setMessage('Not a column from 1 to ' + MAX_MARGIN + ': ' + answer.trim()); return; }
+    settings.rightMargin = column;
+    applySettings();
+    setMessage('Right margin: column ' + column + (settings.showRightMargin ? '' : ' (its line is hidden)'));
   }
 
   /* ================= menus ================= */
@@ -2941,16 +3040,21 @@
   function buildViewMenu(menu) {
     var dd = menu.querySelector('.menu-dropdown');
     dd.innerHTML = '';
-    function add(cmd, label, on) {
+    function add(cmd, label, on, value) {
       var b = document.createElement('button');
       b.type = 'button';
       b.dataset.cmd = cmd;
       if (on) b.className = 'check';
       b.textContent = label;
+      if (value) b.appendChild(Object.assign(document.createElement('span'), { className: 'shortcut', textContent: value }));
       dd.appendChild(b);
     }
     add('linenumbers', 'Line Numbers', settings.lineNumbers);
     add('statusbar', 'Status Bar', settings.statusBar);
+    add('margin', 'Right Margin', settings.showRightMargin);
+    add('margincolumn', 'Right Margin Column…', false, String(settings.rightMargin));
+    add('whitespace', 'White Space', settings.showWhiteSpace, 'Ctrl+Alt+T');
+    add('nonascii', 'Non-ASCII Characters', settings.showNonAscii, 'Ctrl+Alt+A');
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
     add('selembell', 'Selection Embellishment', settings.selectionEmbellishment);
   }
@@ -3377,7 +3481,8 @@
   // External command (run <command>): the selection is written to a temp
   // file the command reads as ${IN}; its ${OUT} file replaces the selection.
   // ${COL} (0-based column of the selection start) and ${ARGS} (asked in a
-  // small dialog, inserted verbatim) are substituted here; ${IN}/${OUT}
+  // small dialog, inserted verbatim) are substituted here, as is ${MARGIN},
+  // the right margin column, whether its line is shown or not; ${IN}/${OUT}
   // are substituted by the backend. The replacement is a single undo step.
   async function runExternalCommand(c, start, end) {
     var tab = activeTab;
@@ -3393,6 +3498,7 @@
     var before = ta.value.slice(0, start);
     var col0 = start - (before.lastIndexOf('\n') + 1); // 0-based column
     var cmdline = template.split('${COL}').join(String(col0))
+                          .split('${MARGIN}').join(String(settings.rightMargin))
                           .split('${ARGS}').join(argsText);
     setMessage('Running: ' + c.label + '…');
     var res = await Bridge.runFilter(cmdline, sel, settings.selectionOutputLimit, settings.selectionTimeout);
@@ -3440,7 +3546,8 @@
   function runCommand(cmd) {
     var tab = activeTab;
     if (!tab && ['new', 'open', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
-                 'linenumbers', 'statusbar'].indexOf(cmd) === -1 &&
+                 'linenumbers', 'statusbar', 'margin', 'margincolumn',
+                 'whitespace', 'nonascii'].indexOf(cmd) === -1 &&
         cmd.indexOf('theme:') !== 0 && cmd.indexOf('indent:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
@@ -3519,6 +3626,18 @@
       case 'fontsmaller': setFontSize(settings.fontSize - 1); saveSettings(); break;
       case 'linenumbers': settings.lineNumbers = !settings.lineNumbers; applySettings(); break;
       case 'statusbar': settings.statusBar = !settings.statusBar; applySettings(); break;
+      case 'margin': settings.showRightMargin = !settings.showRightMargin; applySettings(); break;
+      case 'margincolumn': setRightMargin(); break;
+      case 'whitespace':
+        settings.showWhiteSpace = !settings.showWhiteSpace;
+        applySettings();
+        setMessage('White space is ' + (settings.showWhiteSpace ? 'shown' : 'not shown'));
+        break;
+      case 'nonascii': // the text may have none, hence the messages
+        settings.showNonAscii = !settings.showNonAscii;
+        applySettings();
+        setMessage('Non-ASCII characters are ' + (settings.showNonAscii ? 'marked' : 'not marked'));
+        break;
       case 'selembell':
         settings.selectionEmbellishment = !settings.selectionEmbellishment;
         applySettings();
@@ -3547,8 +3666,8 @@
 
   function initKeys() {
     window.addEventListener('keydown', function (e) {
-      // Ctrl+Alt combinations are never built-in: they are free for the
-      // [selection] shortcuts (and typed with AltGr on many keyboards).
+      // Ctrl+Alt combinations are for the [selection] shortcuts first (and
+      // typed with AltGr on many keyboards); only two are built-in.
       var mod = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (modalOpen()) {
         // A dialog is waiting: no command may run behind it, and the
@@ -3560,6 +3679,11 @@
       }
       if (e.key === 'Escape' && document.querySelector('.menu.open')) { e.preventDefault(); closeMenus(); return; }
       if (runSelectionShortcut(e)) { e.preventDefault(); return; }
+      if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && /^[at]$/i.test(e.key)) {
+        e.preventDefault();
+        if (!e.repeat) runCommand(e.key.toLowerCase() === 't' ? 'whitespace' : 'nonascii');
+        return;
+      }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); cmdNew(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); cmdOpen(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, false); }
@@ -3669,6 +3793,7 @@
         syncScrollPad(tabs[i]);
         updateGutter(tabs[i]);
         drawMarks(tabs[i]);
+        drawSigns(tabs[i]);
       }
     });
   }

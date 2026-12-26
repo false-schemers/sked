@@ -32,12 +32,12 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [ ] Toggle comment (Ctrl+/)
 - [ ] Line commands: move up/down, duplicate, delete, join
 - [ ] Current line highlight
-- [ ] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be
+- [x] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be
   set from the status bar, too; external commands get the column as `${MARGIN}`
 - [ ] Dragging over the line numbers selects whole lines
-- [ ] View > Show Whitespace, also from the status bar
-- [ ] View > Show Non-ASCII Characters: a grey rectangle around them, only on the screen; also
-  from the status bar (easier after Show Whitespace, which needs the same drawing)
+- [x] View > White Space (Ctrl+Alt+T): dots and arrows, also from the status bar
+- [x] View > Non-ASCII Characters (Ctrl+Alt+A): a grey rectangle around them, only on the
+  screen; also from the status bar
 - [ ] Go > Go to Definition, for languages whose definitions are shown in bold: the nearest
   definition of the selected name, searching back from the selection
 - [ ] Reorder tabs by dragging
@@ -66,8 +66,6 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Suggested order
 
-1. Right margin with `${MARGIN}`
-2. Show Whitespace, then Show Non-ASCII Characters
-3. Go to Definition, selecting lines by their numbers
-4. Auto-indent, toggle comment, line commands
-5. Split with a read-only upper part
+1. Go to Definition, selecting lines by their numbers
+2. Auto-indent, toggle comment, line commands
+3. Split with a read-only upper part

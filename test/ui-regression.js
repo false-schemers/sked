@@ -345,6 +345,32 @@
     newTab('x');
     await pick('indent', 'indent:8');
     ok(q('#st-indent').textContent === 'Spaces: 8', 'the indentation indicator sets it');
+    const line = () => w.getComputedStyle(q('.editor-surface.active .margin-layer')).display !== 'none';
+    const setMargin = async (where, value) => {
+      await pick(where, 'margincolumn');
+      const was = q('.sked-dialog-input').value;
+      q('.sked-dialog-input').value = value;
+      button('Set').click();
+      await sleep(30);
+      return was;
+    };
+    ok(!line(), 'the right margin is hidden at first');
+    await pick('view', 'margin');
+    ok(line(), 'the status bar shows it');
+    ok(await setMargin('view', '72') === '80', 'its column is 80 at first');
+    ok(await setMargin('view', '0') === '72' && /Not a column/.test(q('#st-msg').textContent), 'column 0 is refused');
+    ok(await setMargin('view', '7x') === '72' && await setMargin('view', '1001') === '72' &&
+       await setMargin('view', '') === '72', 'so are other wrong columns');
+    await sleep(100);
+    const cfgMargin = (await api('config')).settings;
+    ok(cfgMargin.rightMargin === '72' && cfgMargin.showRightMargin === 'true', 'the margin is saved');
+    w = await env.launch();
+    d = w.document;
+    newTab('x');
+    ok(line() && w.getComputedStyle(d.documentElement).getPropertyValue('--right-margin').trim() === '72',
+       'and is there again after a restart');
+    await menu('view', 'margin');
+    ok(!line(), 'the View menu hides it');
     await pick('language', 'lang:scheme');
     ok(/Scheme/.test(q('#st-lang').textContent), 'the language indicator sets the language');
     await pick('format', 'fontbigger');
@@ -365,6 +391,51 @@
       key(ta(), 'Escape');
     }
 
+    // --- white space and non-ASCII characters ---
+    const signs = c => qa('.editor-surface.active .signs span' + (c || ''));
+    const ctrlAlt = (k, o) => key(w, k, Object.assign({ ctrlKey: true, altKey: true }, o));
+    const odd = 'a  b\tc\u00E9\u03BB d\u00A0e\u200Bf <&>';
+    newTab(odd);
+    ok(!signs().length, 'no signs at first');
+    ok(ctrlAlt('t').defaultPrevented && signs('.sp').length === 3 && signs('.ht').length === 1 && !signs('.na').length,
+       'Ctrl+Alt+T shows spaces and tabs');
+    ok(signs('.sp')[0].dataset.dots === '\u00B7\u00B7', 'one dot for each space');
+    ctrlAlt('a');
+    ok(signs('.na').map(e => e.textContent).join() === '\u00E9\u03BB,\u00A0,\u200B' && signs().length === 7,
+       'Ctrl+Alt+A marks non-ASCII characters, invisible ones too');
+    ctrlAlt('a', { repeat: true });
+    ctrlAlt('\u0105'); // AltGr+A in Polish
+    ok(signs('.na').length === 3, 'a held key or a letter typed with AltGr changes nothing');
+    ok(ta().value === odd, 'the text stays as it was');
+    const signLayer = w.getComputedStyle(q('.editor-surface.active .signs'));
+    ok(Math.abs(signLayer.opacity - 1 / 3) < 0.001 && signLayer.color === w.getComputedStyle(q('.editor-surface.active')).color,
+       'signs are drawn in (2 * background + text) / 3');
+    await sleep(100);
+    const cfgSigns = (await api('config')).settings;
+    ok(cfgSigns.showWhiteSpace === 'true' && cfgSigns.showNonAscii === 'true', 'both settings are saved');
+    w = await env.launch();
+    d = w.document;
+    newTab('x \u00E9');
+    ok(signs('.sp').length === 1 && signs('.na').length === 1, 'and are there again after a restart');
+    type('x \u00E9 \u00E9');
+    ok(signs().length === 4, 'the signs follow typing');
+    newTab('y');
+    ok(!signs().length, 'each tab has its own');
+    q('.tab.active').previousElementSibling.click();
+    await sleep(30);
+    ok(signs().length === 4, 'also after switching back');
+    await pick('view', 'whitespace');
+    ok(!signs('.sp').length && signs('.na').length === 2, 'the status bar switches white space off');
+    await menu('view', 'nonascii');
+    ok(!signs().length, 'the View menu the other one');
+    await api('selection', JSON.stringify(['0: Up [Ctrl+Alt+T] = uppercase']));
+    q('.menu[data-menu=selection] > button').click();
+    await sleep(150);
+    key(ta(), 'Escape');
+    ta().setSelectionRange(0, 1);
+    ctrlAlt('t');
+    ok(ta().value.charAt(0) === 'X' && !signs().length, 'a configured command keeps its shortcut');
+
     // --- line commands and Ctrl+Alt shortcuts ---
     await api('selection', JSON.stringify(['0: Sort = sort-asc', '1: Down = sort-desc', '2: Reverse = reverse-lines',
                                            '3: Up [Ctrl+Alt+G] = uppercase']));
@@ -382,6 +453,14 @@
     ta().setSelectionRange(0, 1);
     key(w, 'g', { ctrlKey: true, altKey: true });
     ok(ta().value === 'B\na\nc\nrest' && !dialogs(), 'Ctrl+Alt+G runs the configured command, not Go to Line');
+    await api('selection', JSON.stringify(['0: Margin = run echo m${MARGIN}m ${IN}> ${OUT}']));
+    const external = async i => {
+      const before = await lines(i);
+      for (let t = 0; t < 100 && ta().value === before; t++) await sleep(50);
+      return ta().value;
+    };
+    const filled = await external(0);
+    ok(/^m72m /.test(filled) && !line(), 'external commands get the margin column, even while the line is hidden (' + filled.slice(0, 12) + ')');
 
     // --- right-click menu of the text ---
     const parts = () => { // the parts between the lines, joined
@@ -958,6 +1037,97 @@
         seen.push(offsets().join(','));
       }
       ok(seen.every(s => s === '0,0,0'), 'colored text and line numbers follow the textarea (' + seen.join(' | ') + ')');
+
+      // signs lie exactly on their characters, in colored, plain and wrapped text
+      const signGaps = async () => {
+        await sleep(100);
+        await frames();
+        const rows = qa('.editor-surface.active pre .l'), signed = qa('.editor-surface.active .signs .marks-rows > div');
+        const gaps = [];
+        for (const div of signed) {
+          const row = rows.find(r => r.textContent === div.textContent) || rows.find(r => r.textContent.indexOf(div.textContent) === 0);
+          if (!row) { gaps.push(NaN); continue; }
+          const rect = (root, at) => {
+            const walk = d.createTreeWalker(root, 4), range = d.createRange();
+            let node;
+            while ((node = walk.nextNode()) && at >= node.length) at -= node.length;
+            range.setStart(node, at);
+            range.setEnd(node, at + 1);
+            return range.getBoundingClientRect();
+          };
+          for (let i = 0; i < div.textContent.length; i += 7) {
+            const a = rect(div, i), b = rect(row, i);
+            gaps.push(Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top)));
+          }
+        }
+        return gaps.length ? Math.max(...gaps) : NaN;
+      };
+      ctrl('n');
+      await pick('language', 'lang:scheme');
+      type('  (define x\t"\u00E9\u03BB")\n\t\t; tabs\n' + 'word  \u00E9 '.repeat(60) + '\n   end \u00A0x');
+      await menu('view', 'whitespace');
+      await menu('view', 'nonascii');
+      const g1 = await signGaps();
+      ta().scrollLeft = 300;
+      const g2 = await signGaps();
+      ta().scrollLeft = 0;
+      ctrl('=');
+      const g3 = await signGaps();
+      await menu('format', 'wrap');
+      const g4 = await signGaps();
+      await pick('language', 'lang:plain');
+      const g5 = await signGaps();
+      ok([g1, g2, g3, g4, g5].every(v => v < 2), 'signs lie on their characters: colored, scrolled, larger, wrapped, plain (' +
+         [g1, g2, g3, g4, g5].map(v => v.toFixed(2)).join(' | ') + ')');
+      await menu('format', 'wrap');
+      const layer = q('.editor-surface.active .signs').getBoundingClientRect(), area = ta().getBoundingClientRect();
+      ok(Math.abs(layer.right - area.left - ta().clientWidth) <= 1 && Math.abs(layer.bottom - area.top - ta().clientHeight) <= 1,
+         'they never cover the scrollbars');
+      type('a b c\n'.repeat(20000));
+      await sleep(100);
+      ta().scrollTop = 200000;
+      await sleep(100);
+      const signRow = qa('.editor-surface.active .signs .marks-rows > div').find(e => {
+        const y = e.getBoundingClientRect().top;
+        return y > area.top && y < area.bottom;
+      });
+      ok(signRow && signs().length < 1000, 'only signs near the visible lines are drawn, after scrolling too (' + signs().length + ')');
+      await menu('view', 'whitespace');
+      await menu('view', 'nonascii');
+      ctrl('-');
+      ctrl('w');
+      await sleep(30);
+      button('Discard').click();
+      await sleep(30);
+
+      // the right margin stands behind exactly 80 characters, at any font size
+      await menu('view', 'margin');
+      const margin = left => {
+        ta().scrollLeft = left;
+        return frames().then(() => {
+          const row = q('.editor-surface.active pre .l'), range = d.createRange();
+          const walk = d.createTreeWalker(row, 4);
+          let at = 0, node;
+          while ((node = walk.nextNode()) && at + node.length < 81) at += node.length;
+          range.setStart(node, 80 - at);
+          range.setEnd(node, 81 - at);
+          const m = q('.editor-surface.active .margin-line').getBoundingClientRect();
+          return { off: m.left - range.getBoundingClientRect().left, height: m.height };
+        });
+      };
+      const off = [];
+      for (const [bigger, left] of [[0, 0], [0, 200], [1, 0], [1, 150], [1, 0]]) {
+        if (bigger) ctrl('=');
+        const m = await margin(left);
+        off.push(m.off);
+        if (Math.abs(m.height - q('.editor-surface.active .code-wrap').offsetHeight) > 1) off.push(NaN);
+      }
+      ok(off.every(v => Math.abs(v) < 1), 'the right margin line is behind column 80 and scrolls sideways with the text (' +
+         off.map(v => v.toFixed(2)).join(' | ') + ')');
+      ok(d.documentElement.scrollWidth <= w.innerWidth, 'and never widens the window');
+      for (let i = 0; i < 3; i++) ctrl('-');
+      await menu('view', 'margin');
+      ta().scrollLeft = 0;
 
       // the marks lie exactly behind the found text
       const markGap = () => { // largest distance, compared with a copy of the text drawn by the browser

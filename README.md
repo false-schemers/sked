@@ -70,7 +70,8 @@ Sked is a portable text editor prototype:
   command must contain `${IN}` and `${OUT}` (full paths of temporary files:
   the first holds the selected text, the second is read back as the
   replacement); `${COL}` is replaced by the 0-based column of the selection
-  start, and `${ARGS}` — if present — makes a small *Arguments:* dialog
+  start, `${MARGIN}` by the right margin column (e.g.
+  `4: Fill = run fmt -w ${MARGIN} ${IN} > ${OUT}`), and `${ARGS}` — if present — makes a small *Arguments:* dialog
   appear first, whose entered text is inserted verbatim. The command is
   executed by the shell with Sked's own directory as the current directory,
   so tools placed next to the executable need no path; it is stopped after
@@ -86,6 +87,18 @@ Sked is a portable text editor prototype:
   menu opens, without a restart. Menus never steal the editor's keyboard
   focus, so the selection highlight stays visible while a menu is pulled
   down or used.
+- **Right margin**: View → Right Margin shows or hides a dotted line, View →
+  Right Margin Column… moves it (80 at first); both are in the gear menu of the
+  status bar, too. The line changes nothing in the text. External commands get
+  the column as `${MARGIN}`, even while the line is hidden.
+- **White space and non-ASCII characters**: View → White Space (`Ctrl+Alt+T`)
+  shows spaces as dots and tabs as arrows; View → Non-ASCII Characters
+  (`Ctrl+Alt+A`) draws a thin rectangle around everything that is not ASCII, also
+  around invisible characters such as no-break and zero-width spaces. Their color
+  is that of the background with one third of the text color. Both only change the
+  picture, never the text. A command in `[selection]` with the same
+  shortcut takes precedence. Not shown with word wrap in files of more than a
+  million characters, and only the first 20,000 signs around the visible part.
 - **Clickable status bar** (as in VS Code): `Ln, Col` opens Go to Line;
   the character count, language, font size, theme and gear icons open the
   Selection, Language, Format, Theme and View menus; `Spaces` sets the
@@ -218,6 +231,10 @@ but unknown keys are preserved). Help → About shows the exact path.
 theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
 fontSize = 14              # editor font size in pixels (8..40)
 indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
+rightMargin = 80           # right margin column (1..1000)
+showRightMargin = false    # true shows a dotted line there
+showWhiteSpace = false     # true shows spaces as dots, tabs as arrows
+showNonAscii = false       # true marks characters that are not ASCII
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
@@ -237,7 +254,7 @@ selectionEmbellishment = false  # true allows the browser's selection
 # symbols: lowercase, uppercase, titlecase,
 #   trim-eol, trim, sort-asc, sort-desc, reverse-lines
 # or = run <command> with ${IN}, ${OUT}, and
-#   optionally ${COL} and ${ARGS} (see above)
+#   optionally ${COL}, ${MARGIN} and ${ARGS} (see above)
 0: Convert to lowercase = lowercase
 1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
 3: Reverse = run rev ${IN} > ${OUT}
@@ -340,7 +357,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·
-`Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
+`Ctrl+Alt+T` white space · `Ctrl+Alt+A` non-ASCII characters · `Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
 indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status bar);
 `Tab` without a selection inserts the same number of spaces.
 

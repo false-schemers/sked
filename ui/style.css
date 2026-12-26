@@ -282,7 +282,7 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .gutter .gl { overflow: hidden; }
 .gutter.hidden { display: none; }
 .code-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
-.code-wrap pre, .code-wrap textarea, .code-wrap .marks {
+.code-wrap pre, .code-wrap textarea, .code-wrap .marks, .code-wrap .signs {
   position: absolute; inset: 0; margin: 0; border: 0; outline: none;
   padding: 4px 8px;
   font-family: var(--editor-font); font-size: var(--editor-font-size);
@@ -297,8 +297,18 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 /* exact integer-height rows in the highlight layer (no-wrap mode) */
 .code-wrap pre .l { height: var(--editor-line-height); }
 .code-wrap.wrap pre .l { height: auto; }
-.code-wrap.wrap pre, .code-wrap.wrap textarea, .code-wrap.wrap .marks {
+.code-wrap.wrap pre, .code-wrap.wrap textarea, .code-wrap.wrap .marks, .code-wrap.wrap .signs {
   white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
+}
+/* the right margin: after that many characters of the editor font, below the
+   text; its color follows the theme's text color */
+.margin-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; display: none; }
+body.show-margin .margin-layer { display: block; }
+.margin-line {
+  position: absolute; top: 0; bottom: 0; left: calc(8px + var(--right-margin, 80) * 1ch);
+  font-family: var(--editor-font); font-size: var(--editor-font-size);
+  font-variant-ligatures: none; font-kerning: none;
+  border-left: 1px dotted currentColor; opacity: .45;
 }
 /* the matches of the find bar, below the text: copies of the visible lines
    that have any, themselves invisible (drawMarks() in app.js) */
@@ -310,6 +320,20 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .marks mark { color: transparent; background: #ffdca8; border-radius: 2px; }
 .marks mark.current { background: #ffa940; }
 .marks mark.empty { box-shadow: 0 0 0 1px #ffa940; }
+/* white space and non-ASCII characters: invisible copies of the lines, above
+   the text (drawSigns() in app.js); dots and arrows take no room. Drawn in the
+   text color at one third opacity, that is (2 * background + text) / 3 in any
+   theme, and over a selection, too */
+.code-wrap .signs {
+  z-index: 3; pointer-events: none; overflow: hidden; user-select: none;
+  -webkit-text-fill-color: transparent; opacity: .3333;
+}
+.signs .sp, .signs .ht { position: relative; }
+.signs .sp::before, .signs .ht::before { position: absolute; left: 0; top: 0; line-height: normal; white-space: pre; -webkit-text-fill-color: currentColor; }
+.signs .sp::before { content: attr(data-dots); }
+.signs .ht::before { content: "\2192"; }
+/* the shadow also shows characters that have no width */
+.signs .na { box-shadow: 0 0 0 1px currentColor; border-radius: 1px; }
 .code-wrap pre {
   z-index: 1; pointer-events: none; overflow: hidden;
   /* The textarea can scroll further than its plain content height: Chromium
@@ -350,6 +374,11 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
   .code-wrap pre code, .marks-rows {
     animation: sked-scroll-y linear both, sked-scroll-x linear both;
     animation-timeline: --sked-y, --sked-x;
+    animation-range: 0px 10000000px;
+  }
+  .margin-line {
+    animation: sked-scroll-x linear both;
+    animation-timeline: --sked-x;
     animation-range: 0px 10000000px;
   }
   .gutter-rows {
