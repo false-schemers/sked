@@ -695,9 +695,13 @@
 
   /* ================= bracket matching ================= */
 
-  function bracketLineComment(tab) {
+  // The comments in which brackets do not count: those of the grammar; Plain
+  // Text is treated like Scheme.
+  var DEFAULT_COMMENTS = { line: ';', blocks: [{ begin: '#|', end: '|#', nested: true }], expression: '#;', bars: true, chars: true };
+
+  function bracketComments(tab) {
     var g = grammarForTab(tab);
-    return g ? g.lineComment() : ';';
+    return g ? g.comments() : DEFAULT_COMMENTS;
   }
 
   var OPEN = { '(': ')', '[': ']', '{': '}' };
@@ -707,20 +711,26 @@
   // |pipe symbol|, comment or character literal? Returns one byte per
   // character. Kept for the last text, because the caret moves far more
   // often than the text changes.
-  var realCache = { text: null, lineComment: null, real: null };
+  var realCache = { text: null, comments: null, real: null };
 
-  function realBrackets(text, lineComment) {
-    if (realCache.text === text && realCache.lineComment === lineComment) return realCache.real;
+  function realBrackets(text, comments) {
+    if (realCache.text === text && realCache.comments === comments) return realCache.real;
+    var lineComment = comments.line, blocks = comments.blocks;
     var n = text.length;
     var real = new Uint8Array(n);
-    var j = 0, inStr = false, inPipe = false, inLineCom = false, block = 0;
+    var j = 0, inStr = false, inPipe = false, inLineCom = false;
+    var block = null, depth = 0; // the kind of block comment it is in
     while (j < n) {
       var c = text[j];
       if (inLineCom) { if (c === '\n') inLineCom = false; j++; continue; }
-      if (block > 0) {
-        if (c === '#' && text[j + 1] === '|') { block++; j += 2; continue; }
-        if (c === '|' && text[j + 1] === '#') { block--; j += 2; continue; }
-        j++; continue;
+      if (block) {
+        if (block.nested && c === block.begin.charAt(0) && text.startsWith(block.begin, j)) {
+          depth++; j += block.begin.length;
+        } else if (c === block.end.charAt(0) && text.startsWith(block.end, j)) {
+          j += block.end.length;
+          if (--depth === 0) block = null;
+        } else j++;
+        continue;
       }
       if (inStr) {
         if (c === '\\') { j += 2; continue; }
@@ -732,21 +742,28 @@
         if (c === '|') inPipe = false;
         j++; continue;
       }
+      for (var b = 0; b < blocks.length && !block; b++) {
+        if (c === blocks[b].begin.charAt(0) && text.startsWith(blocks[b].begin, j)) block = blocks[b];
+      }
+      if (block) { depth = 1; j += block.begin.length; continue; }
       if (c === '"') { inStr = true; j++; continue; }
-      if (c === '|') { inPipe = true; j++; continue; }
+      if (comments.bars && c === '|') { inPipe = true; j++; continue; }
+      if (comments.expression && c === comments.expression.charAt(0) && text.startsWith(comments.expression, j)) {
+        j += comments.expression.length; // the expression has real brackets
+        continue;
+      }
       if (lineComment && c === lineComment.charAt(0) && text.startsWith(lineComment, j)) {
         inLineCom = true; j += lineComment.length;
         continue;
       }
-      if (c === '#' && text[j + 1] === '\\') { // character literal, e.g. #\(
+      if (comments.chars && c === '#' && text[j + 1] === '\\') { // character literal, e.g. #\(
         j += 2; if (j < n) j++;
         continue;
       }
-      if (c === '#' && text[j + 1] === '|') { block = 1; j += 2; continue; }
       if (OPEN[c] || CLOSE[c]) real[j] = 1;
       j++;
     }
-    realCache = { text: text, lineComment: lineComment, real: real };
+    realCache = { text: text, comments: comments, real: real };
     return real;
   }
 
@@ -778,11 +795,11 @@
   // () [] {} are counted as variants of parentheses: each bracket matches
   // only its own kind, assuming proper nesting. Returns {a, b} (offsets of
   // the pair), {a, unmatched: true}, or null.
-  function findBracketMatch(text, pos, lineComment) {
+  function findBracketMatch(text, pos, comments) {
     var n = text.length;
     var isBr = function (ch) { return !!(ch && (OPEN[ch] || CLOSE[ch])); };
     if (!isBr(text[pos]) && !isBr(text[pos - 1])) return null; // the usual case
-    var real = realBrackets(text, lineComment);
+    var real = realBrackets(text, comments);
     var j;
     // The bracket at (or right before) pos must itself be real code.
     var i = -1;
@@ -811,10 +828,60 @@
     return { a: i, unmatched: true };
   }
 
+  // The comment that a marker like #; at offset pos makes of the expression
+  // after it (expressionComment in the grammar), just as the colorizer sees it:
+  // {a, b, head} with the offsets of its first and last character and the
+  // length of the marker; {a, unmatched: true} if the expression does not end;
+  // or null.
+  function findExpressionComment(tab, pos) {
+    var g = grammarForTab(tab), head = g && g.json.expressionComment, text = tab.textarea.value;
+    if (!head || pos < 0 || !text.startsWith(head, pos)) return null;
+    var starts = lineStarts(text), first = lineAt(starts, pos), state = stateAtLine(tab, g, first);
+    var isIt = function (m) {
+      return m.start === pos - starts[first] && /^comment\.block/.test(m.rule.name || '');
+    };
+    for (var i = first, depth = 0; i < starts.length; i++) {
+      var marks = [];
+      marks.matches = [];
+      state = g.tokenizeLine(text.slice(starts[i], i + 1 < starts.length ? starts[i + 1] - 1 : text.length), state, marks).state;
+      var atom = i === first && marks.matches.filter(isIt)[0];
+      if (atom) return { a: pos, b: starts[i] + atom.end - 1, head: head.length };
+      for (var k = 0; k < marks.length; k++) {
+        if (depth) depth += marks[k].open ? 1 : -1;
+        else if (marks[k].open && i === first && isIt(marks[k])) depth = 1;
+        else continue;
+        if (!depth) return { a: pos, b: starts[i] + marks[k].end - 1, head: head.length };
+      }
+      if (!depth) return null;
+    }
+    return { a: pos, unmatched: true };
+  }
+
+  // Like findBracketMatch(), for the commands: #; and the bracket that ends the
+  // comment belong together, too. The opening bracket after #; still matches
+  // that closing one, so the expression can be selected without the #;.
+  function findMatch(tab, pos) {
+    var text = tab.textarea.value, m = findBracketMatch(text, pos, bracketComments(tab));
+    if (!m || m.a !== pos && m.b !== pos) { // no bracket right here: on a marker?
+      var c = findExpressionComment(tab, pos) || findExpressionComment(tab, pos - 1);
+      if (c) return c;
+    }
+    if (!m) return findExpressionComment(tab, pos - 2); // right behind it
+    var g = grammarForTab(tab), head = g && g.json.expressionComment;
+    if (head && !m.unmatched && (pos === m.b || pos === m.b + 1)) {
+      var at = m.a ? text.lastIndexOf(head, m.a - 1) : -1;
+      if (at !== -1 && text.slice(at, m.a).indexOf('\n') === -1) {
+        var whole = findExpressionComment(tab, at);
+        if (whole && whole.b === m.b) return whole;
+      }
+    }
+    return m;
+  }
+
   function currentBracketMatch(tab) {
     var ta = tab.textarea;
     if (ta.selectionStart !== ta.selectionEnd) return null;
-    return findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
+    return findBracketMatch(ta.value, ta.selectionStart, bracketComments(tab));
   }
 
   function updateBracketMatch(tab) {
@@ -852,7 +919,8 @@
 
   // Language-sensitive double-click. Plain Text keeps the native word
   // selection. In grammar mode: double-clicking a marker of a block comment
-  // selects all of that comment; double-clicking a bracket selects through its
+  // selects all of that comment, and so does #; or the bracket that ends its
+  // expression; double-clicking another bracket selects through its
   // matching bracket (like Ctrl+Shift+]); double-clicking an "atom" (symbol,
   // number, boolean, character literal...) selects the whole token that the
   // grammar's own tokenizer produces for it — the atomic scope prefixes are
@@ -883,13 +951,14 @@
       }
       if (bc) return; // otherwise the browser's selection stays
     }
-    // --- double-click on a bracket: select the range through its match ---
+    // --- double-click on #; or a bracket: select the range through its match ---
     var bp = -1;
     if (en === s + 1 && isBr(val.charAt(s))) bp = s;            // browser picked the bracket char
     else if (en === s && isBr(val.charAt(s))) bp = s;          // empty selection on a bracket
     else if (en === s && s > 0 && isBr(val.charAt(s - 1))) bp = s - 1;
+    else if (findExpressionComment(tab, s) || findExpressionComment(tab, s - 1)) bp = s;
     if (bp >= 0) {
-      var m = findBracketMatch(val, bp, bracketLineComment(tab));
+      var m = findMatch(tab, bp);
       if (m) { // a real bracket
         if (!m.unmatched && m.b != null) {
           var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
@@ -1179,11 +1248,11 @@
       updateBracketMatch(tab);
       return;
     }
-    var m = findBracketMatch(ta.value, pos, bracketLineComment(tab));
+    var m = findMatch(tab, pos);
     if (!m) { setMessage('No bracket at the caret'); return; }
     if (m.unmatched || m.b == null) { setMessage('No matching bracket'); return; }
     // caret at the opening side jumps to the closing bracket, and vice versa
-    var target = (pos <= m.a + 1) ? m.b : m.a;
+    var target = (pos <= m.a + (m.head || 1)) ? m.b : m.a;
     tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
     ta.focus();
     ta.setSelectionRange(target, target);
@@ -1223,7 +1292,7 @@
 
   function selectToMatchingBracket(tab) {
     var ta = tab.textarea;
-    var m = findBracketMatch(ta.value, ta.selectionStart, bracketLineComment(tab));
+    var m = findMatch(tab, ta.selectionStart);
     if (!m || m.unmatched || m.b == null) {
       setMessage('No matching bracket at the caret');
       return;
@@ -2967,6 +3036,89 @@
     onTabInput(tab);
   }
 
+  // Colorizer state at the start of a line.
+  function stateAtLine(tab, g, line) {
+    var text = tab.textarea.value, state = EMPTY_STATE;
+    if (tab.hlText === text && tab.hlGrammar === g) return tab.lineCache[line].stateIn;
+    text.split('\n', line).forEach(function (l) { state = g.tokenizeLine(l, state).state; });
+    return state;
+  }
+
+  // What Insert Block Comment would do to the selection, or at the caret:
+  // {a, b, text, from, to}, that is replace [a, b) by text and select
+  // [from, to), or else {problem}. The result must be exactly one comment,
+  // which the colorizer decides: whether one can start there, and whether it
+  // ends where it should.
+  function blockCommentToInsert(tab) {
+    var g = grammarForTab(tab), kind = g && g.blockComments()[0];
+    if (!kind) return { problem: 'This language has no block comments' };
+    var ta = tab.textarea, text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    if (b - a > 1 && text.charAt(b - 1) === '\n') b--; // whole lines: the end marker stays on the last one
+    var around = findBlockComment(tab, a);
+    if (around && around.a < a && !kind.nested) return { problem: 'In this language, block comments cannot be nested' };
+    var added = kind.begin + ' ' + text.slice(a, b) + ' ' + kind.end;
+    var starts = lineStarts(text), line = lineAt(starts, a), state = stateAtLine(tab, g, line);
+    var at = a - starts[line], depth = 0, end = -1, offset = 0;
+    (text.slice(starts[line], a) + added).split('\n').forEach(function (l) {
+      var marks = [];
+      if (end === -1) state = g.tokenizeLine(l, state, marks).state;
+      marks.forEach(function (m) {
+        if (end !== -1) return;
+        if (depth) {
+          depth += m.open ? 1 : -1;
+          if (!depth) end = offset + m.end;
+        } else if (m.open && offset + m.start === at && m.rule === kind.rule) depth = 1;
+      });
+      offset += l.length + 1;
+    });
+    if (end === -1 && !depth) return { problem: 'No block comment can start here' };
+    if (end !== at + added.length) {
+      return { problem: end === -1 ? 'The selection has a ' + kind.begin + ' without its ' + kind.end
+                 : 'The selection has a ' + kind.end + (kind.nested ? ' without its ' + kind.begin : ', which would end the comment') };
+    }
+    var from = a + kind.begin.length + 1;
+    return { a: a, b: b, text: added, from: from, to: from + b - a };
+  }
+
+  // The same for Remove Block Comment: the innermost comment around the caret
+  // or the whole selection loses its markers, each with one space inside.
+  function blockCommentToRemove(tab) {
+    var g = grammarForTab(tab);
+    if (!g || !g.blockComments().length) return { problem: 'This language has no block comments' };
+    var ta = tab.textarea, text = ta.value, s = ta.selectionStart, e = ta.selectionEnd, m;
+    if (s === e) {
+      m = findEnclosing(tab, s);
+      if (m && !m.begin) m = null; // a string
+    } else {
+      var from = s, to = e;
+      while (from < to && /\s/.test(text.charAt(from))) from++;
+      while (from < to && /\s/.test(text.charAt(to - 1))) to--;
+      if (from === to) { from = s; to = e; }
+      m = findBlockComment(tab, from);
+      while (m && !m.unmatched && m.b < to) m = findBlockComment(tab, m.a - 1);
+    }
+    if (!m) return { problem: 'No block comment ' + (s === e ? 'at the caret' : 'around the selection') };
+    if (m.unmatched) return { problem: 'Block comment has no end marker' };
+    var a = m.a + m.begin, b = m.b - m.end; // what stays
+    if (a < b && text.charAt(a) === ' ') a++;
+    if (a < b && text.charAt(b - 1) === ' ') b--;
+    var moved = function (pos) { // positions in a marker go to where it was
+      return pos <= m.a ? pos : pos >= m.b ? pos - (a - m.a) - (m.b - b) : m.a + Math.min(Math.max(pos, a), b) - a;
+    };
+    return { a: m.a, b: m.b, text: text.slice(a, b), from: moved(s), to: moved(e) };
+  }
+
+  // Edit > Insert Block Comment, Remove Block Comment.
+  function commentBlock(tab, insert) {
+    var ta = tab.textarea, dir = ta.selectionDirection;
+    var edit = insert ? blockCommentToInsert(tab) : blockCommentToRemove(tab);
+    if (edit.problem) { setMessage(edit.problem); return; }
+    ta.focus();
+    ta.setRangeText(edit.text, edit.a, edit.b, 'end'); // one undo step
+    ta.setSelectionRange(edit.from, edit.to, dir);
+    onTabInput(tab);
+  }
+
   function insertDateTime(tab) {
     var d = new Date();
     var ta = tab.textarea;
@@ -3019,6 +3171,8 @@
     edit: function (menu) {
       var g = activeTab && grammarForTab(activeTab), none = !g || !g.lineComment();
       menu.querySelector('[data-cmd=comment]').disabled = menu.querySelector('[data-cmd=uncomment]').disabled = none;
+      none = !g || !g.blockComments().length;
+      menu.querySelector('[data-cmd=blockcomment]').disabled = menu.querySelector('[data-cmd=unblockcomment]').disabled = none;
     },
     file: function (menu) {
       buildNewMenu();
@@ -3191,6 +3345,11 @@
       comments.push(item('comment'));
       if (touchedLines(ta).some(function (l) { return commentAt(ta.value, l, marker) !== -1; })) comments.push(item('uncomment'));
     }
+    if (g && g.blockComments().length) {
+      // checking takes too long in a text too large for colors
+      if (tab.hlText !== ta.value || !blockCommentToInsert(tab).problem) comments.push(item('blockcomment'));
+      if (!blockCommentToRemove(tab).problem) comments.push(item('unblockcomment'));
+    }
     if (hasSel) {
       items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'));
       items = items.concat(comments, null, item('selectall'));
@@ -3202,7 +3361,7 @@
       });
       return items;
     }
-    var bracket = findBracketMatch(ta.value, pos, bracketLineComment(tab));
+    var bracket = findMatch(tab, pos);
     var quote = findEnclosing(tab, pos);
     bracket = bracket && !bracket.unmatched && bracket.b != null;
     quote = quote && !quote.unmatched;
@@ -3941,6 +4100,8 @@
       case 'datetime': insertDateTime(tab); break;
       case 'comment': commentLines(tab, true); break;
       case 'uncomment': commentLines(tab, false); break;
+      case 'blockcomment': commentBlock(tab, true); break;
+      case 'unblockcomment': commentBlock(tab, false); break;
       case 'wrap': settings.wordWrap = !settings.wordWrap; applySettings(); break;
       case 'fontbigger': setFontSize(settings.fontSize + 1); saveSettings(); break;
       case 'fontsmaller': setFontSize(settings.fontSize - 1); saveSettings(); break;
@@ -3987,7 +4148,7 @@
   function initKeys() {
     window.addEventListener('keydown', function (e) {
       // Ctrl+Alt combinations are for the [selection] shortcuts first (and
-      // typed with AltGr on many keyboards); only two are built-in.
+      // typed with AltGr on many keyboards); only a few are built-in.
       var mod = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (modalOpen()) {
         // A dialog is waiting: no command may run behind it, and the
@@ -4018,9 +4179,11 @@
       else if (mod && e.key === '-') { e.preventDefault(); runCommand('fontsmaller'); }
       // ; and : by what is typed, since other keyboards have them elsewhere, or
       // by the place of the key if that types another alphabet
-      else if (mod && (e.key === ';' || e.key === ':' || e.code === 'Semicolon' && /[^\x00-\x7F]/.test(e.key))) {
+      // (with Alt for block comments, but not where AltGr types them)
+      else if ((mod || e.ctrlKey && e.altKey && !e.metaKey && !e.getModifierState('AltGraph')) &&
+               (e.key === ';' || e.key === ':' || e.code === 'Semicolon' && /[^\x00-\x7F]/.test(e.key))) {
         e.preventDefault();
-        runCommand(e.key === ':' || e.key !== ';' && e.shiftKey ? 'uncomment' : 'comment');
+        runCommand((e.key === ':' || e.key !== ';' && e.shiftKey ? 'un' : '') + (e.altKey ? 'block' : '') + 'comment');
       }
       else if (mod && e.key === 'Tab') {
         e.preventDefault();

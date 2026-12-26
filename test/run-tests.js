@@ -210,12 +210,20 @@ checkLineComment('none without such a rule', { patterns: [{ match: '#.*$', name:
 
 function checkBlocks(desc, json, want) {
   checks++;
-  const got = new Grammar(json).blockComments().map(k => k.begin + ' ' + k.end).join();
+  const got = new Grammar(json).blockComments().map(k => k.begin + ' ' + k.end + (k.nested ? ' nested' : '')).join();
   if (got !== want) failures++;
   console.log((got === want ? 'ok   ' : 'FAIL ') + desc + (got === want ? '' : ': ' + got));
 }
-checkBlocks('block comment markers from scheme.json, without #;(', grammarJson, '#| |#');
+checkBlocks('block comment markers from scheme.json, without #;(', grammarJson, '#| |# nested');
 checkBlocks('those of C', { patterns: [{ begin: '/\\*', end: '\\*/', name: 'comment.block.c' }] }, '/* */');
+for (const [text, end] of [["#;'(a b) c", 8], ['#;{a} b', 5], ['#;#\\) b', 5], ['#;-1 b', 4], ['#; ,@(a) b', 8], ['#;#0=(a) b', 8],
+                           ['#;a->b)', 6], ['#;a;b', 3], ['#;#(1 2) c', 8], ['#;"a b" c', 7]]) {
+  checks++;
+  const t = new Grammar(grammarJson).tokenizeLine(text, null).tokens.filter(t => /^comment\.block/.test(t.scope || ''));
+  const good = t.length && t[0].start === 0 && t[t.length - 1].end === end;
+  if (!good) failures++;
+  console.log((good ? 'ok   ' : 'FAIL ') + 'expression comment ' + text.slice(0, end) + ' in ' + text);
+}
 checkBlocks('none in a language without them', { patterns: [{ begin: '"', end: '"', name: 'string.x' }] }, '');
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

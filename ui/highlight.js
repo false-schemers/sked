@@ -127,9 +127,10 @@
     return this._wordChars;
   };
 
-  // The rules for block comments, as {rule, begin, end}: those named
+  // The rules for block comments, as {rule, begin, end, nested}: those named
   // comment.block... that start and end with plain characters, and do start
   // in ordinary code. (In Scheme, neither #;( nor a ( inside that is one.)
+  // nested: whether another one can start inside, as in Scheme but not in C.
   Grammar.prototype.blockComments = function () {
     if (!this._blockComments) {
       var self = this;
@@ -145,8 +146,27 @@
         self.tokenizeLine(k.begin, null, marks);
         return marks.length === 1 && marks[0].rule === k.rule;
       });
+      this._blockComments.forEach(function (k) {
+        var marks = [];
+        self.tokenizeLine(k.begin + ' ' + k.begin, null, marks);
+        k.nested = marks.length === 2 && marks[1].open && marks[1].rule === k.rule;
+      });
     }
     return this._blockComments;
+  };
+
+  // Both kinds of comments, as {line, blocks}, the marker of expression
+  // comments, which is none of these although #; has a ; and what else can hide a
+  // bracket: bars, if | starts something like |a symbol|, and chars, if #\( is
+  // a character. Always the same object.
+  Grammar.prototype.comments = function () {
+    if (!this._comments) {
+      var marks = [], tokens = this.tokenizeLine('#\\(', null).tokens;
+      this.tokenizeLine('|', null, marks);
+      this._comments = { line: this.lineComment(), blocks: this.blockComments(), expression: this.json.expressionComment,
+                         bars: marks.length === 1, chars: tokens.length === 1 && /^constant/.test(tokens[0].scope || '') };
+    }
+    return this._comments;
   };
 
   // Rules at the top and in the repository, and those directly inside these.
@@ -270,7 +290,8 @@
   }
 
   // marks, if given, collects where begin/end rules start and end:
-  // {rule, open: true or false, start, end} of what begin or end matched.
+  // {rule, open: true or false, start, end} of what begin or end matched; and
+  // marks.matches, if there, what match rules matched: {rule, start, end}.
   Grammar.prototype.tokenizeLine = function (line, state, marks) {
     var stack = (state && state.stack) ? state.stack.slice() : [];
     var tokens = [];
@@ -324,6 +345,7 @@
         } else {
           emitWithCaptures(tokens, best, bestPattern.captures, bestPattern.name || bestPattern.scope || '', line);
           pos = best.index + best[0].length;
+          if (marks && marks.matches) marks.matches.push({ rule: bestPattern, start: best.index, end: pos });
         }
         if (best[0].length === 0) pos++; // avoid infinite loop on empty match
       } else if (endMatch) {

@@ -60,6 +60,13 @@ Sked is a portable text editor prototype:
   marker is already, another one without a space (`; x`, `;; x`, `;;; x`).
   Remove Line Comment (`Ctrl+Shift+;`) takes one away again. Empty lines are
   skipped, and the selection stays on the same text.
+- **Block comments** (same menus): Insert Block Comment (`Ctrl+Alt+;`) puts the
+  selection between the markers, with a space on both sides: `#| x |#`. Without
+  a selection it starts an empty comment. Remove Block Comment
+  (`Ctrl+Shift+Alt+;`) takes the markers and these spaces away from the
+  innermost comment around the caret or selection. Markers, and whether
+  comments can be nested, come from the grammar. Nothing is inserted where the
+  result would not be one whole comment, and the status bar says why.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
   Matching Bracket (`Ctrl+]`), Go to Matching Quote, `|Bar|` or
   Comment (`Ctrl+[`).
@@ -141,8 +148,12 @@ Sked is a portable text editor prototype:
   Block comments work the same way: double-clicking `#|` or `|#` selects the
   whole comment, `Ctrl+Shift+[` does so from anywhere inside it, and `Ctrl+[`
   jumps to its other end. Comments nested in it are balanced; nothing
-  else inside plays any role, be it quotes, `;`, bars or brackets. The markers come from the `comment.block` rules of
-  the grammar.
+  else inside plays any role, be it quotes, `;`, bars or brackets. The markers
+  come from the `comment.block` rules of the grammar; comments nest if the rule
+  includes itself.
+  Expression comments, too: double-clicking `#;`, or the bracket that ends the
+  expression after it, selects both; `Ctrl+Shift+]` and `Ctrl+]` treat them as
+  a pair. From the opening bracket it is the expression alone.
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
@@ -328,6 +339,7 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "name": "My Language",
   "extensions": ["foo", "bar"],       // auto-selected for *.foo, *.bar
   "lineComment": "//",                // optional: else taken from the rule comment.line
+  "expressionComment": "#;",          // optional: comments out the expression after it
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
   "repository": {

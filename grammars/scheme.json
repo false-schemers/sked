@@ -12,6 +12,7 @@
     "sld"
   ],
   "lineComment": ";",
+  "expressionComment": "#;",
   "wordChars": "!$%&*+-./:<=>?@^_~",
   "atomScopes": [
     "variable.other",
@@ -125,7 +126,7 @@
     "datum-comment": {
       "patterns": [
         {
-          "begin": "#;\\s*#(?:u8|v)?\\(",
+          "begin": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*#(?:u8|v)?\\(",
           "end": "\\)",
           "name": "comment.block.datum.scheme",
           "patterns": [
@@ -159,7 +160,7 @@
           ]
         },
         {
-          "begin": "#;\\s*\\(",
+          "begin": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*\\(",
           "end": "\\)",
           "name": "comment.block.datum.scheme",
           "patterns": [
@@ -193,7 +194,7 @@
           ]
         },
         {
-          "begin": "#;\\s*\\[",
+          "begin": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*\\[",
           "end": "\\]",
           "name": "comment.block.datum.scheme",
           "patterns": [
@@ -227,7 +228,41 @@
           ]
         },
         {
-          "begin": "#;\\s*\"",
+          "begin": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*\\{",
+          "end": "\\}",
+          "name": "comment.block.datum.scheme",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#datum-comment"
+            },
+            {
+              "include": "#datum-comment-paren"
+            },
+            {
+              "include": "#datum-comment-bracket"
+            },
+            {
+              "include": "#datum-comment-brace"
+            },
+            {
+              "include": "#datum-comment-string"
+            },
+            {
+              "include": "#datum-comment-pipe"
+            },
+            {
+              "include": "#datum-comment-char"
+            }
+          ]
+        },
+        {
+          "begin": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*\"",
           "end": "\"",
           "name": "comment.block.datum.scheme",
           "patterns": [
@@ -238,7 +273,7 @@
           ]
         },
         {
-          "begin": "#;\\s*\\|",
+          "begin": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*\\|",
           "end": "\\|",
           "name": "comment.block.datum.scheme",
           "patterns": [
@@ -249,7 +284,7 @@
           ]
         },
         {
-          "match": "#;\\s*(?:#\\\\[^\\s()\\[\\]\";]+|#(?:t|f|true|false)|[0-9][a-zA-Z!$%&*/:<=>?@^_~0-9.+-]*|#(?:e|i|b|o|d|x)?[0-9a-zA-Z!$%&*/:<=>?@^_~.+-]+|[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|[+-]|\\.\\.\\.)",
+          "match": "#;\\s*(?:(?:['`]|,@?|#&|#[0-9]+=)\\s*)*(?:#\\\\.[^\\s()\\[\\]{}\";'`,|]*|(?!#[;|])[^\\s()\\[\\]{}\";'`,|]+)",
           "name": "comment.block.datum.scheme"
         }
       ]

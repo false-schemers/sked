@@ -36,7 +36,10 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Insert Line Comment (Ctrl+;), Remove Line Comment (Ctrl+Shift+;)
 - [x] Block comments, nested ones too, are selected and jumped over like brackets: double-click
   on a marker, Ctrl+Shift+[, Ctrl+[
-- [ ] Insert and remove block comments, with markers from the grammar
+- [x] Expression comments (#;) are selected and jumped over as a whole: double-click on #; or
+  the closing bracket, Ctrl+Shift+], Ctrl+]
+- [x] Insert Block Comment (Ctrl+Alt+;), Remove Block Comment (Ctrl+Shift+Alt+;): markers and
+  nesting from the grammar
 - [ ] Line commands: move up/down, duplicate, delete, join
 - [ ] Current line highlight
 - [x] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be
@@ -74,5 +77,5 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 ## Suggested order
 
 1. Go to Definition, selecting lines by their numbers
-2. Block comments, auto-indent, line commands
+2. Auto-indent, line commands
 3. Split with a read-only upper part

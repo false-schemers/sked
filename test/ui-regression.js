@@ -768,6 +768,177 @@
     type('#| a |# b');
     ok(/Select String, .*Go to Matching Quote/.test(await offered(4)) && !/Select String/.test(await offered(9)), 'the right-click menu offers it in a block comment');
 
+    // --- inserting and removing block comments ---
+    // < and > show the selection, ^ the caret
+    const shown = () => {
+      const v = ta().value, a = ta().selectionStart, b = ta().selectionEnd;
+      return v.slice(0, a) + (a === b ? '^' : '<' + v.slice(a, b) + '>') + v.slice(b);
+    };
+    const place = s => {
+      const a = s.search(/[<^]/), b = s[a] === '^' ? a : s.indexOf('>') - 1;
+      type(s.replace(/[<>^]/g, ''));
+      ta().setSelectionRange(a, b);
+    };
+    const wrap = () => key(ta(), ';', { ctrlKey: true, altKey: true });
+    const unwrap = () => key(ta(), ':', { ctrlKey: true, altKey: true, shiftKey: true });
+    const amiss = [];
+    const goes = (run, before, after) => {
+      if (before) place(before);
+      const from = shown();
+      run();
+      if (shown() !== (after || from)) amiss.push(JSON.stringify([from, shown()]));
+    };
+    const refuses = (run, before, why) => {
+      place(before);
+      run();
+      if (shown() !== before || !why.test(q('#st-msg').textContent)) amiss.push(JSON.stringify([before, shown(), q('#st-msg').textContent]));
+    };
+    const verdict = what => { ok(!amiss.length, what + ' ' + amiss.join(' ')); amiss.length = 0; };
+    goes(wrap, 'a <(b)> c', 'a #| <(b)> |# c');
+    goes(wrap, '', 'a #| #| <(b)> |# |# c');
+    goes(unwrap, '', 'a #| <(b)> |# c');
+    goes(unwrap, '', 'a <(b)> c');
+    goes(wrap, 'x ^', 'x #| ^ |#');
+    goes(unwrap, '', 'x ^');
+    goes(wrap, '<a\n  b\n>c', '#| <a\n  b> |#\nc');
+    goes(unwrap, '', '<a\n  b>\nc');
+    goes(wrap, '<a #| b |# c>', '#| <a #| b |# c> |#');
+    goes(wrap, '(define (f <x> y) 1)', '(define (f #| <x> |# y) 1)');
+    goes(wrap, '<"a" ; b>', '#| <"a" ; b> |#');
+    goes(wrap, '(a\n"b\nc" <d>)', '(a\n"b\nc" #| <d> |#)');
+    verdict('a block comment is put around the selection, also a nested one, and removed');
+    goes(unwrap, '#|^a|#', '^a');
+    goes(unwrap, '#|  a^  |#', ' a^ ');
+    goes(unwrap, '#| |#^', '^');
+    goes(unwrap, '<#| a |#>', '<a>');
+    goes(unwrap, 'x< #| a |# >y', 'x< a >y');
+    goes(unwrap, '#| <a #| b |# c> |#', '<a #| b |# c>');
+    goes(unwrap, '#| a <#| b |#> c |#', '#| a <b> c |#');
+    goes(unwrap, '#| a #| b |# ^c |#', 'a #| b |# ^c');
+    goes(unwrap, '#| a\n#| ^b\n|#\nc |#', '#| a\n^b\n\nc |#');
+    verdict('the innermost block comment is removed, with one space on both sides');
+    refuses(wrap, '<a #| b> |#', /has a #\| without/);
+    refuses(wrap, '#| a <b |# c>', /has a \|# without/);
+    refuses(wrap, '<"|#">', /has a \|# without/);
+    refuses(wrap, '"a <b> c"', /can start here/);
+    refuses(wrap, '"a\n<b> c"', /can start here/);
+    refuses(wrap, '; a <b>', /can start here/);
+    refuses(wrap, '|a <b> c|', /can start here/);
+    refuses(unwrap, 'a "^b" #| c |#', /No block comment at/);
+    refuses(unwrap, '<a #| b |#>', /around the selection/);
+    refuses(unwrap, '#| a ^b', /no end marker/);
+    verdict('nothing is changed where it would not be one whole comment');
+    place('a <b> c');
+    wrap();
+    ctrl('z');
+    ok(ta().value === 'a b c', 'one undo step takes both markers back');
+    const blockItems = async s => { place(s); await sleep(150); context(ta()); const r = (parts().join().match(/(Insert|Remove) Block/g) || []).join(); key(w, 'Escape'); return r; };
+    ok(await blockItems('^a') === 'Insert Block' && await blockItems('#| ^a |#') === 'Insert Block,Remove Block' && !await blockItems('"^a"'),
+       'the right-click menu offers what is possible');
+    place('a <b> c');
+    await menu('edit', 'blockcomment');
+    const viaMenu = shown();
+    await menu('edit', 'unblockcomment');
+    ok(viaMenu === 'a #| <b> |# c' && shown() === 'a <b> c', 'the Edit menu has both commands');
+    place('<x>');
+    key(ta(), ';', { ctrlKey: true, altKey: true, modifierAltGraph: true });
+    ok(ta().value === 'x', 'typing with AltGr is no command');
+
+    // the same with the rules of C, where comments do not nest: they stand in
+    // for those of the Scheme grammar
+    const proto = w.Highlight.Grammar.prototype, comments = proto.comments;
+    let asScheme;
+    proto.comments = function () { asScheme = this; return comments.call(this); };
+    place('^(a)');
+    context(ta());
+    key(w, 'Escape');
+    proto.comments = comments;
+    const c = new w.Highlight.Grammar({ id: 'c', name: 'C', extensions: [], patterns: [
+      { match: '//.*$', name: 'comment.line.c' }, { begin: '/\\*', end: '\\*/', name: 'comment.block.c' },
+      { begin: '"', end: '"', name: 'string.quoted.c', patterns: [{ match: '\\\\.', name: 'constant.character.escape.c' }] }] });
+    const borrowed = ['tokenizeLine', 'lineComment', 'blockComments', 'comments'];
+    type('');
+    borrowed.forEach(n => { asScheme[n] = (...a) => c[n](...a); });
+    goes(wrap, 'a <(b)> c', 'a /* <(b)> */ c');
+    refuses(wrap, 'a /* <(b)> */ c', /cannot be nested/);
+    goes(unwrap, 'a /* <(b)> */ c', 'a <(b)> c');
+    goes(wrap, 'x ^', 'x /* ^ */');
+    refuses(wrap, 'x /* ^ */', /cannot be nested/);
+    goes(unwrap, 'x /* ^ */', 'x ^');
+    refuses(wrap, '<a /* b */ c>', /has a \*\/, which would end/);
+    refuses(wrap, '<"*/">', /has a \*\/, which would end/);
+    refuses(wrap, '/* a <b */ c>', /cannot be nested/);
+    refuses(wrap, '// a <b>', /can start here/);
+    refuses(wrap, '"a <b>"', /can start here/);
+    goes(wrap, '<"/*" x>', '/* <"/*" x> */');
+    goes(unwrap, '', '<"/*" x>');
+    goes(unwrap, '/* a /* ^b */ c */', 'a /* ^b c */');
+    goes(wrap, '<// a>\nb', '/* <// a> */\nb');
+    goes(comment, '<a\nb>', '<// a\n// b>');
+    goes(uncomment, '', '<a\nb>');
+    verdict('block comments of C are not nested');
+    goes(jumpCom, '^/* a /* b */ c */', '/* a /* b ^*/ c */');
+    const matches = (s, to) => { place(s); key(ta(), ']', { ctrlKey: true, code: 'BracketRight' }); if (ta().selectionStart !== to) amiss.push(s + ' ' + ta().selectionStart); };
+    matches('^(a /* ) /* */ b)', 15);
+    matches('^(a // )\n)', 8);
+    matches('^(a | b)', 6);
+    matches('^(a #| b)', 7);
+    verdict('brackets of C are matched without its comments, and no others');
+    type('');
+    borrowed.forEach(n => { delete asScheme[n]; });
+    matches('^(a #| #| ) |# ) |# |)| #\\) b)', 28);
+    verdict('and those of Scheme as before');
+    await pick('language', 'lang:plain');
+    place('<x>');
+    wrap();
+    q('.menu[data-menu=edit] > button').click();
+    await sleep(100);
+    ok(shown() === '<x>' && ['blockcomment', 'unblockcomment'].every(c => q('#menubar [data-cmd=' + c + ']').disabled), 'Plain Text has no block comments');
+    key(ta(), 'Escape');
+
+    // --- expression comments (#;) ---
+    await pick('language', 'lang:scheme');
+    const selPair = () => key(ta(), '}', { ctrlKey: true, shiftKey: true, code: 'BracketRight' });
+    const jumpPair = () => key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
+    misses.length = 0;
+    selects(dbl, 'double-click', 'x <#;(a (b) c)> d', [2, 3, 12], 1);
+    selects(selPair, 'select', 'x <#;(a (b) c)> d', [2, 3, 12, 13]);
+    selects(dbl, 'double-click', 'x #;<(a (b) c)> d', [4], 1);
+    selects(selPair, 'select', 'x #;<(a (b) c)> d', [4, 5]);
+    selects(dbl, 'double-click', 'x #;(a <(b)> c) d', [7, 9], 1);
+    selects(dbl, 'double-click', '(<#; [a\n  ")" #\\) ; )\n]>)', [1, 2, 21], 1);
+    selects(dbl, 'double-click', "<#;'(a b)> c", [0, 1, 7], 1);
+    selects(dbl, 'double-click', '<#;#(1 2)> c', [0, 1, 7], 1);
+    selects(dbl, 'double-click', '(a <#;(b #;(c))>)', [3, 4, 13], 1);
+    selects(dbl, 'double-click', '(a #;(b <#;(c)>))', [8, 9, 12], 1);
+    selects(dbl, 'double-click', '(a)<#;(b)>(c)', [3, 4, 7], 1);
+    selects(selPair, 'select', '(a)<#;(b)>(c)', [3, 4, 7]);
+    selects(selPair, 'select', '(a)#;(b)<(c)>', [8]);
+    selects(dbl, 'double-click', '(f <#;abc> d)', [3, 4], 1);
+    selects(selPair, 'select', '(f <#;abc> d)', [3, 4, 5]);
+    selects(dbl, 'double-click', '#;a <(b)>', [4, 6], 1);
+    ok(!misses.length, 'an expression comment is selected as a whole ' + misses.join('; '));
+    const pairJumps = (s, from, to) => {
+      type(s);
+      ta().setSelectionRange(from, from);
+      jumpPair();
+      const there = ta().selectionStart;
+      jumpPair();
+      if (there !== to || ta().selectionStart !== from) misses.push(s + ' ' + from + ': ' + there + ', ' + ta().selectionStart);
+    };
+    pairJumps('x #;(a) b', 2, 6);
+    pairJumps('x #;(a) b', 3, 6);
+    pairJumps('x #;(a) b', 6, 2);
+    pairJumps('x #;(a) b', 7, 2);
+    pairJumps('x #;(a) b', 4, 6);
+    pairJumps('x #;abc b', 4, 6);
+    ok(!misses.length, 'Ctrl+] jumps between #; and the end of the expression, and back ' + misses.join('; '));
+    selects(dbl, 'double-click', '"#<;>(a)"', [2], 1);
+    selects(dbl, 'double-click', '; #<;>(a)', [3], 1);
+    selects(dbl, 'double-click', '#| #<;>(a) |#', [4], 1);
+    selects(dbl, 'double-click', '#<;>(a', [1], 1);
+    ok(!misses.length, 'not in strings and other comments, nor without an end ' + misses.join('; '));
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();
