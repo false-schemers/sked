@@ -307,7 +307,7 @@
       bom: !!opts.bom,
       mixedEol: !!opts.mixedEol,
       dirty: false,
-      savedText: opts.text || '', // null = never saved (recovered): stays dirty
+      savedText: opts.text || '', // null = not known, or never saved: stays dirty
       stamp: opts.stamp === undefined ? null : opts.stamp, // of its file, see Bridge.fileStamp
       changed: opts.changed || 0, // time of the last edit
       recovered: null, // { window, changed } if it was restored and not saved since
@@ -322,6 +322,7 @@
       hlTimer: null,
       undoStack: [], undoPos: 0, undoLastType: null, undoLastTime: 0,
       bracketMatch: null,
+      scrollTop: 0, scrollLeft: 0, // the text field itself forgets while it is hidden
       jumpBack: null
     };
 
@@ -373,7 +374,11 @@
 
     // --- events ---
     ta.addEventListener('input', function (e) { onTabInput(tab, e); });
-    ta.addEventListener('scroll', function () { syncScroll(tab); marksScrolled(tab); });
+    ta.addEventListener('scroll', function () {
+      if (tab === activeTab) { tab.scrollTop = ta.scrollTop; tab.scrollLeft = ta.scrollLeft; }
+      syncScroll(tab);
+      marksScrolled(tab);
+    });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
@@ -392,9 +397,18 @@
     if (tab.closing) return;
     if (tab.dirty) {
       tab.closing = true;
-      var okc = await showConfirm('"' + tabLabel(tab) + '" has unsaved changes.\nClose it and discard the changes?');
-      tab.closing = false;
-      if (!okc) return;
+      try {
+        var choice = await skedDialog({
+          message: '"' + tabLabel(tab) + '" has unsaved changes.\nSave them before closing it?',
+          buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard' },
+                    { label: 'Save', value: 'save', primary: true }]
+        });
+        if (!choice) return;
+        // not saved, or changed again meanwhile: it stays open
+        if (choice === 'save' && (await saveTabs([tab]) || tab.dirty)) return;
+      } finally {
+        tab.closing = false;
+      }
     }
     if (tabs.indexOf(tab) === -1) return; // closed meanwhile
     if (tab.path) {
@@ -1560,11 +1574,12 @@
   function showAlert(message, title) {
     return skedDialog({ message: message, title: title, kind: 'alert' });
   }
-  function showConfirm(message, title) {
-    return skedDialog({ message: message, title: title, kind: 'confirm' });
+  // okLabel: what the button does, as a verb
+  function showConfirm(message, okLabel, title) {
+    return skedDialog({ message: message, title: title, kind: 'confirm', okLabel: okLabel });
   }
-  function showPrompt(message, value, title) {
-    return skedDialog({ message: message, title: title, kind: 'prompt', value: value });
+  function showPrompt(message, value, okLabel, title) {
+    return skedDialog({ message: message, title: title, kind: 'prompt', value: value, okLabel: okLabel });
   }
 
   function setMessage(msg) {
@@ -1852,7 +1867,7 @@
     var bytes = encodeText(text, tab.encoding, tab.eol, tab.bom);
     if (!bytes) {
       var utf8 = await showConfirm('"' + tab.title + '" contains characters that ' + tab.encoding +
-                                   ' cannot store.\nSave it as UTF-8 instead?');
+                                   ' cannot store.\nSave it as UTF-8 instead?', 'Save as UTF-8');
       if (!utf8) return false;
       tab.encoding = 'UTF-8';
       text = tab.textarea.value;
@@ -2050,7 +2065,12 @@
   function commonEnds(a, b) {
     var least = Math.min(a.length, b.length), head = 0, tail = 0;
     if (a === b) return { head: least, tail: 0 };
+    // whole blocks first: much faster in long texts
+    var size = 4096, endA = a.length, endB = b.length;
+    while (head + size <= least && a.slice(head, head + size) === b.slice(head, head + size)) head += size;
     while (head < least && a.charCodeAt(head) === b.charCodeAt(head)) head++;
+    while (tail + size <= least - head &&
+           a.slice(endA - tail - size, endA - tail) === b.slice(endB - tail - size, endB - tail)) tail += size;
     while (tail < least - head && a.charCodeAt(a.length - 1 - tail) === b.charCodeAt(b.length - 1 - tail)) tail++;
     return { head: head, tail: tail };
   }
@@ -2085,39 +2105,81 @@
   // The undo steps, newest first, each as its difference to the next newer
   // one: [equal at the start, equal at the end, text between, selection]. The
   // oldest ones stay behind if all of them would take too long or too much
-  // space. null if not even the current state fits in.
-  var PACK_MAX_COMPARED = 2e8, PACK_MAX_CHARS = 1e7;
+  // space. null if not even the current state fits in. A difference is worked
+  // out once and kept with its step: recovery needs them after every edit.
+  var PACK_MOVE = { compared: 2e8, chars: 1e7 };
+  var PACK_RECOVERY = { compared: 3e7, chars: 1e6 }; // what is left out by the
+                      // first limit gets in the next time
 
-  function packUndo(tab) {
+  function packUndo(tab, limit) {
     var stack = tab.undoStack, compared = 0, chars = 0, steps = [];
-    var newest = stack[stack.length - 1].text, next = newest;
+    var newest = stack[stack.length - 1].text;
     for (var i = stack.length - 1; i >= 0; i--) {
-      var text = stack[i].text;
-      if (compared > PACK_MAX_COMPARED) break;
-      var same = commonEnds(text, next);
-      var between = text.slice(same.head, text.length - same.tail);
-      compared += text.length;
-      chars += between.length;
-      if (chars > PACK_MAX_CHARS) break;
-      steps.push([same.head, same.tail, between, stack[i].s, stack[i].e]);
-      next = text;
+      var step = stack[i], next = stack[i + 1] || step;
+      if (!step.diff || step.diff.next !== next) {
+        if (compared > limit.compared) break;
+        var same = commonEnds(step.text, next.text);
+        compared += step.text.length;
+        step.diff = { next: next, head: same.head, tail: same.tail,
+                      between: step.text.slice(same.head, step.text.length - same.tail) };
+      }
+      chars += step.diff.between.length;
+      if (chars > limit.chars) break;
+      steps.push([step.diff.head, step.diff.tail, step.diff.between, step.s, step.e]);
     }
     var pos = stack.length - 1 - tab.undoPos; // counted from the newest one
     if (pos >= steps.length) return null;
     return { newest: newest === tab.textarea.value ? null : newest, pos: pos, steps: steps };
   }
 
+  // Returns whether the history could be used.
   function unpackUndo(tab, undo) {
-    if (!undo) return;
+    if (!undo) return false;
     var next = undo.newest === null ? tab.textarea.value : undo.newest;
     var stack = undo.steps.map(function (s) {
       next = next.slice(0, s[0]) + s[2] + next.slice(next.length - s[1]);
       return { text: next, s: s[3], e: s[4] };
     }).reverse();
     var pos = stack.length - 1 - undo.pos;
-    if (!stack[pos] || stack[pos].text !== tab.textarea.value) return;
+    if (!stack[pos] || stack[pos].text !== tab.textarea.value) return false;
     tab.undoStack = stack;
     tab.undoPos = pos;
+    return true;
+  }
+
+  // Which text is the saved one, so that undoing back to it is noticed after a
+  // recovery, too: { step } = this undo step, counted from the newest one, or
+  // { diff } = its difference to the current text. null if it is not known.
+  function packSaved(tab, undo) {
+    var saved = tab.savedText;
+    if (saved === null || (tab.path && typeof tab.stamp !== 'string')) return null;
+    var stack = tab.undoStack, count = undo ? undo.steps.length : 0;
+    for (var i = 0; i < count; i++) {
+      var step = stack[stack.length - 1 - i];
+      if (step.text.length !== saved.length) continue;
+      // comparing long texts takes time: remember the answer
+      if (!step.saved || step.saved.text !== saved) step.saved = { text: saved, same: step.text === saved };
+      if (step.saved.same) return { step: i, format: tab.savedFormat };
+    }
+    var same = commonEnds(saved, tab.textarea.value);
+    var between = saved.slice(same.head, saved.length - same.tail);
+    if (between.length > PACK_RECOVERY.chars) return null;
+    return { diff: [same.head, same.tail, between], format: tab.savedFormat };
+  }
+
+  function unpackSaved(tab, saved, hasUndo) {
+    if (!saved || typeof saved.format !== 'string') return;
+    var text = tab.textarea.value;
+    if (saved.diff) {
+      text = text.slice(0, saved.diff[0]) + saved.diff[2] + text.slice(text.length - saved.diff[1]);
+    } else {
+      var step = hasUndo && tab.undoStack[tab.undoStack.length - 1 - saved.step];
+      if (!step) return;
+      text = step.text;
+    }
+    tab.savedText = text;
+    tab.savedFormat = saved.format;
+    if (!isDirty(tab)) tab.savedText = null; // only unsaved work is stored: something is wrong
   }
 
   function packTab(tab) {
@@ -2125,8 +2187,22 @@
     return { title: tab.title, path: tab.path, text: ta.value, encoding: tab.encoding, eol: tab.eol,
              bom: tab.bom, mixedEol: tab.mixedEol, stamp: tab.stamp, grammarOverride: tab.grammarOverride,
              savedText: tab.savedText === ta.value ? true : tab.savedText, savedFormat: tab.savedFormat,
-             changed: tab.changed, undo: packUndo(tab), start: ta.selectionStart, end: ta.selectionEnd,
-             direction: ta.selectionDirection, top: ta.scrollTop, left: ta.scrollLeft };
+             changed: tab.changed, undo: packUndo(tab, PACK_MOVE), view: packView(tab) };
+  }
+
+  function packView(tab) {
+    var ta = tab.textarea;
+    return { start: ta.selectionStart, end: ta.selectionEnd, direction: ta.selectionDirection,
+             top: tab.scrollTop, left: tab.scrollLeft };
+  }
+
+  // The tab must be the visible one: others cannot be scrolled.
+  function restoreView(tab, view) {
+    if (!view) return;
+    tab.textarea.setSelectionRange(view.start, view.end, view.direction);
+    tab.textarea.scrollTop = tab.scrollTop = view.top;
+    tab.textarea.scrollLeft = tab.scrollLeft = view.left;
+    updateBracketMatch(tab);
   }
 
   // The title of a tab that comes from another window. An "untitled-3" gets
@@ -2171,10 +2247,7 @@
       await recoverySyncNow();
       return false;
     }
-    tab.textarea.setSelectionRange(d.start, d.end, d.direction);
-    tab.textarea.scrollTop = d.top;
-    tab.textarea.scrollLeft = d.left;
-    updateBracketMatch(tab);
+    restoreView(tab, d.view);
     return true;
   }
 
@@ -2533,16 +2606,26 @@
     onTabInput(tab);
   }
 
+  // "123" or "123:45" (line:column), counted as in the status bar. What is
+  // beyond the end of the text or of the line means that end.
   async function gotoLine() {
     var tab = activeTab;
     if (!tab) return;
-    var answer = await showPrompt('Go to line:', '1');
-    if (!answer) return;
-    var n = parseInt(answer, 10);
-    if (isNaN(n) || n < 1) return;
-    var lines = tab.textarea.value.split('\n');
-    var pos = 0;
-    for (var i = 0; i < n - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+    var text = tab.textarea.value, starts = lineStarts(text), caret = tab.textarea.selectionStart;
+    var at = lineAt(starts, caret);
+    var answer = await showPrompt('Line, or line:column', (at + 1) + ':' + (caret - starts[at] + 1),
+                                  'Go', 'Go to Line');
+    if (!answer || !answer.trim()) return;
+    var m = /^\s*(\d+)\s*(?::\s*(\d*)\s*)?$/.exec(answer);
+    var line = m ? parseInt(m[1], 10) : 0;
+    if (!line) { setMessage('Not a line number: ' + answer.trim()); return; }
+    var pos = text.length;
+    if (line <= starts.length) {
+      var end = line < starts.length ? starts[line] - 1 : text.length;
+      pos = Math.min(end, starts[line - 1] + Math.max(1, parseInt(m[2] || '1', 10)) - 1);
+      // not between the two halves of a character like an emoji
+      if (pos > starts[line - 1] && /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(pos - 1, pos + 1))) pos--;
+    }
     tab.textarea.focus();
     tab.textarea.setSelectionRange(pos, pos);
     scrollCaretIntoView(tab);
@@ -2707,8 +2790,8 @@
     e.stopPropagation();
   }
 
-  // The right-click menu of the text: what applies of the Edit menu and, below
-  // a line, of the Selection menu.
+  // The right-click menu of the text: what applies of the Edit, Selection and Go
+  // menus, with a line between them.
   function textMenuItems(tab) {
     var ta = tab.textarea, pos = ta.selectionStart;
     var hasSel = pos !== ta.selectionEnd;
@@ -2731,12 +2814,12 @@
     var quote = findQuotedExtent(tab, pos) || (pos > 0 ? findQuotedExtent(tab, pos - 1) : null);
     bracket = bracket && !bracket.unmatched && bracket.b != null;
     quote = quote && !quote.unmatched;
-    items.push(item('paste'), item('goto'));
-    if (bracket) items.push(item('jumpmatch'));
-    if (quote) items.push(item('jumpstring'));
-    items.push(item('datetime'), null, item('selectall', !ta.value));
+    items.push(item('paste'), item('datetime'), null, item('selectall', !ta.value));
     if (bracket) items.push(item('selectmatch'));
     if (quote) items.push(item('selectstring'));
+    items.push(null, item('goto'));
+    if (bracket) items.push(item('jumpmatch'));
+    if (quote) items.push(item('jumpstring'));
     return items;
   }
 
@@ -2924,9 +3007,11 @@
     for (var i = 0; i < tabs.length; i++) {
       var t = tabs[i];
       if (!t.dirty) continue;
+      var undo = packUndo(t, PACK_RECOVERY);
       out.push({ window: windowId, changed: t.changed, title: t.title, path: t.path, text: t.textarea.value,
-                 encoding: t.encoding, eol: t.eol, bom: t.bom,
-                 grammarOverride: t.grammarOverride, stamp: t.stamp });
+                 encoding: t.encoding, eol: t.eol, bom: t.bom, mixedEol: t.mixedEol,
+                 grammarOverride: t.grammarOverride, stamp: t.stamp,
+                 undo: undo, saved: packSaved(t, undo), view: packView(t) });
     }
     return out;
   }
@@ -3011,19 +3096,25 @@
     for (var i = 0; i < data.length; i++) {
       var d = data[i];
       if (isOpenAlready(d)) continue;
-      var clean = tabs.filter(function (t) { return !t.dirty && d.path && t.path && samePath(t.path, d.path); })[0];
+      var clean = tabs.filter(function (t) { return !t.dirty && !t.recovered && d.path && t.path && samePath(t.path, d.path); })[0];
       var tab = createTab({ title: freeTitle(d), changed: d.changed, path: d.path || null, text: d.text || '',
                             encoding: d.encoding || 'UTF-8', eol: d.eol || defaultEol(),
-                            bom: !!d.bom, grammarOverride: d.grammarOverride || null, stamp: d.stamp });
-      tab.savedText = null; // recovered work is by definition not yet saved,
-      tab.dirty = true;     // whatever is typed or undone in the meantime
+                            bom: !!d.bom, mixedEol: !!d.mixedEol,
+                            grammarOverride: d.grammarOverride || null, stamp: d.stamp });
+      tab.savedText = null; // unsaved work, unless it gets back to the saved text (see below)
+      tab.dirty = true;
       tab.recovered = { window: d.window, changed: d.changed };
       out.restored++;
       if (clean) { // the unsaved text takes the place of what is on disk
         if (clean === front) front = tab;
         removeTab(clean);
+        activateTab(tab);
       }
       rehighlight(tab, true);
+      try {
+        unpackSaved(tab, d.saved, unpackUndo(tab, d.undo));
+        restoreView(tab, d.view);
+      } catch (e) { /* the text is what matters */ }
     }
     recovery.docs += out.restored;
     if (out.restored) recovery.hidden = false;
@@ -3295,7 +3386,7 @@
     var template = c.template;
     var argsText = '';
     if (template.indexOf('${ARGS}') !== -1) {
-      var answer = await showPrompt('Arguments:', '', c.label);
+      var answer = await showPrompt('Arguments:', '', 'Run', c.label);
       if (answer === null) { setMessage(c.label + ' cancelled'); return; }
       argsText = answer; // substituted verbatim, no sanitation
     }

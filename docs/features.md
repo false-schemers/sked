@@ -8,6 +8,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Clickable status bar: indentation, encoding, line endings, language, font, theme
 - [x] Welcome screen instead of an empty document
 - [x] Unsaved work comes back after closing or a crash, also from several windows at once
+  and with its undo history
 
 ## 1. Small
 
@@ -15,47 +16,58 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Copy Full Path, Copy File Name (right-click a tab)
 - [x] Save All (File menu)
 - [x] Reopen closed tab (Ctrl+Shift+T, or right-click `+`); files only, not unsaved documents
+- [x] Go to Line also accepts `123:45` (line:column)
+- [x] Dialog buttons that say what they do: Save / Discard / Cancel instead of OK / Cancel
+- [x] Go menu: Go to Line, Matching Bracket and Matching Quote moved there from Edit
 - [ ] Open all dropped files (now only the first one)
 - [ ] Auto-indent: Enter keeps the indentation of the line above
+- [ ] Right-click a tab: Close to the Right, Show in Explorer
 
 ## 2. Moderate
 
-- [ ] Right-click menu on tabs
-  - [x] Close, Close Others
-  - [ ] Close to the Right, Show in Explorer
+- [x] Right-click menu on tabs: Close, Close Others
 - [x] Move Tab to Separate Window, with unsaved text and undo history (right-click a tab)
-  - [ ] The same by dragging the tab out of the window (goes with reordering tabs)
 - [x] Right-click menu in the text, from the Edit and Selection menus: what applies to the
   selection, or to the bracket or string at the caret
-- [ ] Line commands: move up/down, duplicate, delete, join
 - [ ] Toggle comment (Ctrl+/)
-- [ ] Auto-close brackets and quotes, optional
+- [ ] Line commands: move up/down, duplicate, delete, join
+- [ ] Current line highlight
+- [ ] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be
+  set from the status bar, too; external commands get the column as `${MARGIN}`
+- [ ] Dragging over the line numbers selects whole lines
+- [ ] View > Show Whitespace, also from the status bar
+- [ ] View > Show Non-ASCII Characters: a grey rectangle around them, only on the screen; also
+  from the status bar (easier after Show Whitespace, which needs the same drawing)
+- [ ] Go > Go to Definition, for languages whose definitions are shown in bold: the nearest
+  definition of the selected name, searching back from the selection
 - [ ] Reorder tabs by dragging
-- [ ] Show whitespace
-- [ ] Current line highlight, column ruler
+- [ ] Auto-close brackets and quotes, optional
 
 ## 3. Larger
 
-- [ ] Files changed on disk by other programs
-  - [x] When the window is activated, ask what to do with each changed or deleted file,
-    or with all of them
-  - [ ] Check again when saving (the file may change while Sked's window stays active)
-- [ ] Reopen the files of the last session
+- [x] Files changed on disk by other programs: when the window is activated, ask what to do
+  with each changed or deleted file, or with all of them
+- [ ] Check for such changes again when saving (the file may change while Sked's window stays
+  active)
 - [ ] Reopen with another encoding
-- [ ] Scheme-aware indentation, with rules in the grammar file
+- [ ] Reopen the files of the last session
+- [ ] Split the current document horizontally, the upper part for reading only: scroll, select,
+  copy
 - [ ] More languages: C, JavaScript, JSON, Markdown
+- [ ] Scheme-aware indentation, with rules in the grammar file
 
 ## 4. Hard
 
+- [ ] Move a tab to a separate window by dragging it out (after reordering tabs)
+- [ ] Split view of the same document with editing in both parts
 - [ ] Split view with two different documents
-- [ ] Split view of the same document
 - Not planned: code folding and multiple cursors. The browser's text field
   supports neither, so they would need a new editing core.
 
 ## Suggested order
 
-1. The rest of the tab features
-2. Files changed on disk
-3. Text: right-click menu, auto-indent, line commands, toggle comment
-4. Display: whitespace, current line, ruler
-5. Split view
+1. Right margin with `${MARGIN}`
+2. Show Whitespace, then Show Non-ASCII Characters
+3. Go to Definition, selecting lines by their numbers
+4. Auto-indent, toggle comment, line commands
+5. Split with a read-only upper part

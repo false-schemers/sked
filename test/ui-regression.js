@@ -94,11 +94,13 @@
     qa('.tab')[2].click();
     ctrl('w');
     await sleep(20);
-    key(button('OK'), 'w', { ctrlKey: true });
+    ok(qa('.sked-dialog-buttons button').map(b => b.textContent).join() === 'Cancel,Discard,Save' && d.activeElement === button('Save'),
+       'closing an unsaved document offers Cancel, Discard and Save');
+    key(button('Save'), 'w', { ctrlKey: true });
     ctrl('q'); ctrl('n');
     await sleep(20);
     ok(dialogs() === 1 && qa('.tab').length === 4, 'shortcuts do nothing while a dialog is open');
-    button('OK').click();
+    button('Discard').click();
     await sleep(20);
     ok(texts().indexOf('B') === -1 && texts().indexOf('A') !== -1 && texts().indexOf('C') !== -1,
        'closing a tab removes that tab only');
@@ -111,9 +113,61 @@
     ok(!dialogs() && qa('.tab').length === n, 'Enter on the focused Cancel button cancels');
     ctrl('w');
     await sleep(20);
-    key(button('OK'), 'Enter');
+    key(button('Discard'), 'Enter');
     await sleep(20);
-    ok(qa('.tab').length === n - 1, 'Enter on the OK button confirms');
+    ok(qa('.tab').length === n - 1, 'Enter on the Discard button discards');
+
+    // --- Save while closing ---
+    await start();
+    const written = [];
+    let result = null;
+    w.Bridge.saveFile = async (name, b) => { written.push(new w.TextDecoder().decode(b)); return result; };
+    newTab('keep'); newTab('behind'); newTab('front');
+    const closeBehind = async label => {
+      const t = qa('.tab').find((t, i) => qa('.editor-surface textarea')[i].value === 'behind');
+      t.querySelector('.close').click();
+      await sleep(20);
+      button(label).click();
+      await sleep(50);
+    };
+    await closeBehind('Save');
+    ok(written.join() === 'behind' && ta().value === 'behind' && !dialogs(), 'no file name chosen: the tab stays open and is shown');
+    qa('.tab')[3].click();
+    result = { path: '/x/new.txt', name: 'new.txt', stamp: 's' };
+    await closeBehind('Save');
+    ok(written.length === 2 && texts().join() === ',keep,front' && ta().value === 'front', 'saved: it is closed, and the front tab stays in front: ' + texts().join());
+    ok(!titles().some(t => t === 'new.txt'), 'the right one is gone');
+
+    // --- Go to Line ---
+    const goTo = async v => {
+      ctrl('g');
+      await sleep(20);
+      const shown = q('.sked-dialog-input').value;
+      q('.sked-dialog-input').value = v;
+      button('Go').click();
+      await sleep(30);
+      return shown;
+    };
+    const where = () => q('#st-pos').textContent;
+    newTab('one\ntwo three\n\u{1F600}x\nlast');
+    await goTo('2');
+    ok(where() === 'Ln 2, Col 1', 'Go to Line');
+    await goTo('2:5');
+    ok(where() === 'Ln 2, Col 5' && ta().selectionStart === 8, 'with a column');
+    ok(await goTo(' 4 : 3 ') === '2:5' && where() === 'Ln 4, Col 3', 'it starts with the current position; spaces do not matter');
+    await goTo('2:99');
+    ok(where() === 'Ln 2, Col 10', 'beyond the end of the line: its end');
+    await goTo('99:1');
+    ok(where() === 'Ln 4, Col 5', 'beyond the last line: the end of the text');
+    await goTo('3:2');
+    ok(where() === 'Ln 3, Col 1', 'never into the middle of a character');
+    await goTo('1:');
+    ok(where() === 'Ln 1, Col 1', 'a colon without a column');
+    await goTo('abc');
+    ok(where() === 'Ln 1, Col 1' && /Not a line number: abc/.test(q('#st-msg').textContent), 'anything else is refused with a message');
+    ok(qa('#menubar .menu > button').map(b => b.textContent).join() === 'File,Edit,Selection,View,Go,Help' &&
+       qa('.menu[data-menu=go] [data-cmd]').map(b => b.dataset.cmd).join() === 'goto,jumpmatch,jumpstring' &&
+       !q('.menu[data-menu=edit] [data-cmd=goto]'), 'the Go menu has all of them');
 
     // --- encodings and line endings survive open + save ---
     await start();
@@ -167,7 +221,7 @@
     ok(qa('.tab').length === 3 && ta().value === 'unsaved', 'Cancel stops it');
     context(first());
     await choose('Close Others');
-    button('OK').click();
+    button('Discard').click();
     await sleep(50);
     ok(titles().join() === 'latin1.txt' && q('.tab.active'), 'otherwise only the chosen tab remains');
     context(q('#newtab'));
@@ -200,9 +254,9 @@
     await sleep(50);
     ok(!saved && dirty(), 'Cancel does not save');
     await save();
-    button('OK').click();
+    button('Save as UTF-8').click();
     await sleep(100);
-    ok(String(saved) === '206,187' && !dirty(), 'OK saves as UTF-8');
+    ok(String(saved) === '206,187' && !dirty(), 'Save as UTF-8 does');
     const drop = async bytes => {
       const e = new w.Event('drop', { bubbles: true, cancelable: true });
       e.dataTransfer = { files: [{ name: 'd.txt', arrayBuffer: async () => new Uint8Array(bytes).buffer }] };
@@ -297,7 +351,7 @@
     ok(q('#st-font').textContent === '15 px', 'the font size indicator follows');
     await pick('format', 'fontsmaller');
     q('#st-pos').click();
-    ok(dialogs() === 1, 'Ln/Col opens Go To Line');
+    ok(dialogs() === 1, 'Ln/Col opens Go to Line');
     button('Cancel').click();
     await sleep(30);
     if (q('#st-view').offsetWidth) { // with layout only
@@ -327,7 +381,7 @@
     ok(await lines(2) === 'b\na\nc\nrest', 'reversing too');
     ta().setSelectionRange(0, 1);
     key(w, 'g', { ctrlKey: true, altKey: true });
-    ok(ta().value === 'B\na\nc\nrest' && !dialogs(), 'Ctrl+Alt+G runs the configured command, not Go To Line');
+    ok(ta().value === 'B\na\nc\nrest' && !dialogs(), 'Ctrl+Alt+G runs the configured command, not Go to Line');
 
     // --- right-click menu of the text ---
     const parts = () => { // the parts between the lines, joined
@@ -340,7 +394,7 @@
     };
     await api('config/reset');
     ctrl('n');
-    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Go To Line…,Time/Date|Select All-',
+    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Time/Date|Select All-|Go to Line…',
        'right-click in an empty text (' + parts().join('|') + ')');
     key(w, 'Escape');
     type('one two');
@@ -361,8 +415,8 @@
     await sleep(150);
     const offered = async p => { ta().setSelectionRange(p, p); context(ta()); const s = parts().join('|'); key(w, 'Escape'); return s; };
     const offers = [await offered(0), await offered(4), await offered(6), await offered(9)];
-    ok(/Go to Matching Bracket.*\|Select All,Select to Matching Bracket$/.test(offers[0]) && !/Quote/.test(offers[0]), 'beside a bracket it offers the matching one');
-    ok(/Go to Matching Quote.*\|.*Select String/.test(offers[1]) && /Quote/.test(offers[2]) && !/Bracket/.test(offers[1]), 'inside a string its ends, also over several lines');
+    ok(/\|Select All,Select to Matching Bracket\|Go to Line…,Go to Matching Bracket$/.test(offers[0]) && !/Quote/.test(offers[0]), 'beside a bracket it offers the matching one');
+    ok(/\|.*Select String.*\|.*Go to Matching Quote/.test(offers[1]) && /Quote/.test(offers[2]) && !/Bracket/.test(offers[1]), 'inside a string its ends, also over several lines');
     ok(!/Matching|String/.test(offers[3]), 'elsewhere neither');
     ok(q('#st-pos').textContent === 'Ln 2, Col 4', 'the status bar follows the right button (' + q('#st-pos').textContent + ')');
     ta().setSelectionRange(6, 6);
@@ -485,7 +539,7 @@
     await activate();
     ok(button('Close') && d.activeElement === button('Keep Mine'), 'a deleted file can be closed or kept');
     await answer('Close');
-    ok(dialogs() === 1 && /discard/.test(q('.sked-dialog').textContent), 'closing asks before unsaved changes are lost');
+    ok(dialogs() === 1 && /unsaved changes/.test(q('.sked-dialog').textContent), 'closing asks before unsaved changes are lost');
     await answer('Cancel');
     ok(tabNamed('b.txt') && unsaved('b.txt'), 'and can still be cancelled');
     await show('c.txt');
@@ -508,7 +562,7 @@
     const openStub = () => { w.open = u => { opened = { url: u, closed: false }; return opened; }; };
     openStub();
     ctrl('w');
-    while (q('.tab')) { ctrl('w'); await sleep(30); if (dialogs()) { button('OK').click(); await sleep(30); } }
+    while (q('.tab')) { ctrl('w'); await sleep(30); if (dialogs()) { button('Discard').click(); await sleep(30); } }
     ctrl('n');
     q('.menu[data-menu=file] > button').click();
     await sleep(150);
@@ -567,6 +621,97 @@
     await api('recovery', '');
     await start();
 
+    // --- undo history of recovered work ---
+    await start();
+    const many = 'x\n'.repeat(400);
+    for (const v of ['first', 'second', many + 'third', many + 'fourth']) { type(v); await sleep(620); }
+    ctrl('z');
+    ta().setSelectionRange(3, 7, 'backward');
+    ta().scrollTop = 900;
+    await sleep(100);
+    const behind = q('.tab.active .title').textContent;
+    newTab('in front');
+    await sleep(900);
+    const kept = await api('recovery');
+    const packed = JSON.stringify(kept.data[0].undo);
+    ok(packed.length < many.length + 700, 'undo steps are stored as differences: ' + packed.length);
+    await api('recovery', JSON.stringify(kept.data));
+    w = await env.launch();
+    d = w.document;
+    ok(ta().value === 'in front' && titles()[0] === behind, 'two documents come back');
+    qa('.tab')[0].click();
+    await sleep(50);
+    ok(ta().value === many + 'third' && ta().selectionStart === 3 && ta().selectionEnd === 7, 'with the selection');
+    ok(!d.body.offsetWidth || Math.abs(ta().scrollTop - 900) < 2, 'and the place in the text, also of a tab behind: ' + ta().scrollTop);
+    ctrl('y');
+    ok(ta().value === many + 'fourth', 'redo works after recovery');
+    ctrl('z'); ctrl('z');
+    ok(ta().value === 'second', 'and undo');
+    ctrl('z'); ctrl('z');
+    ok(ta().value === '' && !dirty(), 'down to the first step: empty as at the beginning, so nothing is unsaved');
+    await start([{ title: 'odd.txt', path: null, text: 'odd', encoding: 'UTF-8', eol: 'LF', undo: { newest: null, pos: 0, steps: [7] }, view: {} }]);
+    ok(ta().value === 'odd' && !q('#recoverybar').hidden, 'unusable history does not stop the recovery');
+    type('odd2');
+    ctrl('z');
+    ok(ta().value === 'odd', 'and undo works from there');
+
+    // --- undoing recovered work back to the saved text ---
+    const onDisk = {};
+    const useDisk = () => {
+      w.Bridge.fileStamp = async p => onDisk[p] ? onDisk[p].stamp : '';
+      w.Bridge.openByPath = async p => onDisk[p] ? { name: p, path: p, bytes: new w.TextEncoder().encode(onDisk[p].text), stamp: onDisk[p].stamp } : null;
+      w.Bridge.recentTouch = async () => null;
+    };
+    const openHere = async p => { useDisk(); w.Bridge.openFile = () => w.Bridge.openByPath(p); ctrl('o'); await sleep(60); };
+    const again = async change => { // close the window, start again
+      await sleep(900);
+      const data = (await api('recovery')).data;
+      if (change) change(data[0]);
+      await api('recovery', JSON.stringify(data));
+      w = await env.launch();
+      d = w.document;
+      useDisk();
+      return data[0];
+    };
+    onDisk['/x/s.txt'] = { text: 'one\r\ntwo\nthree\n', stamp: 's1' }; // mixed line ends
+    await start();
+    await openHere('/x/s.txt');
+    ok(!dirty() && ta().value === 'one\ntwo\nthree\n', '(a file is open)');
+    type('one\ntwo\nthree\n4'); await sleep(620); type('0\none\ntwo\nthree\n45');
+    let stored = await again();
+    ok(stored.saved.step === 2 && dirty(), 'the saved text is stored as one of the undo steps');
+    ctrl('z');
+    ok(dirty(), 'one step back: still unsaved');
+    ctrl('z');
+    ok(ta().value === 'one\ntwo\nthree\n' && !dirty(), 'back at the saved text: not unsaved any more');
+    ctrl('y');
+    ok(dirty(), 'redo: unsaved again');
+    await again();
+    await again();
+    ctrl('z');
+    ok(!dirty(), 'also after several restarts');
+    await sleep(900);
+    ok(!(await api('recovery')).data, 'then there is nothing to recover');
+    ctrl('y');
+    stored = await again(t => { t.undo = null; });
+    ctrl('z');
+    ok(dirty(), 'without its undo history it stays unsaved');
+    await start();
+    await openHere('/x/s.txt');
+    type('one\ntwo\nthree\n4'); await sleep(620); type('one\ntwo\nthree\n45');
+    const w1 = await again(t => { delete t.saved; });
+    ctrl('z'); ctrl('z');
+    ok(w1.path === '/x/s.txt' && ta().value === 'one\ntwo\nthree\n' && dirty(), 'work stored by an older version stays unsaved');
+    await start([{ title: 's.txt', path: '/x/s.txt', text: 'one\ntwo!\n', encoding: 'UTF-8', eol: 'LF', stamp: 's1',
+                   undo: null, saved: { diff: [7, 1, ''], format: 'UTF-8|LF' } }]);
+    useDisk();
+    ok(dirty(), '(saved text outside of the history)');
+    type('one\ntwo\n');
+    ok(!dirty(), 'it is recognized when it is typed again');
+    await start([{ title: 's.txt', path: '/x/s.txt', text: 'same', encoding: 'UTF-8', eol: 'LF', stamp: 's1',
+                   undo: null, saved: { diff: [4, 0, ''], format: 'UTF-8|LF' } }]);
+    ok(dirty(), 'recovered work never starts as saved');
+
     // --- unsaved work of several windows ---
     const left = (window, title, path, text, changed) =>
       ({ window: window, title: title, path: path, text: text, changed: changed, encoding: 'UTF-8', eol: 'LF', bom: false });
@@ -607,7 +752,7 @@
     ok(barText(), '(the bar again)');
     ctrl('w');
     await sleep(30);
-    await click('OK');
+    await click('Discard');
     ok(!barText() && !q('.tab'), 'it goes away by itself when nothing recovered is left');
     await start();
 
@@ -764,7 +909,7 @@
       if (got !== code().innerHTML || code().children.length !== v.split('\n').length) bad.push(i);
       ctrl('w'); // back to the edited tab
       await sleep(30);
-      if (button('OK')) button('OK').click();
+      if (button('Discard')) button('Discard').click();
       await sleep(30);
       if (ta().value !== v) bad.push('tab' + i);
     }
@@ -909,7 +1054,7 @@
     while (q('.tab')) {
       ctrl('w');
       await sleep(30);
-      if (dialogs()) { button('OK').click(); await sleep(30); }
+      if (dialogs()) { button('Discard').click(); await sleep(30); }
     }
     ok(q('#statusbar').classList.contains('no-tab'), 'without a tab its indicators are hidden');
     await pick('view', 'linenumbers');

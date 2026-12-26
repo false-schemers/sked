@@ -170,7 +170,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(50);
   ok(!!q('.sked-dialog'), 'closing a dirty tab asks with the in-page dialog');
   ok(q('.sked-dialog-title').textContent === 'Sked', 'dialog title is the application name, not localhost');
-  q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
+  qa('.sked-dialog-buttons button')[1].dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(50);
   ok(qa('.tab').length === 1, 'second tab closed after confirming in the Sked dialog');
 
@@ -726,12 +726,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const ntabs = qa('.tab').length;
   q('.tab.active .close').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(30);
-  ok(!!q('.sked-dialog') && !!q('.sked-dialog-buttons').querySelectorAll('button')[1], 'confirm dialog has OK and Cancel');
+  ok(!!q('.sked-dialog') && !!q('.sked-dialog-buttons').querySelectorAll('button')[1], 'the dialog has several buttons');
   q('.sked-dialog-buttons').querySelectorAll('button')[0].dispatchEvent(new window.Event('click', { bubbles: true })); // Cancel
   await sleep(30);
   ok(qa('.tab').length === ntabs && !q('.sked-dialog'), 'Cancel keeps the dirty tab open');
   // prompt: Go To Line uses the in-page input dialog
-  const gotoBtn = [...q('.menu[data-menu=edit]').querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'goto');
+  const gotoBtn = [...q('.menu[data-menu=go]').querySelectorAll('.menu-dropdown button')].find(b => b.dataset.cmd === 'goto');
   gotoBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(30);
   ok(!!q('.sked-dialog-input'), 'Go To Line opens the prompt dialog with an input');
@@ -745,7 +745,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   for (let guard = 0; qa('.tab').length > 0 && guard < 20; guard++) {
     qa('.tab')[0].querySelector('.close').dispatchEvent(new window.Event('click', { bubbles: true }));
     await sleep(40);
-    if (q('.sked-dialog-ok')) { q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true })); await sleep(40); }
+    if (q('.sked-dialog-ok')) { qa('.sked-dialog-buttons button')[1].dispatchEvent(new window.Event('click', { bubbles: true })); await sleep(40); }
   }
   ok(qa('.tab').length === 0, 'all tabs closed');
   ok(!q('#welcome').hidden, 'the welcome screen is back');

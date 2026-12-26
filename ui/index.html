@@ -64,9 +64,6 @@
         <div class="sep"></div>
         <button data-cmd="find">Find… <span class="shortcut">Ctrl+F</span></button>
         <button data-cmd="replace">Replace… <span class="shortcut">Ctrl+H</span></button>
-        <button data-cmd="goto">Go To Line… <span class="shortcut">Ctrl+G</span></button>
-        <button data-cmd="jumpmatch">Go to Matching Bracket <span class="shortcut">Ctrl+]</span></button>
-        <button data-cmd="jumpstring">Go to Matching Quote or |Bar| <span class="shortcut">Ctrl+[</span></button>
         <div class="sep"></div>
         <button data-cmd="datetime">Time/Date <span class="shortcut">F5</span></button>
       </div>
@@ -85,6 +82,14 @@
         <button data-cmd="linenumbers">Line Numbers</button>
         <button data-cmd="statusbar">Status Bar</button>
         <button data-cmd="selembell">Selection Embellishment</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="go">
+      <button type="button">Go</button>
+      <div class="menu-dropdown">
+        <button data-cmd="goto">Go to Line… <span class="shortcut">Ctrl+G</span></button>
+        <button data-cmd="jumpmatch">Go to Matching Bracket <span class="shortcut">Ctrl+]</span></button>
+        <button data-cmd="jumpstring">Go to Matching Quote or |Bar| <span class="shortcut">Ctrl+[</span></button>
       </div>
     </div>
     <div class="menu" data-menu="help">
@@ -147,7 +152,7 @@
          items work exactly like those of the menu bar: see MENU_BUILDERS in
          app.js, which fills both. -->
     <div id="st-msg"></div>
-    <button type="button" class="needs-tab" id="st-pos" data-cmd="goto" title="Go To Line (Ctrl+G)">Ln 1, Col 1</button>
+    <button type="button" class="needs-tab" id="st-pos" data-cmd="goto" title="Go to Line (Ctrl+G)">Ln 1, Col 1</button>
     <div class="menu needs-tab" data-menu="selection">
       <button type="button" id="st-len" title="Selection">0 characters</button>
       <div class="menu-dropdown"></div>

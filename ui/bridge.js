@@ -124,10 +124,10 @@
   var NO_DIALOG = '?no-dialog';
 
   async function askSavePath(suggested) {
-    var path = await global.skedPrompt('Save as (full path):', suggested, 'Save As');
+    var path = await global.skedPrompt('Save as (full path):', suggested, 'Save', 'Save As');
     if (!path) return null;
     var there = JSON.parse(await callNative('read_file', path));
-    if (there.ok && !await global.skedConfirm('"' + path + '" already exists.\nReplace it?', 'Save As')) return null;
+    if (there.ok && !await global.skedConfirm('"' + path + '" already exists.\nReplace it?', 'Replace', 'Save As')) return null;
     return path;
   }
 
@@ -138,7 +138,7 @@
     if (mode === 'webui') {
       try {
         var path = await callNative('open_dialog', document.title || '');
-        if (path === NO_DIALOG) path = await global.skedPrompt('Path of the file to open:', '', 'Open');
+        if (path === NO_DIALOG) path = await global.skedPrompt('Path of the file to open:', '', 'Open', 'Open');
         if (!path) return null;
         var data = await callNative('read_file', path);
         var obj = null;

@@ -38,6 +38,9 @@ Sked is a portable text editor prototype:
   other's recovery data. **File → Exit** (`Ctrl+Q`) closes the app through
   Sked's own dialog instead: it lists the unsaved files and offers
   Save All / Discard All / Cancel.
+  Undo history (up to about 1 MB of changes per document), selection and scroll
+  position come back, too. Undoing back to the text of the file clears the
+  unsaved mark, as before the window was closed.
   If several windows were closed, the unsaved work of all of them comes back
   in one window. A bar above the text tells how much was recovered, the tooltip
   of a tab where it comes from. Different versions of the same file get numbers,
@@ -51,6 +54,8 @@ Sked is a portable text editor prototype:
   all open files are compared with the disk. If some were changed or deleted,
   one dialog lists them: reload or keep each of them, or all at once. A reload
   can be undone (`Ctrl+Z`); a kept text counts as unsaved work.
+- **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
+  Matching Bracket (`Ctrl+]`), Go to Matching Quote or `|Bar|` (`Ctrl+[`).
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
   Matching Bracket, Select String or `|Symbol|`, followed by commands
   configured in the `[selection]` section of the config file, enabled only
@@ -81,7 +86,7 @@ Sked is a portable text editor prototype:
   menu opens, without a restart. Menus never steal the editor's keyboard
   focus, so the selection highlight stays visible while a menu is pulled
   down or used.
-- **Clickable status bar** (as in VS Code): `Ln, Col` opens Go To Line;
+- **Clickable status bar** (as in VS Code): `Ln, Col` opens Go to Line;
   the character count, language, font size, theme and gear icons open the
   Selection, Language, Format, Theme and View menus; `Spaces` sets the
   indentation. Language, Format and Theme are found only here: if the status
@@ -330,7 +335,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 
 `Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+Z/Y` undo/redo ·
 `Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev (in the find bar also
-`Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line ·
+`Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line or line:column ·
 `Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
