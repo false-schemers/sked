@@ -132,6 +132,8 @@ static void enable_dpi_awareness(void) {
  * instead does not work: the browser is too busy to react until the window has
  * been visible for a moment, and Windows animates its opening with a picture
  * of it that stays visible even longer.
+ * A window that touches no screen gets no title bar and borders from the
+ * browser, so as soon as it exists it is moved up until it does, by one pixel.
  * The thread also puts Sked's icon on the window, and again whenever the
  * browser changes it. After ICON_KEEP_MS the browser is left alone: the
  * page's own icon is the same picture (see ui/index.html). */
@@ -179,6 +181,27 @@ static HICON load_sked_icon(int which) {
         GetSystemMetrics(which == ICON_BIG ? SM_CYICON : SM_CYSMICON), 0);
 }
 
+static BOOL CALLBACK lowest_screen_cb(HMONITOR mon, HDC dc, LPRECT rect, LPARAM lp) {
+    RECT *low = (RECT *)lp;
+    (void)mon; (void)dc;
+    if (IsRectEmpty(low) || rect->bottom > low->bottom) *low = *rect;
+    return TRUE;
+}
+
+/* SWP_FRAMECHANGED: the browser calculates title bar and borders anew, which it
+ * does not do when a window is only moved. */
+static void window_move(HWND hwnd, int x, int y) {
+    SetWindowPos(hwnd, NULL, x, y, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+/* Let the window touch the last pixel of the lowest screen. */
+static void window_touch_screen(HWND hwnd) {
+    RECT low = {0, 0, 0, 0};
+    EnumDisplayMonitors(NULL, NULL, lowest_screen_cb, (LPARAM)&low);
+    if (!IsRectEmpty(&low)) window_move(hwnd, low.right - 1, low.bottom - 1);
+}
+
 /* Move the window to where browsers open it without a position. */
 static void window_reveal(HWND hwnd) {
     HDC dc = GetDC(NULL);
@@ -189,8 +212,7 @@ static void window_reveal(HWND hwnd) {
     if (dc) ReleaseDC(NULL, dc);
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
-    SetWindowPos(hwnd, NULL, area.left + gap, area.top + gap, 0, 0,
-                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    window_move(hwnd, area.left + gap, area.top + gap);
     /* The taskbar does not notice by itself that the window has no owner any
      * more. (Hiding and showing the window would do, but then the page loses
      * the keyboard focus.) */
@@ -262,6 +284,7 @@ static DWORD WINAPI icon_thread(LPVOID arg) {
         if (outside && !shown && IsWindowVisible(is->result)) {
             shown = 1;
             since = GetTickCount();
+            window_touch_screen(is->result);
         }
         if (outside && ((ready && shown && GetTickCount() - since >= SHOW_MIN_MS) ||
                         GetTickCount() - start > SHOW_MAX_MS)) {
