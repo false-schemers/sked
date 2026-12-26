@@ -127,6 +127,28 @@
     return this._wordChars;
   };
 
+  // What starts a comment that goes on to the end of the line: lineComment of
+  // the grammar file, or else the plain characters before .* in a rule named
+  // comment.line... '' if the language has no such comments.
+  Grammar.prototype.lineComment = function () {
+    if (typeof this.json.lineComment === 'string') return this.json.lineComment;
+    if (this._lineComment === undefined) {
+      var self = this, found = '';
+      var rules = this.rootPatterns.slice();
+      Object.keys(this.repository).forEach(function (k) {
+        rules.push(self.repository[k]);
+        rules = rules.concat(self.repository[k].patterns || []);
+      });
+      rules.forEach(function (r) {
+        if (found || !r || !/^comment\.line/.test(r.name || '')) return;
+        var m = /^((?:[^\\.*+?()[\]{}|^$]|\\[^\w\s])+)\.\*\$?$/.exec(r.match || '');
+        if (m) found = m[1].replace(/\\(.)/g, '$1');
+      });
+      this._lineComment = found;
+    }
+    return this._lineComment;
+  };
+
   Grammar.prototype.expand = function (patterns, seen) {
     seen = seen || new Set();
     var cached = this._expandedCache.get(patterns);

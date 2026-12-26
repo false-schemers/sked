@@ -622,6 +622,79 @@
     await choose('Select String');
     ok(ta().value.slice(ta().selectionStart, ta().selectionEnd) === '"a\nb"', 'Select String selects all of it');
 
+    // --- line comments ---
+    ctrl('n');
+    await pick('language', 'lang:scheme');
+    // [ and ] or | show the selection or caret
+    const marked = () => {
+      const v = ta().value, s = ta().selectionStart, e = ta().selectionEnd;
+      return s === e ? v.slice(0, s) + '|' + v.slice(s) : v.slice(0, s) + '[' + v.slice(s, e) + ']' + v.slice(e);
+    };
+    const mark = s => {
+      const a = s.search(/[[|]/), sel = s[a] === '[', b = sel ? s.indexOf(']') - 1 : a;
+      type(s.replace(/[[\]|]/g, ''));
+      ta().setSelectionRange(a, b);
+    };
+    const comment = () => key(ta(), ';', { ctrlKey: true }), uncomment = () => key(ta(), ':', { ctrlKey: true, shiftKey: true });
+    const faults = [];
+    const step = (what, run, before, after) => {
+      if (before) mark(before);
+      run();
+      if (marked() !== after) faults.push(what + ' ' + JSON.stringify([before, marked()]));
+    };
+    step('caret', comment, 'a\n  (f |x)\nb', 'a\n  ; (f |x)\nb');
+    step('second', comment, '', 'a\n  ;; (f |x)\nb');
+    step('third', comment, '', 'a\n  ;;; (f |x)\nb');
+    step('one back', uncomment, '', 'a\n  ;; (f |x)\nb');
+    step('two back', uncomment, '', 'a\n  ; (f |x)\nb');
+    step('all back', uncomment, '', 'a\n  (f |x)\nb');
+    step('nothing left', uncomment, '', 'a\n  (f |x)\nb');
+    step('indent', comment, '  (a\n [   b\n\n   c\n]d', '  (a\n [  ;  b\n\n   ; c\n]d');
+    step('indent back', uncomment, '', '  (a\n [   b\n\n   c\n]d');
+    step('deeper', comment, '[  a\n    b\n      ; c]', '[  ; a\n  ;   b\n  ;     ; c]');
+    step('deeper back', uncomment, '', '[  a\n    b\n      ; c]');
+    step('mixed', comment, '[; a\nb]', '[;; a\n; b]');
+    step('mixed back', uncomment, '', '[; a\nb]');
+    step('mixed off', uncomment, '', '[a\nb]');
+    step('in a line', comment, 'x [y] z', '; x [y] z');
+    step('in a line back', uncomment, '', 'x [y] z');
+    step('without space', uncomment, ';x|', 'x|');
+    step('marker, space, marker', uncomment, '; ; x|', '; x|');
+    step('in the marker', uncomment, '  ;| x', '  |x');
+    step('empty line', comment, 'a\n  |\nb', 'a\n  ; |\nb');
+    step('empty line back', uncomment, '', 'a\n  |\nb');
+    step('not at the start', uncomment, 'x ; y|', 'x ; y|');
+    step('tabs', comment, '[\tx\n        y]', '[\t; x\n        ; y]');
+    ok(!faults.length, 'line comments are inserted and removed one by one ' + faults.join(' '));
+    mark('[a\nb]');
+    ta().setSelectionRange(0, 3, 'backward');
+    comment();
+    ok(ta().selectionDirection === 'backward' && ta().value === '; a\n; b', 'the selection keeps its direction');
+    ctrl('z');
+    ok(ta().value === 'a\nb', 'one undo step takes all of it back');
+    mark('(f "one\ntw|o")');
+    comment();
+    ok(marked() === '(f "one\ntw|o")' && /inside a string/.test(q('#st-msg').textContent), 'nothing is inserted into a string');
+    mark('[(f "one\ntwo")]');
+    comment();
+    ok(ta().value === '; (f "one\n; two")', 'but a string can be commented out as a whole');
+    await menu('edit', 'uncomment');
+    ok(ta().value === '(f "one\ntwo")', 'and back, from the Edit menu');
+    const both = () => { context(ta()); const s = (parts().join().match(/(Insert|Remove) Line/g) || []).join(); key(w, 'Escape'); return s; };
+    mark('a|\n; b');
+    const at1 = both();
+    ta().setSelectionRange(5, 5);
+    ok(at1 === 'Insert Line' && both() === 'Insert Line,Remove Line', 'the right-click menu offers what applies');
+    mark('|x');
+    key(ta(), '\u0436', { ctrlKey: true, code: 'Semicolon' }); // Russian keyboard
+    ok(ta().value === '; x', 'the shortcut works on a keyboard with other letters');
+    await pick('language', 'lang:plain');
+    comment();
+    q('.menu[data-menu=edit] > button').click();
+    await sleep(100);
+    ok(ta().value === '; x' && ['comment', 'uncomment'].every(c => q('#menubar [data-cmd=' + c + ']').disabled), 'Plain Text has no comments');
+    key(ta(), 'Escape');
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();

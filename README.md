@@ -54,6 +54,12 @@ Sked is a portable text editor prototype:
   all open files are compared with the disk. If some were changed or deleted,
   one dialog lists them: reload or keep each of them, or all at once. A reload
   can be undone (`Ctrl+Z`); a kept text counts as unsaved work.
+- **Line comments** (Edit menu, right-click menu), for languages that have them:
+  Insert Line Comment (`Ctrl+;`) puts a marker and a space in front of the
+  current line or all selected lines, at their smallest indentation; where a
+  marker is already, another one without a space (`; x`, `;; x`, `;;; x`).
+  Remove Line Comment (`Ctrl+Shift+;`) takes one away again. Empty lines are
+  skipped, and the selection stays on the same text.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
   Matching Bracket (`Ctrl+]`), Go to Matching Quote or `|Bar|` (`Ctrl+[`).
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
@@ -315,7 +321,7 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "id": "mylang",
   "name": "My Language",
   "extensions": ["foo", "bar"],       // auto-selected for *.foo, *.bar
-  "lineComment": "//",
+  "lineComment": "//",                // optional: else taken from the rule comment.line
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
   "repository": {
@@ -366,6 +372,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
+`Ctrl+;`/`Ctrl+Shift+;` insert/remove line comment ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·
 `Ctrl+Alt+T` white space · `Ctrl+Alt+A` non-ASCII characters · `Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
 indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status bar);

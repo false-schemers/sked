@@ -194,5 +194,19 @@ const clike = { id: 'c', atomScopes: ['variable.other'], patterns: [{ match: '[A
 checkWords('in a C-like grammar only $ joins words', clike, '$');
 checkWords('no atomScopes, no additions', { id: 'x', patterns: [{ match: '\\S+', name: 'string.x' }] }, '');
 
+function checkLineComment(desc, json, want) {
+  checks++;
+  const got = new Grammar(json).lineComment();
+  if (got !== want) failures++;
+  console.log((got === want ? 'ok   ' : 'FAIL ') + desc + (got === want ? '' : ': ' + got));
+}
+checkLineComment('line comment marker stored in the grammar file', { lineComment: '--', patterns: [] }, '--');
+checkLineComment('the rules of scheme.json tell the same', Object.assign({}, grammarJson, { lineComment: undefined }), grammarJson.lineComment);
+const commentRule = match => ({ patterns: [{ include: '#c' }], repository: { c: { match, name: 'comment.line.x' } } });
+checkLineComment('longer markers', commentRule('//.*$'), '//');
+checkLineComment('escaped ones', commentRule('\\*>.*'), '*>');
+checkLineComment('not a choice of several', commentRule('(;|#).*$'), '');
+checkLineComment('none without such a rule', { patterns: [{ match: '#.*$', name: 'string.x' }] }, '');
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 process.exit(failures ? 1 : 0);

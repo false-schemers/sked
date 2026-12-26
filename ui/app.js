@@ -697,7 +697,7 @@
 
   function bracketLineComment(tab) {
     var g = grammarForTab(tab);
-    return (g && g.json.lineComment) || ';';
+    return g ? g.lineComment() : ';';
   }
 
   var OPEN = { '(': ')', '[': ']', '{': '}' };
@@ -734,7 +734,10 @@
       }
       if (c === '"') { inStr = true; j++; continue; }
       if (c === '|') { inPipe = true; j++; continue; }
-      if (lineComment && c === lineComment) { inLineCom = true; j++; continue; }
+      if (lineComment && c === lineComment.charAt(0) && text.startsWith(lineComment, j)) {
+        inLineCom = true; j += lineComment.length;
+        continue;
+      }
       if (c === '#' && text[j + 1] === '\\') { // character literal, e.g. #\(
         j += 2; if (j < n) j++;
         continue;
@@ -2795,6 +2798,94 @@
     setMessage(toTabs ? 'Spaces converted to tabs' : 'Tabs converted to spaces');
   }
 
+  // The lines the selection touches (or the line of the caret), as {start, end}
+  // offsets. One that the selection only reaches, without any of its
+  // characters, does not count.
+  function touchedLines(ta) {
+    var text = ta.value, starts = lineStarts(text), end = ta.selectionEnd;
+    var first = lineAt(starts, ta.selectionStart), last = lineAt(starts, end);
+    if (last > first && starts[last] === end) last--;
+    var lines = [];
+    for (var i = first; i <= last; i++) {
+      lines.push({ start: starts[i], end: i + 1 < starts.length ? starts[i + 1] - 1 : text.length });
+    }
+    return lines;
+  }
+
+  // Offset of the line comment marker a line begins with, or -1.
+  function commentAt(text, line, marker) {
+    var at = line.start;
+    while (at < line.end && /\s/.test(text.charAt(at))) at++;
+    return at + marker.length <= line.end && text.startsWith(marker, at) ? at : -1;
+  }
+
+  // Edit > Insert Line Comment, Remove Line Comment. Insert puts one marker in
+  // front of all the lines, at the smallest indentation of them, with a space
+  // unless another marker follows: ; then ;; then ;;; and Remove takes one away
+  // again where there is one. Lines without text are skipped, unless there are
+  // no others. The selection or caret stays on the same text.
+  function commentLines(tab, insert) {
+    var g = grammarForTab(tab), marker = g && g.lineComment(), ta = tab.textarea;
+    if (!marker) { setMessage('This language has no line comments'); return; }
+    var text = ta.value, lines = touchedLines(ta);
+    if (tab.hlText !== null && tab.hlText !== text) rehighlight(tab, false);
+    if (tab.hlText === text) { // else too large for colors: cannot tell
+      var state = tab.lineCache[lineAt(lineStarts(text), lines[0].start)].stateIn;
+      var token = g.tokenizeLine(marker, state).tokens[0];
+      if (!token || !/^comment/.test(token.scope || '')) {
+        setMessage('No comment is possible here: the line starts inside a string');
+        return;
+      }
+    }
+    var edits = []; // {at, remove: characters, insert: text}
+    if (insert) {
+      var full = lines.filter(function (l) { return /\S/.test(text.slice(l.start, l.end)); });
+      var least = Infinity;
+      // offset in a line where column max is, or its text starts
+      var indent = function (l, max) {
+        var at = l.start, col = 0;
+        for (; at < l.end && /\s/.test(text.charAt(at)); at++) {
+          var next = text.charAt(at) === '\t' ? col + settings.tabSize - col % settings.tabSize : col + 1;
+          if (next > max) break;
+          col = next;
+        }
+        return { at: at, col: col };
+      };
+      full.forEach(function (l) { least = Math.min(least, indent(l, Infinity).col); });
+      (full.length ? full : lines).forEach(function (l) {
+        var at = indent(l, least).at;
+        edits.push({ at: at, remove: 0, insert: marker + (text.startsWith(marker, at) ? '' : ' ') });
+      });
+    } else {
+      lines.forEach(function (l) {
+        var at = commentAt(text, l, marker);
+        if (at === -1) return;
+        var after = at + marker.length;
+        edits.push({ at: at, remove: marker.length + (after < l.end && text.charAt(after) === ' ' ? 1 : 0), insert: '' });
+      });
+      if (!edits.length) { setMessage('No line comment to remove'); return; }
+    }
+    // where offset pos goes; stay: in front of a marker inserted there
+    var moved = function (pos, stay) {
+      return edits.reduce(function (to, e) {
+        if (e.at < pos || e.at === pos && !stay) to += e.insert.length - Math.min(e.remove, pos - e.at);
+        return to;
+      }, pos);
+    };
+    var from = ta.selectionStart, to = ta.selectionEnd, dir = ta.selectionDirection;
+    // a selection from the start of a line keeps the whole line
+    var a = moved(from, from < to && from === lines[0].start), b = moved(to, from < to);
+    var last = edits[edits.length - 1], start = edits[0].at, out = '', pos = start;
+    edits.forEach(function (e) {
+      out += text.slice(pos, e.at) + e.insert;
+      pos = e.at + e.remove;
+    });
+    ta.focus();
+    ta.setRangeText(out, start, last.at + last.remove, 'end'); // one undo step
+    ta.setSelectionRange(a, Math.max(a, b), dir);
+    onTabInput(tab);
+  }
+
   function insertDateTime(tab) {
     var d = new Date();
     var ta = tab.textarea;
@@ -2844,6 +2935,10 @@
   // One builder per data-menu name; menus without one are fixed in index.html.
   // The menu bar and the status bar share them.
   var MENU_BUILDERS = {
+    edit: function (menu) {
+      var g = activeTab && grammarForTab(activeTab), none = !g || !g.lineComment();
+      menu.querySelector('[data-cmd=comment]').disabled = menu.querySelector('[data-cmd=uncomment]').disabled = none;
+    },
     file: function (menu) {
       buildNewMenu();
       buildRecentMenu();
@@ -3010,9 +3105,14 @@
                disabled: disabled, run: function () { runCommand(cmd); } };
     }
     var items = [item('undo', tab.undoPos <= 0), item('redo', tab.undoPos >= tab.undoStack.length - 1)];
+    var g = grammarForTab(tab), marker = g && g.lineComment(), comments = [];
+    if (marker) {
+      comments.push(item('comment'));
+      if (touchedLines(ta).some(function (l) { return commentAt(ta.value, l, marker) !== -1; })) comments.push(item('uncomment'));
+    }
     if (hasSel) {
-      items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'),
-                 null, item('selectall'));
+      items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'));
+      items = items.concat(comments, null, item('selectall'));
       var sel = ta.value.slice(pos, ta.selectionEnd);
       if (/ [ \t]|\t /.test(sel)) items.push(item('tabify'));
       if (sel.indexOf('\t') !== -1) items.push(item('untabify'));
@@ -3025,7 +3125,8 @@
     var quote = findQuotedExtent(tab, pos) || (pos > 0 ? findQuotedExtent(tab, pos - 1) : null);
     bracket = bracket && !bracket.unmatched && bracket.b != null;
     quote = quote && !quote.unmatched;
-    items.push(item('paste'), item('datetime'), null, item('selectall', !ta.value));
+    items.push(item('paste'), item('datetime'));
+    items = items.concat(comments, null, item('selectall', !ta.value));
     if (bracket) items.push(item('selectmatch'));
     if (quote) items.push(item('selectstring'));
     items.push(null, item('goto'));
@@ -3757,6 +3858,8 @@
       case 'goto': gotoLine(); break;
       case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
       case 'datetime': insertDateTime(tab); break;
+      case 'comment': commentLines(tab, true); break;
+      case 'uncomment': commentLines(tab, false); break;
       case 'wrap': settings.wordWrap = !settings.wordWrap; applySettings(); break;
       case 'fontbigger': setFontSize(settings.fontSize + 1); saveSettings(); break;
       case 'fontsmaller': setFontSize(settings.fontSize - 1); saveSettings(); break;
@@ -3832,6 +3935,12 @@
       else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gotoLine(); }
       else if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); runCommand('fontbigger'); }
       else if (mod && e.key === '-') { e.preventDefault(); runCommand('fontsmaller'); }
+      // ; and : by what is typed, since other keyboards have them elsewhere, or
+      // by the place of the key if that types another alphabet
+      else if (mod && (e.key === ';' || e.key === ':' || e.code === 'Semicolon' && /[^\x00-\x7F]/.test(e.key))) {
+        e.preventDefault();
+        runCommand(e.key === ':' || e.key !== ';' && e.shiftKey ? 'uncomment' : 'comment');
+      }
       else if (mod && e.key === 'Tab') {
         e.preventDefault();
         if (tabs.length > 1) {

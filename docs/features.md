@@ -33,7 +33,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Move Tab to Separate Window, with unsaved text and undo history (right-click a tab)
 - [x] Right-click menu in the text, from the Edit and Selection menus: what applies to the
   selection, or to the bracket or string at the caret
-- [ ] Toggle comment (Ctrl+/)
+- [x] Insert Line Comment (Ctrl+;), Remove Line Comment (Ctrl+Shift+;)
+- [ ] The same for block comments, with markers from the grammar
 - [ ] Line commands: move up/down, duplicate, delete, join
 - [ ] Current line highlight
 - [x] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be
@@ -71,5 +72,5 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 ## Suggested order
 
 1. Go to Definition, selecting lines by their numbers
-2. Auto-indent, toggle comment, line commands
+2. Block comments, auto-indent, line commands
 3. Split with a read-only upper part
