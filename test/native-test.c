@@ -107,9 +107,52 @@ static void use_dir(void) {
 #define SLOW_CMD "sleep 30 ; cat ${IN} > ${OUT}"
 #endif
 
+/* As "native-test --moved <file>" this is the new Sked that move_out() starts. */
+static int new_window(int argc, char **argv) {
+    const char *r;
+    g_argc = argc;
+    g_argv = argv;
+    moved_args();
+    r = call(cb_moved_claim, NULL, NULL, NULL, NULL);
+    if (strstr(r, "crash")) return 1;
+    return strstr(r, "\"n\\u00e4 text\"") && strcmp(call(cb_moved_done, NULL, NULL, NULL, NULL), "true") == 0 ? 0 : 1;
+}
+
+#ifndef _WIN32
+static void usleep_50ms(void) {
+    struct timespec nap;
+    nap.tv_sec = 0;
+    nap.tv_nsec = 50 * 1000 * 1000;
+    nanosleep(&nap, NULL);
+}
+#endif
+
+static const char *move_result(void) {
+    int i;
+    const char *r = "";
+    for (i = 0; i < 100; i++) {
+        r = call(cb_move_state, i == 99 ? "1" : "", NULL, NULL, NULL);
+        if (strcmp(r, "waiting") != 0) break;
+#ifdef _WIN32
+        Sleep(50);
+#else
+        usleep_50ms();
+#endif
+    }
+    return r;
+}
+
 int main(int argc, char **argv) {
     char own[4096], keep[300];
     const char *r;
+    if (argc == 3 && strcmp(argv[1], "--moved") == 0) {
+#ifdef _WIN32
+        utf8_argv_init();
+        return new_window(g_argc, g_argv);
+#else
+        return new_window(argc, argv);
+#endif
+    }
     if (argc < 2) { printf("usage: native-test <existing scratch directory>\n"); return 2; }
     snprintf(g_dir, sizeof g_dir, "%s/n\xC3\xA4tive t\xC3\xABst", argv[1]);
     use_dir();
@@ -167,6 +210,38 @@ int main(int argc, char **argv) {
     ok(!exists(own), "storing nothing deletes the own file");
     r = call(cb_recovery_claim, NULL, NULL, NULL, NULL);
     ok(strstr(r, "\"tabs\":[]") != NULL, "nothing comes back on the next launch");
+
+    /* --- moving a tab to a new Sked (this program again) --- */
+    {
+        char file[4096], *args[] = { "sked", "--moved", NULL, NULL };
+        moved_path(file, sizeof file);
+        ok(strcmp(call(cb_moved_claim, NULL, NULL, NULL, NULL), "") == 0, "a normal start brings no tab along");
+        r = call(cb_move_out, "{\"text\":\"n\\u00e4 text\"}", NULL, NULL, NULL);
+        ok(strstr(r, "true") != NULL, "move_out starts a new process");
+        ok(strcmp(move_result(), "moved") == 0 && !exists(file), "which takes the tab over");
+        call(cb_move_out, "{\"text\":\"crash\"}", NULL, NULL, NULL);
+        ok(strcmp(move_result(), "failed") == 0 && !exists(file), "if it ends too early the tab stays here");
+        put(file, "{}");
+        args[2] = file;
+        g_argc = 3;
+        g_argv = args;
+        moved_args();
+        ok(g_moved && g_argc == 1, "--moved is not taken for a file to open");
+        ok(strcmp(call(cb_move_state, "1", NULL, NULL, NULL), "failed") == 0, "the old window can give up waiting");
+        ok(strcmp(call(cb_moved_done, NULL, NULL, NULL, NULL), "false") == 0 &&
+           strcmp(call(cb_moved_claim, NULL, NULL, NULL, NULL), "null") == 0, "then the new one does not get the tab");
+        g_moved = NULL;
+        snprintf(keep, sizeof keep, "x/.sked-moved-12.txt");
+        args[2] = keep;
+        g_argc = 3;
+        moved_args();
+        ok(!g_moved && g_argc == 3, "other files are never taken for a moved tab");
+        put(in_dir(".sked-moved-2000000001.json"), "{}");
+        put(file, "{}");
+        call(cb_recovery_claim, NULL, NULL, NULL, NULL);
+        ok(!exists(in_dir(".sked-moved-2000000001.json")) && exists(file), "left-over files are cleaned up, others stay");
+        remove_utf8(file);
+    }
 
     /* --- files on the command line --- */
     {

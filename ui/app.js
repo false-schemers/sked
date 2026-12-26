@@ -394,14 +394,18 @@
       tab.closing = false;
       if (!okc) return;
     }
-    var idx = tabs.indexOf(tab);
-    if (idx === -1) return; // closed meanwhile
-    clearTimeout(tab.hlTimer);
+    if (tabs.indexOf(tab) === -1) return; // closed meanwhile
     if (tab.path) {
       closedFiles.push({ path: tab.path, start: tab.textarea.selectionStart, end: tab.textarea.selectionEnd,
                          top: tab.textarea.scrollTop, language: tab.grammarOverride });
       if (closedFiles.length > 20) closedFiles.shift();
     }
+    removeTab(tab);
+  }
+
+  function removeTab(tab) {
+    var idx = tabs.indexOf(tab);
+    clearTimeout(tab.hlTimer);
     tabs.splice(idx, 1);
     tab.el.remove();
     scheduleRecoverySync();
@@ -511,6 +515,8 @@
           showContextMenu(ev, [
             { label: 'Close', shortcut: 'Ctrl+W', run: function () { closeTab(tab); } },
             { label: 'Close Others', disabled: tabs.length < 2, run: function () { closeOtherTabs(tab); } },
+            null,
+            { label: 'Move Tab to Separate Window', disabled: tabs.length < 2, run: function () { moveTabOut(tab); } },
             null,
             { label: 'Copy Full Path', disabled: !tab.path, run: function () { copyText(tab.path); } },
             { label: 'Copy File Name', run: function () { copyText(tab.title); } }
@@ -1991,15 +1997,21 @@
       .filter(Boolean).join(', '));
   }
 
+  // How many characters two texts have in common at the start and at the end.
+  function commonEnds(a, b) {
+    var least = Math.min(a.length, b.length), head = 0, tail = 0;
+    if (a === b) return { head: least, tail: 0 };
+    while (head < least && a.charCodeAt(head) === b.charCodeAt(head)) head++;
+    while (tail < least - head && a.charCodeAt(a.length - 1 - tail) === b.charCodeAt(b.length - 1 - tail)) tail++;
+    return { head: head, tail: tail };
+  }
+
   // Replace the text by what is on disk now. This is one undo step, so the old
   // text can be brought back; the caret stays at the same piece of text.
   function reloadTab(tab, dec) {
     var ta = tab.textarea, old = ta.value, text = dec.text;
-    var least = Math.min(old.length, text.length), top = ta.scrollTop, left = ta.scrollLeft;
-    var head = 0, tail = 0;
-    while (head < least && old.charCodeAt(head) === text.charCodeAt(head)) head++;
-    while (tail < least - head &&
-           old.charCodeAt(old.length - 1 - tail) === text.charCodeAt(text.length - 1 - tail)) tail++;
+    var top = ta.scrollTop, left = ta.scrollLeft;
+    var same = commonEnds(old, text), head = same.head, tail = same.tail;
     function moved(pos) {
       if (pos <= head) return pos;
       return pos >= old.length - tail ? pos + text.length - old.length : Math.min(pos, text.length - tail);
@@ -2017,6 +2029,96 @@
     updateStatus();
     ta.scrollTop = top;
     ta.scrollLeft = left;
+  }
+
+  /* ================= moving a tab to a separate window ================= */
+
+  // The undo steps, newest first, each as its difference to the next newer
+  // one: [equal at the start, equal at the end, text between, selection]. The
+  // oldest ones stay behind if all of them would take too long or too much
+  // space. null if not even the current state fits in.
+  var PACK_MAX_COMPARED = 2e8, PACK_MAX_CHARS = 1e7;
+
+  function packUndo(tab) {
+    var stack = tab.undoStack, compared = 0, chars = 0, steps = [];
+    var newest = stack[stack.length - 1].text, next = newest;
+    for (var i = stack.length - 1; i >= 0; i--) {
+      var text = stack[i].text;
+      if (compared > PACK_MAX_COMPARED) break;
+      var same = commonEnds(text, next);
+      var between = text.slice(same.head, text.length - same.tail);
+      compared += text.length;
+      chars += between.length;
+      if (chars > PACK_MAX_CHARS) break;
+      steps.push([same.head, same.tail, between, stack[i].s, stack[i].e]);
+      next = text;
+    }
+    var pos = stack.length - 1 - tab.undoPos; // counted from the newest one
+    if (pos >= steps.length) return null;
+    return { newest: newest === tab.textarea.value ? null : newest, pos: pos, steps: steps };
+  }
+
+  function unpackUndo(tab, undo) {
+    if (!undo) return;
+    var next = undo.newest === null ? tab.textarea.value : undo.newest;
+    var stack = undo.steps.map(function (s) {
+      next = next.slice(0, s[0]) + s[2] + next.slice(next.length - s[1]);
+      return { text: next, s: s[3], e: s[4] };
+    }).reverse();
+    var pos = stack.length - 1 - undo.pos;
+    if (!stack[pos] || stack[pos].text !== tab.textarea.value) return;
+    tab.undoStack = stack;
+    tab.undoPos = pos;
+  }
+
+  function packTab(tab) {
+    var ta = tab.textarea;
+    return { title: tab.title, path: tab.path, text: ta.value, encoding: tab.encoding, eol: tab.eol,
+             bom: tab.bom, mixedEol: tab.mixedEol, stamp: tab.stamp, grammarOverride: tab.grammarOverride,
+             savedText: tab.savedText === ta.value ? true : tab.savedText, savedFormat: tab.savedFormat,
+             undo: packUndo(tab), start: ta.selectionStart, end: ta.selectionEnd,
+             direction: ta.selectionDirection, top: ta.scrollTop, left: ta.scrollLeft };
+  }
+
+  async function moveTabOut(tab) {
+    if (tabs.length < 2 || modalOpen()) return;
+    activateTab(tab);
+    dialogVeil(true); // nothing may change meanwhile
+    setMessage('Moving ' + tab.title + ' to a separate window…');
+    var moved = false;
+    try {
+      moved = await Bridge.moveOut(JSON.stringify(packTab(tab)));
+      if (moved) {
+        removeTab(tab);
+        recoverySyncNow(); // unsaved text belongs to the other window now
+      }
+    } finally { dialogVeil(false); }
+    setMessage(moved ? 'Moved ' + tab.title + ' to a separate window'
+                     : 'Could not open a separate window — ' + tab.title + ' stays here');
+  }
+
+  // The other side, in the new window. Resolves to false if the old window has
+  // given up waiting and kept the tab.
+  async function takeMovedTab(d) {
+    if (!d) return false;
+    var number = /^untitled-(\d+)/.exec(d.title);
+    if (number) untitledCounter = Math.max(untitledCounter, +number[1]); // no second one of that name
+    var tab = createTab({ title: d.title, path: d.path, text: d.text, encoding: d.encoding, eol: d.eol,
+                          bom: d.bom, mixedEol: d.mixedEol, stamp: d.stamp, grammarOverride: d.grammarOverride });
+    tab.savedText = d.savedText === true ? tab.textarea.value : d.savedText;
+    tab.savedFormat = d.savedFormat;
+    unpackUndo(tab, d.undo);
+    updateDirty(tab);
+    if ((tab.dirty && !await recoverySyncNow()) || !await Bridge.movedDone()) {
+      removeTab(tab);
+      await recoverySyncNow();
+      return false;
+    }
+    tab.textarea.setSelectionRange(d.start, d.end, d.direction);
+    tab.textarea.scrollTop = d.top;
+    tab.textarea.scrollLeft = d.left;
+    updateBracketMatch(tab);
+    return true;
   }
 
   /* ================= find & replace ================= */
@@ -3400,8 +3502,12 @@
 
     var files = await Bridge.startupFiles();
     // Unsaved work comes back first, whether or not files were given on the
-    // command line; those open after it and end up in front.
-    var rec = await restoreFromRecovery();
+    // command line; those open after it and end up in front. A window opened
+    // for a tab of another one shows only this tab.
+    var rec = { restored: 0, skipped: 0, kept: 0 };
+    var moved = await Bridge.movedClaim();
+    if (moved === undefined) rec = await restoreFromRecovery();
+    else if (!await takeMovedTab(moved)) { exiting = true; window.close(); }
     var restored = rec.restored, skippedLive = rec.skipped;
     var notes = '';
     for (var i = 0; i < files.length; i++) {

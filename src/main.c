@@ -19,6 +19,10 @@
  *   recent_clear()             -> []           (forgets everything)
  *   get_config()               -> {"ok":true,"path":"...","settings":{...},"recent":[...]}
  *   set_setting(key, value)    -> {"ok":true}  (persists immediately)
+ *   move_out(json)             -> {"ok":true}  (a tab goes to a new Sked, see below)
+ *   move_state(give_up)        -> "waiting", "moved" or "failed"
+ *   moved_claim()              -> what move_out got, "" (normal start), "null" (gone)
+ *   moved_done()               -> "true"/"false": the tab is ours now / not any more
  *   ui_ready(title)            -> ""  (the page is complete: show the window)
  *
  * Settings and the recent-files list are kept by config.c in a single
@@ -80,6 +84,7 @@
 
 static int g_argc = 0;
 static char **g_argv = NULL;
+static const char *g_moved = NULL; /* started for a tab of another Sked: its file */
 
 #ifdef _WIN32
 /* Windows hands argv over in the ANSI code page, which mangles non-ASCII
@@ -204,17 +209,32 @@ static void window_touch_screen(HWND hwnd) {
     if (!IsRectEmpty(&low)) window_move(hwnd, low.right - 1, low.bottom - 1);
 }
 
-/* Move the window to where browsers open it without a position. */
-static void window_reveal(HWND hwnd) {
+/* Move the window to where browsers open it without a position. With a tab of
+ * another Sked in it, it must not cover that one exactly. */
+static void window_reveal(const struct icon_search *is) {
+    HWND hwnd = is->result;
     HDC dc = GetDC(NULL);
     int gap = MulDiv(10, dc ? GetDeviceCaps(dc, LOGPIXELSX) : 96, 96);
     RECT area = {0, 0, 0, 0};
     ITaskbarList *bar = NULL;
     int active = GetForegroundWindow() == hwnd; /* else the user has moved on */
+    int i, tries, step = GetSystemMetrics(SM_CYCAPTION) + GetSystemMetrics(SM_CYSIZEFRAME);
     if (dc) ReleaseDC(NULL, dc);
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, 0);
-    window_move(hwnd, area.left + gap, area.top + gap);
+    area.left += gap;
+    area.top += gap;
+    for (tries = 0; g_moved && tries < 10; tries++) {
+        for (i = 0; i < is->known_count; i++) {
+            RECT r;
+            if (IsWindowVisible(is->known[i]) && GetWindowRect(is->known[i], &r) &&
+                abs((int)(r.left - area.left)) < step / 2 && abs((int)(r.top - area.top)) < step / 2) break;
+        }
+        if (i == is->known_count) break;
+        area.left += step;
+        area.top += step;
+    }
+    window_move(hwnd, area.left, area.top);
     /* The taskbar does not notice by itself that the window has no owner any
      * more. (Hiding and showing the window would do, but then the page loses
      * the keyboard focus.) */
@@ -291,7 +311,7 @@ static DWORD WINAPI icon_thread(LPVOID arg) {
         if (outside && ((ready && shown && GetTickCount() - since >= SHOW_MIN_MS) ||
                         GetTickCount() - start > SHOW_MAX_MS)) {
             window_await_title(is->result);
-            window_reveal(is->result);
+            window_reveal(is);
             outside = 0;
         }
     }
@@ -909,13 +929,23 @@ static void claim_file(claim_t *c, const char *path) {
     free(buf);
 }
 
-/* The pid in ".sked-recovery-<pid>.json", or 0 for any other file name. */
-static long recovery_pid(const char *name) {
-    char expect[64];
+/* The pid in ".sked-<kind>-<pid>.json", or 0 for any other file name. */
+static long sked_file_pid(const char *name, const char *kind) {
+    char start[32], expect[64];
     long pid = 0;
-    if (sscanf(name, ".sked-recovery-%ld.json", &pid) != 1 || pid <= 0) return 0;
-    snprintf(expect, sizeof expect, ".sked-recovery-%ld.json", pid);
+    snprintf(start, sizeof start, ".sked-%s-", kind);
+    if (strncmp(name, start, strlen(start)) != 0) return 0;
+    if (sscanf(name + strlen(start), "%ld", &pid) != 1 || pid <= 0) return 0;
+    snprintf(expect, sizeof expect, "%s%ld.json", start, pid);
     return strcmp(name, expect) == 0 ? pid : 0;
+}
+static long recovery_pid(const char *name) { return sked_file_pid(name, "recovery"); }
+
+/* A tab on its way to another window whose sender is gone. Unsaved work in it
+ * is in the sender's recovery file, too. */
+static int moved_is_stale(const char *name) {
+    long pid = sked_file_pid(name, "moved");
+    return pid && !pid_is_alive(pid);
 }
 
 /* Scan the home directory for .sked-recovery-<pid>.json files and read
@@ -929,7 +959,7 @@ static void recovery_scan(claim_t *c) {
         wchar_t pattern[PATH_MAX * 3];
         WIN32_FIND_DATAW fd;
         HANDLE h;
-        snprintf(pattern8, sizeof pattern8, "%s\\.sked-recovery-*.json", home);
+        snprintf(pattern8, sizeof pattern8, "%s\\.sked-*.json", home);
         if (MultiByteToWideChar(CP_UTF8, 0, pattern8, -1, pattern, PATH_MAX * 3) <= 0) return;
         h = FindFirstFileW(pattern, &fd);
         if (h == INVALID_HANDLE_VALUE) return;
@@ -937,10 +967,11 @@ static void recovery_scan(claim_t *c) {
             char name8[PATH_MAX * 3], full[PATH_MAX * 6];
             long pid;
             if (WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name8, (int)sizeof name8, NULL, NULL) <= 0) continue;
+            snprintf(full, sizeof full, "%s\\%s", home, name8);
+            if (moved_is_stale(name8)) { remove_utf8(full); continue; }
             pid = recovery_pid(name8);
             if (!pid) continue;
             if (pid != own_pid() && pid_is_alive(pid)) { c->skipped++; continue; }
-            snprintf(full, sizeof full, "%s\\%s", home, name8);
             claim_file(c, full);
         } while (FindNextFileW(h, &fd));
         FindClose(h);
@@ -953,9 +984,10 @@ static void recovery_scan(claim_t *c) {
         while ((ent = readdir(d)) != NULL) {
             char full[PATH_MAX * 6];
             long pid = recovery_pid(ent->d_name);
+            snprintf(full, sizeof full, "%s/%s", home, ent->d_name);
+            if (moved_is_stale(ent->d_name)) { remove_utf8(full); continue; }
             if (!pid) continue;
             if (pid != own_pid() && pid_is_alive(pid)) { c->skipped++; continue; }
-            snprintf(full, sizeof full, "%s/%s", home, ent->d_name);
             claim_file(c, full);
         }
         closedir(d);
@@ -1005,6 +1037,184 @@ static void cb_recovery_claim(webui_event_t *e) {
     free(c.files);
     free(c.out);
     free(result);
+}
+
+/* ---------------- moving a tab to a separate window ----------------
+ * Every window is a Sked process of its own. move_out() writes the tab to
+ * ~/.sked-moved-<pid>.json and starts "sked --moved <that file>". The new Sked
+ * reads it, brings unsaved text into its own recovery file, and then deletes
+ * the file: from that moment on the tab is its own, and the old window, which
+ * waits for this, drops it. If the new one ends without that or takes too
+ * long, the old one deletes the file and keeps the tab. Only one of them can
+ * succeed in deleting it, so the tab is neither lost nor doubled. */
+
+#ifdef _WIN32
+static HANDLE g_move_child = NULL;
+#else
+static long g_move_child = 0;
+#endif
+
+static void moved_path(char *buf, size_t size) {
+    char home[PATH_MAX * 3];
+    if (!recovery_home_dir(home, sizeof home)) snprintf(home, sizeof home, ".");
+#ifdef _WIN32
+    snprintf(buf, size, "%s\\.sked-moved-%ld.json", home, own_pid());
+#else
+    snprintf(buf, size, "%s/.sked-moved-%ld.json", home, own_pid());
+#endif
+}
+
+/* Deletes the file; 0 if somebody else has done so. A virus scanner may keep
+ * it busy for a moment. */
+static int moved_take(const char *path) {
+    char stamp[STAMP_MAX];
+    int i;
+    for (i = 0; i < 40; i++) {
+        if (remove_utf8(path) == 0) return 1;
+        file_stamp(path, stamp);
+        if (!stamp[0]) return 0;
+#ifdef _WIN32
+        Sleep(25);
+#else
+        { struct timespec nap; nap.tv_sec = 0; nap.tv_nsec = 25 * 1000 * 1000; nanosleep(&nap, NULL); }
+#endif
+    }
+    return 0;
+}
+
+/* Start another Sked in the same directory; returns 0 on failure. */
+static int move_start(const char *file) {
+#ifdef _WIN32
+    wchar_t exe[PATH_MAX], wfile[UTF8FILE_PATH_MAX];
+    wchar_t *cmd;
+    size_t size = PATH_MAX + UTF8FILE_PATH_MAX + 32;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    DWORD n = GetModuleFileNameW(NULL, exe, PATH_MAX);
+    int good;
+    if (n == 0 || n >= PATH_MAX || !utf8file_widen(file, wfile)) return 0;
+    cmd = (wchar_t *)malloc(size * sizeof *cmd);
+    if (!cmd) return 0;
+    _snwprintf(cmd, size, L"\"%ls\" --moved \"%ls\"", exe, wfile);
+    cmd[size - 1] = 0;
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    good = CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    free(cmd);
+    if (!good) return 0;
+    CloseHandle(pi.hThread);
+    g_move_child = pi.hProcess;
+    return 1;
+#else
+    /* The new Sked is started by a process in between that ends at once. As a
+     * child of ours it would stay a zombie after its end until we end, too, and
+     * look alive to the recovery of unsaved work. */
+    char exe[PATH_MAX];
+    int fd[2], status;
+    long child = 0;
+    pid_t pid;
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) exe[n] = '\0';
+    else snprintf(exe, sizeof exe, "%s", g_argv && g_argv[0] ? g_argv[0] : "");
+    if (pipe(fd) != 0) return 0;
+    pid = fork();
+    if (pid == 0) {
+        long grandchild;
+        setsid(); /* Ctrl+C in the terminal ends the old Sked only */
+        grandchild = (long)fork();
+        if (grandchild == 0) {
+            int i, null = open("/dev/null", O_RDONLY);
+            if (null >= 0) dup2(null, 0);
+            for (i = 3; i < 4096; i++) close(i); /* our sockets */
+            execlp(exe, exe, "--moved", file, (char *)NULL);
+            _exit(127);
+        }
+        if (write(fd[1], &grandchild, sizeof grandchild) < 0) _exit(1);
+        _exit(0);
+    }
+    close(fd[1]);
+    if (pid > 0) {
+        if (read(fd[0], &child, sizeof child) != (ssize_t)sizeof child) child = 0;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    }
+    close(fd[0]);
+    g_move_child = child;
+    return child > 0;
+#endif
+}
+
+static int move_child_runs(void) {
+#ifdef _WIN32
+    return g_move_child && WaitForSingleObject(g_move_child, 0) == WAIT_TIMEOUT;
+#else
+    return pid_is_alive(g_move_child);
+#endif
+}
+
+static void cb_move_out(webui_event_t *e) {
+    const char *json = webui_get_string_at(e, 0);
+    const char *port = getenv("SKED_PORT");
+    char path[PATH_MAX * 4];
+    int good = 0;
+    moved_path(path, sizeof path);
+    /* (with a fixed port there cannot be a second Sked) */
+    if (json && *json && !(port && *port) && write_file_safe(path, json, strlen(json))) {
+#ifdef _WIN32
+        if (g_move_child) CloseHandle(g_move_child);
+        g_move_child = NULL;
+#endif
+        good = move_start(path);
+        if (!good) remove_utf8(path);
+    }
+    webui_return_string(e, good ? "{\"ok\":true}" : "{\"ok\":false}");
+}
+
+static void cb_move_state(webui_event_t *e) {
+    const char *give_up = webui_get_string_at(e, 0);
+    char path[PATH_MAX * 4], stamp[STAMP_MAX];
+    int runs = move_child_runs(); /* first: it may delete the file and end */
+    moved_path(path, sizeof path);
+    file_stamp(path, stamp);
+    if (!stamp[0]) webui_return_string(e, "moved");
+    else if (runs && !(give_up && *give_up)) webui_return_string(e, "waiting");
+    else if (moved_take(path)) webui_return_string(e, "failed");
+    else {
+        file_stamp(path, stamp);
+        webui_return_string(e, stamp[0] ? "failed" : "moved");
+    }
+}
+
+static void cb_moved_claim(webui_event_t *e) {
+    FILE *f;
+    char *text = NULL;
+    long size;
+    if (!g_moved) { webui_return_string(e, ""); return; }
+    f = fopen_utf8(g_moved, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size > 0) text = (char *)malloc((size_t)size + 1);
+        if (text && fread(text, 1, (size_t)size, f) == (size_t)size) text[size] = '\0';
+        else { free(text); text = NULL; }
+        fclose(f);
+    }
+    webui_return_string(e, text ? text : "null");
+    free(text);
+}
+
+static void cb_moved_done(webui_event_t *e) {
+    webui_return_string(e, g_moved && moved_take(g_moved) ? "true" : "false");
+}
+
+/* sked --moved <file>; the file gets deleted, so it must be one of ours. */
+static void moved_args(void) {
+    const char *name, *p;
+    if (g_argc != 3 || strcmp(g_argv[1], "--moved") != 0) return;
+    for (name = p = g_argv[2]; *p; p++) if (*p == '/' || *p == '\\') name = p + 1;
+    if (!sked_file_pid(name, "moved")) return;
+    g_moved = g_argv[2];
+    g_argc = 1;
 }
 
 /* ---------------- external selection commands: run <command> ----------------
@@ -1632,6 +1842,7 @@ int main(int argc, char **argv) {
     enable_dpi_awareness(); /* crisp native file dialogs on scaled displays */
 #endif
 
+    moved_args();
     win = webui_new_window();
     webui_set_size(win, 900, 650);
     /* (webui_set_minimum_size exists only in WebUI >= 2.5; skipped so this
@@ -1678,6 +1889,10 @@ int main(int argc, char **argv) {
     webui_bind(win, "recovery_store", cb_recovery_store);
     webui_bind(win, "recovery_claim", cb_recovery_claim);
     webui_bind(win, "run_filter", cb_run_filter);
+    webui_bind(win, "move_out", cb_move_out);
+    webui_bind(win, "move_state", cb_move_state);
+    webui_bind(win, "moved_claim", cb_moved_claim);
+    webui_bind(win, "moved_done", cb_moved_done);
     webui_bind(win, "ui_ready", cb_ui_ready);
 
     /* Served from the current working directory (the repository root):

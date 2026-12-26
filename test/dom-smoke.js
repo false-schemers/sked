@@ -1040,8 +1040,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // --- regressions: shared with test/ui-regression.html (real browser) ---
   await require('./ui-regression.js')({
     ok: ok,
-    launch: async () => {
-      const d = new JSDOM(html, { url: 'http://localhost:8080/ui/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
+    launch: async query => {
+      const d = new JSDOM(html, { url: 'http://localhost:8080/ui/index.html' + (query || ''), runScripts: 'outside-only', pretendToBeVisual: true });
       const w = d.window;
       w.fetch = window.fetch; w.TextDecoder = TextDecoder; w.TextEncoder = TextEncoder; w.close = () => {};
       for (const f of ['ui/highlight.js', 'ui/search.js', 'ui/bridge.js', 'ui/app.js']) w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));

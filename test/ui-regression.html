@@ -29,9 +29,9 @@
     document.getElementById('log').appendChild(line);
   }
   try {
-    await uiRegression({ ok: ok, launch: async function () {
+    await uiRegression({ ok: ok, launch: async function (query) {
       var frame = document.createElement('iframe');
-      frame.src = '/ui/index.html';
+      frame.src = '/ui/index.html' + (query || '');
       document.getElementById('stage').replaceChildren(frame);
       await new Promise(function (r) { frame.onload = r; });
       await new Promise(function (r) { setTimeout(r, 1000); });

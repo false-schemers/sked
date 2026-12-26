@@ -235,12 +235,12 @@
 
   async function recoveryStore(json) {
     if (mode === 'webui') {
-      try { await callNative('recovery_store', json || ''); } catch (e) {}
-      return;
+      try { return JSON.parse(await callNative('recovery_store', json || '')).ok; } catch (e) { return false; }
     }
     if (mode === 'devserver') {
-      try { await fetch(rootUrl('api/recovery'), { method: 'POST', body: json || '' }); } catch (e) {}
+      try { return (await fetch(rootUrl('api/recovery'), { method: 'POST', body: json || '' })).ok; } catch (e) {}
     }
+    return false;
   }
 
   // Claim orphaned recovery data at startup. Returns { tabs: [...],
@@ -265,6 +265,65 @@
       } catch (e) { return null; }
     }
     return null;
+  }
+
+  /* ---------- moving a tab to a new window ----------
+     The tab travels as JSON text. In the app the backend starts another Sked
+     (see "moving a tab" in main.c); in a browser it is a second window of the
+     page, and localStorage takes the place of the file. */
+
+  var MOVED_KEY = 'sked.moved';
+  var MOVE_TIMEOUT_MS = 30000;
+
+  // Resolves to true once the new window has the tab, or to false if that
+  // failed: then the tab still belongs to this window.
+  async function moveOut(json) {
+    var win = null, state = 'waiting';
+    try {
+      if (mode === 'webui') {
+        if (!JSON.parse(await callNative('move_out', json)).ok) return false;
+      } else {
+        localStorage.setItem(MOVED_KEY, json);
+        win = window.open(location.pathname + '?moved', '_blank', 'width=900,height=650');
+        if (!win) { localStorage.removeItem(MOVED_KEY); return false; }
+      }
+    } catch (e) { return false; }
+    var start = Date.now();
+    while (state === 'waiting') {
+      await new Promise(function (r) { setTimeout(r, 50); });
+      var late = Date.now() - start > MOVE_TIMEOUT_MS;
+      if (mode === 'webui') {
+        try { state = await callNative('move_state', late ? '1' : ''); } catch (e) { if (late) return false; }
+      } else if (localStorage.getItem(MOVED_KEY) === null) {
+        state = 'moved';
+      } else if (late || win.closed) {
+        localStorage.removeItem(MOVED_KEY);
+        state = 'failed';
+      }
+    }
+    return state === 'moved';
+  }
+
+  // At startup: undefined if this is no window for a moved tab, otherwise what
+  // moveOut() got, or null if the old window has given up already.
+  async function movedClaim() {
+    try {
+      var json = '';
+      if (mode === 'webui') json = await callNative('moved_claim');
+      else if (location.search === '?moved') json = localStorage.getItem(MOVED_KEY) || 'null';
+      if (!json) return undefined;
+      return JSON.parse(json);
+    } catch (e) { return undefined; }
+  }
+
+  // The tab is safe here: take it over. False if the old window kept it.
+  async function movedDone() {
+    if (mode === 'webui') {
+      try { return await callNative('moved_done') === 'true'; } catch (e) { return false; }
+    }
+    var there = localStorage.getItem(MOVED_KEY) !== null;
+    localStorage.removeItem(MOVED_KEY);
+    return there;
   }
 
   /* ---------- external selection commands (run <command>) ----------
@@ -467,6 +526,9 @@
     setSetting: setSetting,
     recoveryStore: recoveryStore,
     recoveryClaim: recoveryClaim,
+    moveOut: moveOut,
+    movedClaim: movedClaim,
+    movedDone: movedDone,
     runFilter: runFilter,
     openByPath: openByPath,
     baseName: baseName,

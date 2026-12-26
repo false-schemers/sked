@@ -3,7 +3,8 @@
  * under jsdom (test/dom-smoke.js) and in a real browser
  * (test/ui-regression.html), where layout and scrolling are checked too.
  *
- * env: { ok(cond, description), launch() -> Promise<window of a new editor> } */
+ * env: { ok(cond, description), launch(query) -> Promise<window of a new editor>;
+ *        query: '' or what follows index.html in its address } */
 (function (global) {
   'use strict';
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -136,7 +137,7 @@
     let copied = '';
     Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async s => { copied = s; } } });
     ok(q('.tab.active').title === 'test/latin1.txt', 'the tooltip of a tab shows the full path');
-    ok(!context(q('.tab.active')) && items().join() === 'CloseCtrl+W,Close Others-,Copy Full Path,Copy File Name',
+    ok(!context(q('.tab.active')) && items().join() === 'CloseCtrl+W,Close Others-,Move Tab to Separate Window-,Copy Full Path,Copy File Name',
        'a tab has its own right-click menu');
     await choose('Copy Full Path');
     const full = copied;
@@ -494,6 +495,72 @@
     await sleep(900);
     rec = (await api('recovery')).data;
     ok(rec && rec.some(t => t.title === 'b.txt' && t.stamp === ''), 'the state of the file is kept with unsaved work');
+    await start();
+
+    // --- moving a tab to a separate window (the new one is simulated) ---
+    const moved = () => w.localStorage.getItem('sked.moved');
+    const veiled = () => q('#dialog-veil').style.display !== 'none';
+    let opened = {};
+    const openStub = () => { w.open = u => { opened = { url: u, closed: false }; return opened; }; };
+    openStub();
+    ctrl('w');
+    while (q('.tab')) { ctrl('w'); await sleep(30); if (dialogs()) { button('OK').click(); await sleep(30); } }
+    ctrl('n');
+    q('.menu[data-menu=file] > button').click();
+    await sleep(150);
+    q('button[data-cmd="new:scheme"]').click();
+    type('(a)');
+    await sleep(700); // separate undo steps
+    type('(a b)');
+    await sleep(700);
+    const long = '(a b)' + '\n; line'.repeat(300);
+    type(long);
+    await sleep(700);
+    type('(x)' + long);
+    ctrl('z');
+    ta().setSelectionRange(1, 4);
+    ta().scrollTop = 500;
+    const title = q('.tab.active .title').textContent;
+    context(q('.tab.active'));
+    await choose('Move Tab to Separate Window');
+    ok(/\?moved$/.test(opened.url) && moved() && veiled(), 'a moving tab opens a window, and cannot be edited meanwhile');
+    opened.closed = true;
+    await sleep(150);
+    ok(!moved() && !veiled() && ta().value === long && qa('.tab').length === 2, 'if that window goes away, the tab stays');
+    context(q('.tab.active'));
+    await choose('Move Tab to Separate Window');
+    const parcel = moved();
+    w.localStorage.removeItem('sked.moved'); // as the new window does
+    await sleep(150);
+    ok(qa('.tab').length === 1 && !veiled() && texts().indexOf(long) === -1, 'once it has the tab, the old window drops it');
+    context(q('#newtab'));
+    ok(items()[0].slice(-1) === '-', 'which does not count as closing it');
+    key(w, 'Escape');
+    context(q('.tab.active'));
+    ok(items().some(s => s === 'Move Tab to Separate Window-'), 'the only tab cannot be moved');
+    key(w, 'Escape');
+    await api('recovery', JSON.stringify([{ title: 'other.txt', path: null, text: 'other', encoding: 'UTF-8', eol: 'LF' }]));
+    w.localStorage.setItem('sked.moved', parcel);
+    w = await env.launch('?moved');
+    d = w.document;
+    ok(!moved() && titles().join() === title && ta().value === long && dirty(), 'the new window shows this tab only, still unsaved');
+    ok(ta().selectionStart === 1 && ta().selectionEnd === 4, 'with its selection');
+    ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'and its language');
+    ok(!w.document.body.offsetWidth || Math.abs(ta().scrollTop - 500) < 2, 'and scrolled to the same place: ' + ta().scrollTop);
+    rec = (await api('recovery')).data;
+    ok(rec && rec.length === 1 && rec[0].text === long, 'the unsaved text is in its recovery store');
+    ctrl('y');
+    ok(ta().value === '(x)' + long, 'redo works there');
+    ctrl('z'); ctrl('z');
+    ok(ta().value === '(a b)', 'undo, too');
+    ctrl('z');
+    ok(ta().value === '(a)', 'back to the first steps');
+    ctrl('n');
+    ok(new Set(titles()).size === 2, 'a new document gets another name: ' + titles().join());
+    w = await env.launch('?moved');
+    d = w.document;
+    ok(!q('.tab'), 'if the old window has given up, nothing appears twice');
+    await api('recovery', '');
     await start();
 
     // --- find ---
