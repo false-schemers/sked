@@ -144,7 +144,7 @@
         var obj = null;
         try { obj = JSON.parse(data); } catch (e) {}
         if (!obj || !obj.ok) { alertBox('Could not read file:\n' + path); return null; }
-        return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data) };
+        return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data), stamp: obj.stamp };
       } catch (e) {
         alertBox('Could not open the file dialog:\n' + ((e && e.message) || e));
         return null;
@@ -190,7 +190,7 @@
         var obj = null;
         try { obj = JSON.parse(res); } catch (e) {}
         if (!obj || !obj.ok) { alertBox('Could not save file:\n' + path); return null; }
-        return { path: path, name: baseName(path) };
+        return { path: path, name: baseName(path), stamp: obj.stamp };
       } catch (e) {
         alertBox('Could not save:\n' + ((e && e.message) || e));
         return null;
@@ -313,7 +313,7 @@
         var data = await callNative('read_file', paths[i]);
         var obj = null;
         try { obj = JSON.parse(data); } catch (e) {}
-        if (obj && obj.ok) out.push({ name: baseName(paths[i]), path: paths[i], bytes: b64ToBytes(obj.data) });
+        if (obj && obj.ok) out.push({ name: baseName(paths[i]), path: paths[i], bytes: b64ToBytes(obj.data), stamp: obj.stamp });
       }
       return out;
     } catch (e) { return []; }
@@ -406,9 +406,24 @@
         if (!r.ok) return null;
         obj = await r.json();
       }
-      if (obj && obj.ok) return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data) };
+      if (obj && obj.ok) return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data), stamp: obj.stamp };
     } catch (e) {}
     return null;
+  }
+
+  // Tells whether a file changed since it was read or written: its stamp is
+  // another one then. '' = there is no such file, null = cannot be found out.
+  async function fileStamp(path) {
+    try {
+      var stamp = null;
+      if (mode === 'webui') {
+        stamp = await callNative('file_stamp', path);
+      } else if (mode === 'devserver') {
+        var r = await fetch(rootUrl('api/stamp?path=' + encodeURIComponent(path)));
+        if (r.ok) stamp = (await r.json()).stamp;
+      }
+      return typeof stamp === 'string' && stamp !== '?' ? stamp : null;
+    } catch (e) { return null; }
   }
 
   /* ---------- helpers ---------- */
@@ -441,6 +456,7 @@
     listDir: listDir,
     openFile: openFile,
     saveFile: saveFile,
+    fileStamp: fileStamp,
     startupFiles: startupFiles,
     uiReady: uiReady,
     recentFiles: recentFiles,

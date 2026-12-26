@@ -33,7 +33,10 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## 3. Larger
 
-- [ ] Warn if a file changed on disk (now saving overwrites the other program's changes)
+- [ ] Files changed on disk by other programs
+  - [x] When the window is activated, ask what to do with each changed or deleted file,
+    or with all of them
+  - [ ] Check again when saving (the file may change while Sked's window stays active)
 - [ ] Reopen the files of the last session
 - [ ] Reopen with another encoding
 - [ ] Scheme-aware indentation, with rules in the grammar file

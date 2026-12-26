@@ -365,6 +365,112 @@
     await choose('Select String');
     ok(ta().value.slice(ta().selectionStart, ta().selectionEnd) === '"a\nb"', 'Select String selects all of it');
 
+    // --- files changed by other programs (a disk that exists only here) ---
+    await api('recovery', '');
+    w = await env.launch();
+    d = w.document;
+    const disk = {}, bytes = s => new w.TextEncoder().encode(s);
+    let clock = 0;
+    const put = (name, text) => { disk[name] = { text: text, stamp: 's' + ++clock }; };
+    w.Bridge.fileStamp = async p => disk[p] ? disk[p].stamp : '';
+    w.Bridge.openByPath = async p => disk[p] ? { name: p, path: p, bytes: bytes(disk[p].text), stamp: disk[p].stamp } : null;
+    w.Bridge.recentTouch = async () => null;
+    w.Bridge.recentFiles = async () => Object.keys(disk);
+    w.Bridge.openFile = async () => w.Bridge.openByPath(w.nextFile);
+    w.Bridge.saveFile = async (n, b, p) => { put(p, new w.TextDecoder().decode(b)); return { path: p, name: p, stamp: disk[p].stamp }; };
+    const openIt = async p => { w.nextFile = p; ctrl('o'); await sleep(40); };
+    const activate = async () => { w.dispatchEvent(new w.Event('focus')); await sleep(60); };
+    const answer = async s => { button(s).click(); await sleep(60); };
+    const tabNamed = s => qa('.tab').find(t => t.querySelector('.title').textContent.indexOf(s) === 0);
+    const show = async s => { tabNamed(s).click(); await sleep(20); };
+    const unsaved = s => !!tabNamed(s).querySelector('.dirty');
+    put('a.txt', 'one two three'); put('b.txt', 'bee'); put('c.txt', 'sea'); put('d.txt', 'dee');
+    for (const p in disk) await openIt(p);
+    await activate();
+    ok(qa('.tab').length === 4 && !dialogs(), 'activating the window asks nothing if no file changed');
+    put('b.txt', 'bee');
+    await activate();
+    ok(!dialogs(), 'nor if a file was written again with the same content');
+
+    await show('a.txt');
+    ta().setSelectionRange(8, 13);
+    put('a.txt', 'zero one two three');
+    await activate();
+    ok(dialogs() === 1 && /"a.txt" was changed on disk\./.test(q('.sked-dialog').textContent), 'it asks about a changed file');
+    await activate();
+    ok(dialogs() === 1, 'only once');
+    await answer('Reload');
+    ok(ta().value === 'zero one two three' && !unsaved('a.txt') && !dialogs(), 'Reload shows the new content');
+    ok(ta().value.slice(ta().selectionStart, ta().selectionEnd) === 'three', 'the selection stays at its text');
+    ctrl('z');
+    ok(ta().value === 'one two three' && unsaved('a.txt'), 'undo brings the old text back');
+    ctrl('y');
+    ok(!unsaved('a.txt'), 'and redo the new one');
+
+    type('mine');
+    put('a.txt', 'theirs');
+    await activate();
+    ok(/unsaved changes here/.test(q('.sked-dialog').textContent) && d.activeElement === button('Keep Mine'),
+       'with unsaved changes it suggests to keep them');
+    key(d.activeElement, 'Escape');
+    await sleep(60);
+    ok(!dialogs() && ta().value === 'mine', 'Escape decides nothing');
+    await activate();
+    ok(dialogs() === 1, 'so it asks again next time');
+    await answer('Keep Mine');
+    await activate();
+    ok(ta().value === 'mine' && unsaved('a.txt') && !dialogs(), 'Keep Mine keeps the text as unsaved work and is final');
+    ctrl('s');
+    await sleep(60);
+    await activate();
+    ok(disk['a.txt'].text === 'mine' && !unsaved('a.txt') && !dialogs(), 'saving is no change by another program');
+
+    type('mine too');
+    put('a.txt', 'A'); put('b.txt', 'B'); put('c.txt', 'C'); delete disk['d.txt'];
+    await activate();
+    const rows = () => qa('.changed-files > div').map(r => r.querySelector('b').textContent + ':' +
+      Array.from(r.querySelectorAll('label')).find(l => l.querySelector('input').checked).textContent).join();
+    ok(rows() === 'a.txt:Keep mine,b.txt:Reload,c.txt:Reload,d.txt:Keep mine', 'several files are listed, each with its own choice: ' + rows());
+    qa('.changed-files > div')[2].querySelectorAll('input')[1].click();
+    await answer('Apply Choices');
+    ok(texts().join() === 'mine too,B,sea,dee' && !unsaved('b.txt') && unsaved('c.txt') && unsaved('d.txt'), 'the choices are applied: ' + texts().join());
+    ok(q('.tab.active').textContent.indexOf('a.txt') === 0, 'the same tab stays in front');
+
+    put('a.txt', 'A2'); put('b.txt', 'B2'); put('d.txt', 'D2');
+    await activate();
+    await answer('Keep All Mine');
+    ok(texts().join() === 'mine too,B,sea,dee' && unsaved('b.txt'), 'Keep All Mine');
+    put('a.txt', 'A3'); put('b.txt', 'B3'); delete disk['c.txt'];
+    await activate();
+    await answer('Reload All');
+    ok(texts().join() === 'A3,B3,sea,dee' && qa('.tab').length === 4, 'Reload All does not close the tab of a deleted file: ' + texts().join());
+    put('c.txt', 'sea');
+    await activate();
+    ok(!dialogs() && !unsaved('c.txt'), 'a file that comes back as it was is settled without asking');
+
+    delete disk['b.txt'];
+    ctrl('w'); // a.txt
+    await show('b.txt');
+    type('B4');
+    await activate();
+    ok(button('Close') && d.activeElement === button('Keep Mine'), 'a deleted file can be closed or kept');
+    await answer('Close');
+    ok(dialogs() === 1 && /discard/.test(q('.sked-dialog').textContent), 'closing asks before unsaved changes are lost');
+    await answer('Cancel');
+    ok(tabNamed('b.txt') && unsaved('b.txt'), 'and can still be cancelled');
+    await show('c.txt');
+    put('c.txt', 'C5');
+    await menu('help', 'about');
+    await activate();
+    ok(dialogs() === 1 && !button('Reload'), 'an open dialog is not disturbed');
+    await answer('OK');
+    ok(dialogs() === 1 && button('Reload'), 'the question comes after it');
+    await answer('Reload');
+    await sleep(900);
+    rec = (await api('recovery')).data;
+    ok(rec && rec.some(t => t.title === 'b.txt' && t.stamp === ''), 'the state of the file is kept with unsaved work');
+    await start();
+
     // --- find ---
     const field = (id, v) => { q(id).value = v; q(id).dispatchEvent(new w.Event('input', { bubbles: true })); };
     const count = () => q('#find-count').textContent;

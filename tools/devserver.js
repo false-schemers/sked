@@ -10,6 +10,7 @@
  *                               server persists in .sked-recent.json (the
  *                               native app keeps sked-recent.txt instead)
  *   /api/read?path=...       -> file content by path (Open Recent clicks)
+ *   /api/stamp?path=...      -> size and time of a file, "" if there is none
  * No npm packages required.
  */
 'use strict';
@@ -258,16 +259,25 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // /api/read?path=... -> {"ok":true,"data":"<base64>"} (same shape as the
-  // native read_file binding). Paths are confined to the repository root.
-  if (url.pathname === '/api/read') {
+  // /api/read?path=... -> {"ok":true,"stamp":"...","data":"<base64>"} (same
+  // shape as the native read_file binding), /api/stamp?path=... ->
+  // {"stamp":"..."}. Paths are confined to the repository root.
+  if (url.pathname === '/api/read' || url.pathname === '/api/stamp') {
+    const stampOf = p => { const st = fs.statSync(p); return st.size + '-' + st.mtimeMs; };
     const p = url.searchParams.get('path') || '';
     if (p) {
       const abs = path.isAbsolute(p) ? path.normalize(p) : path.normalize(path.join(ROOT, p));
       if (abs === ROOT || abs.startsWith(ROOT + path.sep)) {
+        if (url.pathname === '/api/stamp') {
+          let stamp = '?';
+          try { stamp = stampOf(abs); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') stamp = ''; }
+          sendJson(res, { stamp: stamp });
+          return;
+        }
         try {
+          const stamp = stampOf(abs);
           const data = fs.readFileSync(abs);
-          sendJson(res, { ok: true, data: data.toString('base64') });
+          sendJson(res, { ok: true, stamp: stamp, data: data.toString('base64') });
           return;
         } catch (e) { /* fall through to ok:false */ }
       }

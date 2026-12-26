@@ -38,6 +38,10 @@ Sked is a portable text editor prototype:
   other's recovery data. **File → Exit** (`Ctrl+Q`) closes the app through
   Sked's own dialog instead: it lists the unsaved files and offers
   Save All / Discard All / Cancel.
+- **Files changed by other programs**: whenever the Sked window is activated,
+  all open files are compared with the disk. If some were changed or deleted,
+  one dialog lists them: reload or keep each of them, or all at once. A reload
+  can be undone (`Ctrl+Z`); a kept text counts as unsaved work.
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
   Matching Bracket, Select String or `|Symbol|`, followed by commands
   configured in the `[selection]` section of the config file, enabled only
@@ -117,7 +121,7 @@ Sked is a portable text editor prototype:
 
 | Path | Purpose |
 |---|---|
-| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `ui_ready`. All editor state lives in JS. |
+| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `ui_ready`. All editor state lives in JS. |
 | `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings + Open Recent list) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |

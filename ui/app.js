@@ -308,6 +308,7 @@
       mixedEol: !!opts.mixedEol,
       dirty: false,
       savedText: opts.text || '', // null = never saved (recovered): stays dirty
+      stamp: opts.stamp === undefined ? null : opts.stamp, // of its file, see Bridge.fileStamp
       closing: false, // its "discard changes?" dialog is open
       grammarOverride: opts.grammarOverride || null, // null=auto, 'plain', or grammar id
       lineCache: [],     // one entry per line in the highlight layer
@@ -1414,7 +1415,8 @@
 
   function skedDialog(opts) {
     // opts: { message, title, kind: 'alert'|'confirm'|'prompt', value,
-    //         okLabel, cancelLabel, logo: show Sked's logo beside the text }
+    //         okLabel, cancelLabel, logo: show Sked's logo beside the text,
+    //         content: an element below the text }
     return new Promise(function (resolve) {
       var veil = document.createElement('div');
       veil.className = 'sked-dialog-veil';
@@ -1442,6 +1444,7 @@
       } else {
         box.appendChild(body);
       }
+      if (opts.content) box.appendChild(opts.content);
       var input = null;
       if (opts.kind === 'prompt') {
         input = document.createElement('input');
@@ -1460,6 +1463,7 @@
         veil.remove();
         if (activeTab) activeTab.textarea.focus();
         resolve(result);
+        if (diskCheck.again) setTimeout(checkDisk, 0);
       }
       var cancel = null, ok = null;
       if (opts.buttons && opts.buttons.length) {
@@ -1509,8 +1513,7 @@
         } else if (e.key === 'Tab') {
           // keep focus inside the dialog
           e.preventDefault();
-          var focusables = Array.prototype.slice.call(btns.querySelectorAll('button'));
-          if (input) focusables.unshift(input);
+          var focusables = Array.prototype.slice.call(box.querySelectorAll('input:not([type=radio]), input:checked, button'));
           var idx = focusables.indexOf(document.activeElement);
           var next = focusables[(idx + (e.shiftKey ? focusables.length - 1 : 1)) % focusables.length];
           if (next) next.focus();
@@ -1669,6 +1672,7 @@
     } else {
       v.style.display = 'none';
       if (activeTab) activeTab.textarea.focus();
+      if (diskCheck.again) setTimeout(checkDisk, 0);
     }
   }
 
@@ -1716,6 +1720,7 @@
       tab.title = f.name; tab.path = f.path; tab.handle = f.handle || null;
       tab.encoding = dec.encoding; tab.eol = dec.eol; tab.bom = dec.bom;
       tab.mixedEol = dec.mixedEol;
+      tab.stamp = f.stamp === undefined ? null : f.stamp;
       tab.textarea.value = dec.text;
       tab.textarea.setSelectionRange(0, 0); // like a new tab: caret at the top
       tab.grammarOverride = null;
@@ -1727,7 +1732,7 @@
       rehighlight(tab, true);
     } else {
       tab = createTab({ title: f.name, path: f.path, handle: f.handle, text: dec.text, encoding: dec.encoding,
-                        eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol });
+                        eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol, stamp: f.stamp });
     }
     setMessage('Opened ' + f.name + openNote(dec));
     return tab;
@@ -1819,6 +1824,7 @@
     if (!res) return false;
     tab.path = res.path;
     tab.handle = res.handle || null;
+    tab.stamp = res.stamp === undefined ? null : res.stamp;
     tab.title = res.name || tab.title;
     tab.mixedEol = false;
     markClean(tab, text);
@@ -1826,6 +1832,171 @@
     if (tab.path) Bridge.recentTouch(tab.path);
     setMessage('Saved ' + tab.title);
     return true;
+  }
+
+  /* ================= files changed by other programs ================= */
+
+  // Whenever the window is activated, the files of all tabs are compared with
+  // the disk. While a dialog is open this waits until it is closed.
+  var diskCheck = { running: false, again: false };
+
+  async function checkDisk() {
+    if (diskCheck.running || modalOpen()) { diskCheck.again = true; return; }
+    diskCheck.running = true;
+    diskCheck.again = false;
+    try {
+      var changes = await Promise.all(tabs.map(diskChange));
+      changes = changes.filter(function (c) { // not saved or closed meanwhile
+        return c && tabs.indexOf(c.tab) !== -1 && c.tab.stamp === c.was;
+      });
+      if (changes.length && modalOpen()) diskCheck.again = true;
+      else if (changes.length) await settleChanges(changes, await askAboutChanges(changes));
+    } finally {
+      diskCheck.running = false;
+      if (diskCheck.again && !modalOpen()) setTimeout(checkDisk, 0);
+    }
+  }
+
+  // What happened to the file of a tab: null if nothing the user has to decide
+  // about, otherwise { tab, was, stamp, dec }, dec being the decoded new
+  // content, or null if the file is gone.
+  async function diskChange(tab) {
+    if (!tab.path) return null;
+    var was = tab.stamp;
+    var stamp = await Bridge.fileStamp(tab.path);
+    if (stamp === null || stamp === was || tab.stamp !== was) return null;
+    if (was === null) { tab.stamp = stamp; return null; } // nothing to compare with
+    if (stamp === '') return { tab: tab, was: was, stamp: stamp, dec: null };
+    var f = await Bridge.openByPath(tab.path);
+    if (!f || tab.stamp !== was) return null; // unreadable just now: next time
+    var dec = decodeBytes(f.bytes);
+    if (dec.text === tab.savedText && fileFormat(dec) === tab.savedFormat) {
+      tab.stamp = f.stamp; // written again, but with the same content
+      return null;
+    }
+    if (dec.text === tab.textarea.value && fileFormat(dec) === fileFormat(tab)) {
+      tab.stamp = f.stamp; // it became what the tab shows
+      markClean(tab);
+      return null;
+    }
+    return { tab: tab, was: was, stamp: f.stamp, dec: dec };
+  }
+
+  // Resolves to one answer per change: true = follow the disk (reload, or close
+  // the tab of a file that is gone), false = keep the tab as it is; or to null
+  // if the user did not decide.
+  async function askAboutChanges(changes) {
+    closeMenus();
+    var gone = changes.filter(function (c) { return !c.dec; }).length;
+    var follow = function (c) { return c.dec ? 'Reload' : 'Close'; };
+    var note = function (c) {
+      return (c.dec ? 'changed on disk' : 'deleted, moved or renamed') +
+             (c.tab.dirty ? ', and has unsaved changes here' : '');
+    };
+    // nothing is lost by default
+    var suggested = function (c) { return !!c.dec && !c.tab.dirty; };
+
+    if (changes.length === 1) {
+      var c = changes[0];
+      var one = await skedDialog({
+        title: c.dec ? 'File Changed' : 'File Missing',
+        message: '"' + c.tab.title + '" was ' + note(c) + '.\n\n' + c.tab.path,
+        buttons: [{ label: 'Keep Mine', value: [false], primary: !suggested(c) },
+                  { label: follow(c), value: [true], primary: suggested(c) }]
+      });
+      return one;
+    }
+
+    var list = document.createElement('div');
+    list.className = 'changed-files';
+    var boxes = changes.map(function (c, i) {
+      var row = list.appendChild(document.createElement('div'));
+      var text = row.appendChild(document.createElement('div'));
+      text.title = c.tab.path;
+      text.appendChild(document.createElement('b')).textContent = c.tab.title;
+      text.appendChild(document.createElement('small')).textContent = note(c);
+      return [follow(c), 'Keep mine'].map(function (label, k) {
+        var l = row.appendChild(document.createElement('label'));
+        var radio = l.appendChild(document.createElement('input'));
+        radio.type = 'radio';
+        radio.name = 'changed-' + i;
+        radio.checked = suggested(c) === (k === 0);
+        l.appendChild(document.createTextNode(label));
+        return radio;
+      })[0];
+    });
+    var answer = await skedDialog({
+      title: 'Files Changed',
+      message: 'Other programs changed ' + changes.length + ' of the open files:',
+      content: list,
+      buttons: [{ label: 'Keep All Mine', value: 'keep' },
+                { label: gone === changes.length ? 'Close All' : 'Reload All', value: 'follow' },
+                { label: 'Apply Choices', value: 'choices', primary: true }]
+    });
+    if (!answer) return null;
+    return changes.map(function (c, i) {
+      if (answer === 'keep') return false;
+      // "Reload All" leaves files that are gone to their own choice
+      if (answer === 'follow' && (c.dec || gone === changes.length)) return true;
+      return boxes[i].checked;
+    });
+  }
+
+  async function settleChanges(changes, answers) {
+    if (!answers) return; // asked again when the window is activated next time
+    var front = activeTab, reloaded = 0, kept = 0;
+    for (var i = 0; i < changes.length; i++) {
+      var c = changes[i], tab = c.tab;
+      if (answers[i] && c.dec) {
+        tab.stamp = c.stamp;
+        reloadTab(tab, c.dec);
+        reloaded++;
+        continue;
+      }
+      if (answers[i]) {
+        if (tab.dirty) activateTab(tab); // closeTab() asks about this one
+        await closeTab(tab);
+        if (tabs.indexOf(tab) === -1) continue;
+      }
+      // Kept: unsaved work from now on. Asked again only after another change.
+      tab.stamp = c.stamp;
+      tab.savedText = c.dec ? c.dec.text : null;
+      if (c.dec) tab.savedFormat = fileFormat(c.dec);
+      updateDirty(tab);
+      kept++;
+    }
+    scheduleRecoverySync();
+    if (activeTab !== front && tabs.indexOf(front) !== -1) activateTab(front);
+    setMessage([reloaded && reloaded + ' file(s) reloaded', kept && kept + ' kept as unsaved work']
+      .filter(Boolean).join(', '));
+  }
+
+  // Replace the text by what is on disk now. This is one undo step, so the old
+  // text can be brought back; the caret stays at the same piece of text.
+  function reloadTab(tab, dec) {
+    var ta = tab.textarea, old = ta.value, text = dec.text;
+    var least = Math.min(old.length, text.length), top = ta.scrollTop, left = ta.scrollLeft;
+    var head = 0, tail = 0;
+    while (head < least && old.charCodeAt(head) === text.charCodeAt(head)) head++;
+    while (tail < least - head &&
+           old.charCodeAt(old.length - 1 - tail) === text.charCodeAt(text.length - 1 - tail)) tail++;
+    function moved(pos) {
+      if (pos <= head) return pos;
+      return pos >= old.length - tail ? pos + text.length - old.length : Math.min(pos, text.length - tail);
+    }
+    var start = moved(ta.selectionStart), end = moved(ta.selectionEnd);
+    tab.encoding = dec.encoding; tab.eol = dec.eol; tab.bom = dec.bom; tab.mixedEol = dec.mixedEol;
+    ta.value = text;
+    ta.setSelectionRange(start, end);
+    commitUndo(tab, 'other');
+    tab.jumpBack = null;
+    markClean(tab);
+    rehighlight(tab, true);
+    updateGutter(tab);
+    updateBracketMatch(tab);
+    updateStatus();
+    ta.scrollTop = top;
+    ta.scrollLeft = left;
   }
 
   /* ================= find & replace ================= */
@@ -2568,7 +2739,7 @@
       if (!t.dirty) continue;
       out.push({ title: t.title, path: t.path, text: t.textarea.value,
                  encoding: t.encoding, eol: t.eol, bom: t.bom,
-                 grammarOverride: t.grammarOverride });
+                 grammarOverride: t.grammarOverride, stamp: t.stamp });
     }
     return out;
   }
@@ -2598,7 +2769,7 @@
       var d = data[i];
       var tab = createTab({ title: d.title, path: d.path || null, text: d.text || '',
                             encoding: d.encoding || 'UTF-8', eol: d.eol || defaultEol(),
-                            bom: !!d.bom, grammarOverride: d.grammarOverride || null });
+                            bom: !!d.bom, grammarOverride: d.grammarOverride || null, stamp: d.stamp });
       tab.savedText = null; // recovered work is by definition not yet saved,
       tab.dirty = true;     // whatever is typed or undone in the meantime
       rehighlight(tab, true);
@@ -3213,10 +3384,11 @@
       if (open) { activateTab(open); continue; } // e.g. just recovered
       var dec = decodeBytes(files[i].bytes);
       createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding,
-                  eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol });
+                  eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol, stamp: files[i].stamp });
       if (openNote(dec)) notes = files[i].name + openNote(dec);
       if (files[i].path) Bridge.recentTouch(files[i].path);
     }
+    window.addEventListener('focus', checkDisk);
     updateStatus(); // without a tab this shows the welcome screen
     updateTitle();
     var rc = cfg ? (cfg.recent || []) : await Bridge.recentFiles(); // also tells the user the backend answered
@@ -3234,6 +3406,7 @@
       showAlert(rec.kept + ' damaged recovery file(s) could not be restored.\nThey were kept in your home ' +
                 'folder as .sked-recovery-….json.damaged');
     }
+    checkDisk(); // files of restored tabs may have changed since
   }
 
   // bridge.js reports errors through this instead of window.alert

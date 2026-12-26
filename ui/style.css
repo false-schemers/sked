@@ -139,6 +139,13 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   font: inherit; color: inherit; background: var(--ui-active);
   border: 1px solid var(--ui-border); padding: 3px 6px;
 }
+.changed-files { margin: 0 12px; max-height: 45vh; overflow-y: auto; border: 1px solid var(--ui-border); }
+.changed-files > div { display: flex; align-items: center; gap: 12px; padding: 5px 8px; }
+.changed-files > div + div { border-top: 1px solid var(--ui-border); }
+.changed-files > div > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.changed-files b, .changed-files small { display: block; }
+.changed-files label { white-space: nowrap; cursor: pointer; }
+.changed-files input { margin: 0 5px 0 0; vertical-align: -1px; }
 .sked-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; }
 .sked-dialog-buttons button {
   font: inherit; color: inherit; background: var(--ui-bg);

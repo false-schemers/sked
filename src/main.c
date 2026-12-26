@@ -3,8 +3,10 @@
  *
  * Deliberately minimal: all editing state lives in JavaScript.
  * This file only provides native file operations as WebUI bindings:
- *   read_file(path)            -> {"ok":true,"data":"<base64>"}
- *   write_file(path, base64)   -> {"ok":true}
+ *   read_file(path)            -> {"ok":true,"stamp":"...","data":"<base64>"}
+ *   write_file(path, base64)   -> {"ok":true,"stamp":"..."}
+ *   file_stamp(path)           -> stamp, "" (no such file) or "?" (can't tell)
+ * (a stamp is the size and time of a file: it differs once the file changed)
  *   list_dir(path)             -> ["name1","name2",...]
  *   open_dialog(title)         -> "/chosen/path" or ""
  *   save_dialog(suggested,title)-> "/chosen/path" or ""
@@ -433,8 +435,51 @@ static int reserve(char **buf, size_t *cap, size_t need) {
 
 /* ---------------- bindings ---------------- */
 
+#define STAMP_MAX 64
+
+/* Size and modification time of a file as text; "" if there is no such file,
+ * "?" if that cannot be found out (no access, network trouble). */
+static void file_stamp(const char *path, char out[STAMP_MAX]) {
+#ifdef _WIN32
+    wchar_t wpath[UTF8FILE_PATH_MAX];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    strcpy(out, "?");
+    if (!utf8file_widen(path, wpath)) return;
+    if (GetFileAttributesExW(wpath, GetFileExInfoStandard, &a)) {
+        snprintf(out, STAMP_MAX, "%lu.%lu-%lu.%lu",
+                 (unsigned long)a.nFileSizeHigh, (unsigned long)a.nFileSizeLow,
+                 (unsigned long)a.ftLastWriteTime.dwHighDateTime,
+                 (unsigned long)a.ftLastWriteTime.dwLowDateTime);
+    } else {
+        DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) out[0] = '\0';
+    }
+#else
+    struct stat st;
+    strcpy(out, "?");
+    if (!path || !*path) return;
+    if (stat(path, &st) == 0) {
+#ifdef __APPLE__
+        long ns = (long)st.st_mtimensec;
+#else
+        long ns = (long)st.st_mtim.tv_nsec;
+#endif
+        snprintf(out, STAMP_MAX, "%lld-%lld.%ld", (long long)st.st_size, (long long)st.st_mtime, ns);
+    } else if (errno == ENOENT || errno == ENOTDIR) {
+        out[0] = '\0';
+    }
+#endif
+}
+
+static void cb_file_stamp(webui_event_t *e) {
+    char stamp[STAMP_MAX];
+    file_stamp(webui_get_string_at(e, 0), stamp);
+    webui_return_string(e, stamp);
+}
+
 static void cb_read_file(webui_event_t *e) {
     const char *path = webui_get_string_at(e, 0);
+    char stamp[STAMP_MAX];
     FILE *f;
     long size;
     unsigned char *data;
@@ -442,6 +487,7 @@ static void cb_read_file(webui_event_t *e) {
     size_t json_len;
 
     if (!path || !*path) { webui_return_string(e, "{\"ok\":false}"); return; }
+    file_stamp(path, stamp); /* first: a change while reading is noticed later */
     f = fopen_utf8(path, "rb");
     if (!f) { webui_return_string(e, "{\"ok\":false}"); return; }
     fseek(f, 0, SEEK_END);
@@ -460,10 +506,10 @@ static void cb_read_file(webui_event_t *e) {
     esc = json_escape(b64);
     free(b64);
     if (!esc) { webui_return_string(e, "{\"ok\":false}"); return; }
-    json_len = strlen(esc) + 32;
+    json_len = strlen(esc) + STAMP_MAX + 48;
     json = (char *)malloc(json_len);
     if (!json) { free(esc); webui_return_string(e, "{\"ok\":false}"); return; }
-    snprintf(json, json_len, "{\"ok\":true,\"data\":\"%s\"}", esc);
+    snprintf(json, json_len, "{\"ok\":true,\"stamp\":\"%s\",\"data\":\"%s\"}", stamp, esc);
     webui_return_string(e, json);
     free(esc);
     free(json);
@@ -481,7 +527,14 @@ static void cb_write_file(webui_event_t *e) {
     if (len == (size_t)-1) { webui_return_string(e, "{\"ok\":false}"); return; }
     good = write_file_safe(path, data, len);
     free(data);
-    webui_return_string(e, good ? "{\"ok\":true}" : "{\"ok\":false}");
+    if (good) {
+        char stamp[STAMP_MAX], json[STAMP_MAX + 32];
+        file_stamp(path, stamp);
+        snprintf(json, sizeof json, "{\"ok\":true,\"stamp\":\"%s\"}", stamp);
+        webui_return_string(e, json);
+    } else {
+        webui_return_string(e, "{\"ok\":false}");
+    }
 }
 
 static void cb_list_dir(webui_event_t *e) {
@@ -1598,6 +1651,7 @@ int main(int argc, char **argv) {
 
     webui_bind(win, "read_file", cb_read_file);
     webui_bind(win, "write_file", cb_write_file);
+    webui_bind(win, "file_stamp", cb_file_stamp);
     webui_bind(win, "list_dir", cb_list_dir);
     webui_bind(win, "open_dialog", cb_open_dialog);
     webui_bind(win, "save_dialog", cb_save_dialog);

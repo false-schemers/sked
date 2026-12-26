@@ -187,6 +187,25 @@ int main(int argc, char **argv) {
         free(full);
     }
 
+    /* --- noticing that a file changed --- */
+    {
+        char before[STAMP_MAX];
+        put(in_dir("stamp.txt"), "one");
+        snprintf(before, sizeof before, "%s", call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL));
+        ok(strlen(before) > 3 && strcmp(before, call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL)) == 0,
+           "the stamp of a file stays the same");
+        ok(strstr(call(cb_read_file, in_dir("stamp.txt"), NULL, NULL, NULL), before) != NULL,
+           "read_file reports the same stamp");
+        r = call(cb_write_file, in_dir("stamp.txt"), "bmV3IHRleHQ=", NULL, NULL);
+        ok(strstr(r, "stamp") && !strstr(r, before), "write_file reports a new one");
+        snprintf(before, sizeof before, "%s", call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL));
+        ok(strstr(call(cb_read_file, in_dir("stamp.txt"), NULL, NULL, NULL), before) != NULL,
+           "and it is the one the file has afterwards");
+        remove_utf8(in_dir("stamp.txt"));
+        ok(strcmp(call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL), "") == 0, "a deleted file has none");
+        ok(strcmp(call(cb_file_stamp, "", NULL, NULL, NULL), "?") == 0, "without a path nothing is claimed");
+    }
+
     /* --- run commands (the temp path contains a space) --- */
     r = call(cb_run_filter, COPY_CMD, "abc", "0", "20");
     ok(strstr(r, "\"code\":0") && strstr(r, "\"YWJj\""), "a run command works with a space in the temp path");
