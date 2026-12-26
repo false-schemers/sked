@@ -490,6 +490,62 @@
     ctrlAlt('t');
     ok(ta().value.charAt(0) === 'X' && !signs().length, 'a configured command keeps its shortcut');
 
+    // --- Ctrl+Left and Ctrl+Right ---
+    ctrl('n');
+    await pick('language', 'lang:scheme');
+    const code1 = '(set-car! x->y  "a b")\n\n  list->string \u00E9t\u00E9 \uD83D\uDE00\uD83D\uDE00 end';
+    type(code1);
+    const walk = (k, from, o) => {
+      ta().setSelectionRange(from, from);
+      const at = [];
+      for (let i = 0; i < 40; i++) {
+        const was = ta().selectionStart + ',' + ta().selectionEnd;
+        key(ta(), k, Object.assign({ ctrlKey: true }, o));
+        if (was === ta().selectionStart + ',' + ta().selectionEnd) break;
+        at.push(k === 'ArrowLeft' ? ta().selectionStart : ta().selectionEnd);
+      }
+      return at;
+    };
+    const stopsAt = ['set-car!', 'x->y', '"a', 'a b', 'b"', '")', '\n\n', '\n  list', 'list->', '\u00E9t', '\uD83D', 'end'].map(s => code1.indexOf(s));
+    const goRight = walk('ArrowRight', 0), goLeft = walk('ArrowLeft', code1.length);
+    ok(goRight.join() === stopsAt.concat(code1.length).join(), 'Ctrl+Right moves by Scheme symbols (' + goRight + ')');
+    ok(goLeft.join() === [0].concat(stopsAt).reverse().join(), 'Ctrl+Left stops at the same places (' + goLeft + ')');
+    ta().setSelectionRange(3, 3);
+    key(ta(), 'ArrowRight', { ctrlKey: true, shiftKey: true });
+    const grown = [ta().selectionStart, ta().selectionEnd].join();
+    key(ta(), 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    key(ta(), 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    ok(grown === '3,10' && ta().selectionStart === 0 && ta().selectionEnd === 3 && ta().selectionDirection === 'backward',
+       'with Shift they extend and shrink the selection on either side');
+    key(ta(), 'ArrowRight', { ctrlKey: true });
+    ok(ta().selectionStart === 1 && ta().selectionEnd === 1 && /Col 2$/.test(q('#st-pos').textContent), 'without Shift it goes on from the caret');
+    const removed = [];
+    for (const [k, before, after] of [
+      ['Backspace', '(set-car!|', '(|'], ['Backspace', 'x list->string  |', 'x |'], ['Backspace', 'x->|y z', '|y z'],
+      ['Backspace', 'a, (|', 'a, |'], ['Backspace', 'ab\n|cd', 'ab|cd'], ['Backspace', 'ab\n  |cd', 'ab\n|cd'],
+      ['Backspace', 'ab\n\n|cd', 'ab\n|cd'], ['Backspace', '  |x', '|x'], ['Backspace', '|x', '|x'],
+      ['Delete', '|set-car! x', '|x'], ['Delete', 's|et-car!  x', 's|x'], ['Delete', '|((a->b', '|a->b'],
+      ['Delete', 'ab|\n  cd', 'ab|cd'], ['Delete', 'ab|\n\ncd', 'ab|\ncd'], ['Delete', 'ab|', 'ab|']]) {
+      const p = before.indexOf('|');
+      type(before.replace('|', ''));
+      ta().setSelectionRange(p, p);
+      key(ta(), k, { ctrlKey: true });
+      const v = ta().value, got = v.slice(0, ta().selectionStart) + '|' + v.slice(ta().selectionEnd);
+      if (got !== after) removed.push(JSON.stringify([k, before, got]));
+    }
+    ok(!removed.length, 'Ctrl+Backspace and Ctrl+Delete delete whole symbols ' + removed.join(' '));
+    type('(set-car! x)');
+    ta().setSelectionRange(9, 9);
+    key(ta(), 'Backspace', { ctrlKey: true });
+    ok(ta().value === '( x)', '(a symbol is deleted)');
+    ctrl('z');
+    ok(ta().value === '(set-car! x)', 'one undo step brings it back');
+    ta().setSelectionRange(1, 3);
+    ok(!key(ta(), 'Backspace', { ctrlKey: true }).defaultPrevented, 'a selection is left to the browser');
+    await pick('language', 'lang:plain');
+    ta().setSelectionRange(1, 1);
+    ok(!['ArrowRight', 'Backspace', 'Delete'].some(k => key(ta(), k, { ctrlKey: true }).defaultPrevented), 'in Plain Text the browser does all of this');
+
     // --- line commands and Ctrl+Alt shortcuts ---
     await api('selection', JSON.stringify(['0: Sort = sort-asc', '1: Down = sort-desc', '2: Reverse = reverse-lines',
                                            '3: Up [Ctrl+Alt+G] = uppercase']));
@@ -1158,6 +1214,21 @@
       await menu('view', 'whitespace');
       await menu('view', 'nonascii');
       ctrl('-');
+      ctrl('w');
+      await sleep(30);
+      button('Discard').click();
+      await sleep(30);
+
+      // Ctrl+Right scrolls to where it goes
+      ctrl('n');
+      await pick('language', 'lang:scheme');
+      type('x'.repeat(3000) + ' y' + '\n'.repeat(200) + 'z');
+      ta().setSelectionRange(0, 0);
+      ta().scrollLeft = 0;
+      key(ta(), 'ArrowRight', { ctrlKey: true });
+      const sideways = ta().scrollLeft;
+      for (let i = 0; i < 200; i++) key(ta(), 'ArrowRight', { ctrlKey: true });
+      ok(sideways > 1000 && ta().scrollLeft === 0 && ta().scrollTop > 1000, 'Ctrl+Right keeps the caret in view (' + sideways + ', ' + ta().scrollTop + ')');
       ctrl('w');
       await sleep(30);
       button('Discard').click();

@@ -14,13 +14,43 @@
 
   function escapeRegExp(s) { return s.replace(/[\\^$.*+?()[\]{}|\/]/g, '\\$&'); }
 
+  // A character of a word, as the source of a regular expression.
+  function wordClass(wordChars, unicode) {
+    var extra = (wordChars || '').replace(/[\\\]\[^-]/g, '\\$&');
+    return '[' + (unicode ? '\\p{L}\\p{M}\\p{N}_'
+                          : '\\w\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u1FFF\\u2C00-\\uD7FF') +
+           extra + ']';
+  }
+
+  // Ctrl+Right and Ctrl+Left: the next or previous start of a word or of a
+  // group of other characters, or end of a line.
+  function wordStop(text, pos, back, wordChars) {
+    var word = wordClass(wordChars, true);
+    if (!back) {
+      var re = text.charAt(pos) === '\n' ? /\n[^\S\n]*/y
+        : new RegExp('(?:' + word + '+|(?:(?!' + word + ')\\S)+|)[^\\S\\n]*', 'uy');
+      re.lastIndex = pos;
+      re.test(text);
+      return re.lastIndex;
+    }
+    var isWord = new RegExp(word, 'u');
+    var before = function (p) { // the character before p, maybe a surrogate pair
+      var two = text.slice(Math.max(0, p - 2), p);
+      return /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(two) ? two : two.slice(-1);
+    };
+    var kind = function (c) { return !c || c === '\n' ? 'end' : /\s/.test(c) ? 'blank' : isWord.test(c) ? 'word' : 'other'; };
+    var p = pos, c = before(p);
+    while (kind(c) === 'blank') { p -= c.length; c = before(p); }
+    var k = kind(c);
+    if (k === 'end') return Math.max(0, p - 1); // the end of the line above
+    while (kind(c) === k) { p -= c.length; c = before(p); }
+    return p;
+  }
+
   // Matches between two characters unless both belong to a word. Around a
   // pattern this finds whole words, and still finds "(define" or "x)".
   function edge(wordChars, unicode) {
-    var extra = (wordChars || '').replace(/[\\\]\[^-]/g, '\\$&');
-    var w = '[' + (unicode ? '\\p{L}\\p{M}\\p{N}_'
-                           : '\\w\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u1FFF\\u2C00-\\uD7FF') +
-            extra + ']';
+    var w = wordClass(wordChars, unicode);
     return '(?:(?<!' + w + ')|(?!' + w + '))';
   }
 
@@ -126,7 +156,7 @@
     return { text: out.join(''), count: count, pos: newPos };
   }
 
-  var api = { escapeRegExp: escapeRegExp, findAll: findAll, replacementAt: replacementAt, replaceAll: replaceAll };
+  var api = { wordStop: wordStop, escapeRegExp: escapeRegExp, findAll: findAll, replacementAt: replacementAt, replaceAll: replaceAll };
 
   if (typeof WorkerGlobalScope !== 'undefined' && global instanceof WorkerGlobalScope) {
     global.onmessage = function (e) {

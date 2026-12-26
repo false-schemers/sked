@@ -107,6 +107,26 @@
     this._expandedCache = new WeakMap();
   }
 
+  // What belongs to a word besides letters, digits and the underscore: the
+  // wordChars of the grammar file, or else the characters that the patterns
+  // accept inside a name, so that a?b is colored as one atom (atomScopes).
+  Grammar.prototype.wordChars = function () {
+    if (typeof this.json.wordChars === 'string') return this.json.wordChars;
+    if (this._wordChars === undefined) {
+      var atoms = this.json.atomScopes || [];
+      this._wordChars = '';
+      for (var c = 33; c < 127; c++) {
+        var ch = String.fromCharCode(c), t = [];
+        if (/\w/.test(ch)) continue;
+        try { t = this.tokenizeLine('a' + ch + 'b', { stack: [] }).tokens; } catch (e) {}
+        if (t.length === 1 && t[0].start === 0 && t[0].end === 3 && atoms.some(function (a) {
+          return ((t[0].scope || '') + '.').indexOf(a + '.') === 0;
+        })) this._wordChars += ch;
+      }
+    }
+    return this._wordChars;
+  };
+
   Grammar.prototype.expand = function (patterns, seen) {
     seen = seen || new Set();
     var cached = this._expandedCache.get(patterns);

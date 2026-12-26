@@ -1045,10 +1045,11 @@
     updateStatus();
   }
 
-  // Scroll the caret of a tab into view (setSelectionRange alone does not).
-  function scrollCaretIntoView(tab) {
+  // Scroll the caret of a tab (or offset pos) into view: setSelectionRange
+  // alone does not.
+  function scrollCaretIntoView(tab, pos) {
     var ta = tab.textarea;
-    var before = ta.value.slice(0, ta.selectionStart);
+    var before = ta.value.slice(0, pos === undefined ? ta.selectionStart : pos);
     var lineStart = before.lastIndexOf('\n') + 1;
     var lineIdx = (before.match(/\n/g) || []).length;
     var lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 18;
@@ -2333,12 +2334,12 @@
   }
 
   // What the bar asks for. Which characters make a word depends on the
-  // language: its grammar file may add some (wordChars).
+  // language: see wordChars() in highlight.js.
   function findQuery(tab) {
     var g = grammarForTab(tab);
     return { needle: document.getElementById('find-text').value, matchCase: settings.findCase,
              wholeWord: settings.findWord, regexp: settings.findRegexp,
-             wordChars: (g && g.json.wordChars) || '' };
+             wordChars: g ? g.wordChars() : '' };
   }
 
   /* Regular expressions run in a worker (ui/search.js) and are stopped after
@@ -2653,7 +2654,42 @@
     if (e.key === 'Tab') {
       e.preventDefault();
       handleTabKey(tab, e.shiftKey);
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.ctrlKey && !e.altKey && !e.metaKey) {
+      moveByWord(tab, e);
+    } else if ((e.key === 'Backspace' || e.key === 'Delete') && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      deleteWord(tab, e);
     }
+  }
+
+  // Ctrl+Backspace and Ctrl+Delete delete as far as Ctrl+Left and Ctrl+Right
+  // go, but from within the indentation only back to the start of the line. A
+  // selection, and words in plain text, are left to the browser.
+  function deleteWord(tab, e) {
+    var g = grammarForTab(tab), ta = tab.textarea, pos = ta.selectionStart;
+    if (!g || pos !== ta.selectionEnd) return;
+    e.preventDefault();
+    var text = ta.value, back = e.key === 'Backspace';
+    var to = Search.wordStop(text, pos, back, g.wordChars());
+    if (back && to < pos - 1 && text.charAt(to) === '\n') to++;
+    if (to === pos) return;
+    ta.setRangeText('', Math.min(pos, to), Math.max(pos, to), 'end');
+    onTabInput(tab); // one undo step
+    scrollCaretIntoView(tab);
+  }
+
+  // Ctrl+Left and Ctrl+Right, with Shift extending the selection: by the words
+  // of the language, as in the find bar. In plain text the browser does it.
+  function moveByWord(tab, e) {
+    var g = grammarForTab(tab), ta = tab.textarea;
+    if (!g) return;
+    e.preventDefault();
+    var back = ta.selectionDirection === 'backward';
+    var fixed = back ? ta.selectionEnd : ta.selectionStart;
+    var to = Search.wordStop(ta.value, back ? ta.selectionStart : ta.selectionEnd, e.key === 'ArrowLeft', g.wordChars());
+    if (!e.shiftKey) fixed = to;
+    ta.setSelectionRange(Math.min(fixed, to), Math.max(fixed, to), to < fixed ? 'backward' : 'forward');
+    scrollCaretIntoView(tab, to);
+    updateStatus();
   }
 
   // Tab: indent selection (or insert spaces without one);

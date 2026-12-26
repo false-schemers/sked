@@ -136,7 +136,11 @@ Sked is a portable text editor prototype:
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
   replacement), all matches marked in pale orange and counted. Words are
   letters, digits and `_`, plus the `wordChars` of the grammar file: in Scheme
-  a whole word is a whole symbol.
+  a whole word is a whole symbol. A grammar file without `wordChars` is asked
+  instead: every character `?` for which `a?b` is colored as one atom
+  (`atomScopes`) counts. `Ctrl+Left` and `Ctrl+Right` (with `Shift`: selecting)
+  move by the same words, `Ctrl+Backspace` and `Ctrl+Delete` delete them; in
+  Plain Text all of these work as in any browser.
 - **Syntax coloring** via a small TextMate-subset engine (`ui/highlight.js`)
   driven by **data-only grammar files** — Scheme (R7RS) is just the first
   grammar; nothing language-specific is hard-wired in the editor.

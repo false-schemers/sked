@@ -179,5 +179,20 @@ check('test.scm char', testText, '#\\newline', 'constant.character.escape.named.
 check('test.scm definition name', testText, 'letrec', 'support.function.newdef.scheme');
 check('test.scm code after block comment is code', testText, 'er-macro-transformer', 'variable.other.scheme');
 
+function checkWords(desc, json, want) {
+  checks++;
+  const got = new Grammar(json).wordChars();
+  const ok = [...got].sort().join('') === [...want].sort().join('');
+  if (!ok) failures++;
+  console.log((ok ? 'ok   ' : 'FAIL ') + desc + (ok ? '' : ': ' + got));
+}
+checkWords('word characters stored in the grammar file', Object.assign({}, grammarJson, { wordChars: '-' }), '-');
+checkWords('or none, if it says so', Object.assign({}, grammarJson, { wordChars: '' }), '');
+// (_ belongs to every word anyway)
+checkWords('without them the patterns tell the same as scheme.json', Object.assign({}, grammarJson, { wordChars: undefined }), grammarJson.wordChars.replace('_', ''));
+const clike = { id: 'c', atomScopes: ['variable.other'], patterns: [{ match: '[A-Za-z_$][\\w$]*', name: 'variable.other.c' }, { match: '[-+.]', name: 'keyword.operator.c' }] };
+checkWords('in a C-like grammar only $ joins words', clike, '$');
+checkWords('no atomScopes, no additions', { id: 'x', patterns: [{ match: '\\S+', name: 'string.x' }] }, '');
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 process.exit(failures ? 1 : 0);
