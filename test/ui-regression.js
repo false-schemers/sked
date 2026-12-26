@@ -270,27 +270,118 @@
     ok(ta().value === 'B\na\nc\nrest' && !dialogs(), 'Ctrl+Alt+G runs the configured command, not Go To Line');
 
     // --- find ---
+    const field = (id, v) => { q(id).value = v; q(id).dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const count = () => q('#find-count').textContent;
+    const sel = () => ta().selectionStart + '-' + ta().selectionEnd;
+    const marks = () => qa('.editor-surface.active .marks mark').length;
+    const alt = k => key(q('#find-text'), k, { altKey: true, code: 'Key' + k.toUpperCase() });
+    const until = async (f, ms) => { for (let t = 0; t < ms && !f(); t += 50) await sleep(50); return f(); };
     newTab('needle x needle y needle');
     ta().setSelectionRange(0, 6);
     ctrl('f');
+    ok(q('#find-text').value === 'needle' && count() === '1 of 3', 'Find starts with the selected text and counts it');
+    ok(marks() === 3 && qa('.marks mark.current').length === 1 && sel() === '0-6', 'all matches are marked, the selection stays');
     key(w, 'F3', { shiftKey: true });
-    ok(ta().selectionStart === 18, 'Find Previous wraps from a match at the start');
-    ta().setSelectionRange(0, 0);
+    ok(sel() === '18-24' && count() === '3 of 3', 'Find Previous wraps from a match at the start');
     key(q('#find-text'), 'Enter');
-    ok(ta().selectionStart === 0 && ta().selectionEnd === 6, 'Enter finds the first match');
-    const again = key(ta(), 'Enter');
-    ok(again.defaultPrevented && ta().selectionStart === 9, 'a second Enter finds the next one instead of typing');
-    ta().setSelectionRange(2, 2);
-    ok(!key(ta(), 'Enter').defaultPrevented, 'Enter types again once the caret was moved');
+    key(q('#find-text'), 'Enter');
+    ok(sel() === '9-15' && d.activeElement === q('#find-text'), 'Enter goes from match to match, staying in the bar');
+    key(q('#find-text'), 'Enter', { shiftKey: true });
+    ok(sel() === '0-6', 'Shift+Enter goes back');
+    alt('a');
+    ok(marks() === 1 && !q('#find-mark').classList.contains('on'), 'without Mark All only the current match is marked');
+    alt('a');
+    ta().focus();
+    ta().setSelectionRange(8, 8);
+    q('#find-text').focus();
+    field('#find-text', 'n');
+    field('#find-text', 'need');
+    ok(sel() === '9-13' && count() === '2 of 3', 'typing finds the first match after the caret');
+    field('#find-text', 'nix');
+    ok(count() === 'No results' && q('.find-field.nomatch') && !marks(), 'no match is reported');
+    field('#find-text', 'NEEDLE');
+    ok(/of 3/.test(count()), 'case is ignored');
+    alt('c');
+    ok(count() === 'No results', 'unless Match Case is on');
+    alt('c');
     ctrl('h');
+    ok(q('#findbar').classList.contains('replace') && q('#find-text').value === 'NEEDLE', 'Ctrl+H adds Replace, keeping the search');
+    q('#find-mode').click();
+    ok(!q('#findbar').classList.contains('replace'), 'the arrow hides it');
+    q('#find-mode').click();
     q('#replace-text').value = 'pin';
     ta().setSelectionRange(0, 6);
     key(q('#replace-text'), 'Enter');
-    key(ta(), 'Enter');
-    key(ta(), 'Enter');
-    ok(ta().value === 'pin x pin y pin' && d.activeElement === q('#find-text'),
-       'Enter replaces match by match, then returns to the find bar');
+    ok(ta().value === 'pin x needle y needle' && sel() === '6-12', 'Replace goes on to the next match');
+    key(q('#replace-text'), 'Enter');
+    key(q('#replace-text'), 'Enter');
+    key(q('#replace-text'), 'Enter');
+    ok(ta().value === 'pin x pin y pin' && count() === 'No results', 'Enter replaces match by match');
+    ta().setSelectionRange(5, 5);
+    field('#find-text', 'PIN');
+    ta().setSelectionRange(5, 5);
+    q('#replace-text').value = 'needle';
+    q('#replace-all').click();
+    ok(ta().value === 'needle x needle y needle' && sel() === '8-8', 'Replace All keeps the caret where it was');
+    ctrl('z');
+    ok(ta().value === 'pin x pin y pin', 'and is undone in one step');
+
+    // regular expressions run in a worker
+    alt('r');
+    type('ab12 cd345\nx6');
+    field('#find-text', '([a-z]+)(\\d+)');
+    ok(await until(() => /of 3/.test(count()), 3000), 'a regular expression finds all matches (' + count() + ')');
+    q('#replace-text').value = '$2$1';
+    q('#replace-all').click();
+    ok(await until(() => ta().value === '12ab 345cd\n6x', 3000), 'groups can be used in the replacement');
+    field('#find-text', '^');
+    await until(() => /2/.test(count()), 3000);
+    ta().setSelectionRange(0, 0);
+    q('#replace-text').value = ';';
+    key(q('#replace-text'), 'Enter');
+    await until(() => sel() === '12-12', 3000);
+    key(q('#replace-text'), 'Enter');
+    ok(await until(() => ta().value === ';12ab 345cd\n;6x', 3000), 'also empty matches are replaced one by one');
+    type('ab 12 cd');
+    ta().setSelectionRange(0, 0);
+    field('#find-text', '[a-z]*');
+    await until(() => /of/.test(count()) && sel() === '0-2', 3000);
+    ok(qa('.marks mark').map(m => m.textContent).join() === 'ab,cd', 'empty matches are not marked');
+    key(q('#find-text'), 'Enter');
+    ok(q('.marks mark.current.empty') && marks() === 3, 'except the current one');
+    field('#find-text', '(');
+    ok(await until(() => q('.find-field.nomatch') && !/\d|No/.test(count()), 3000), 'an invalid one is explained (' + count() + ')');
+    if (w.Worker) {
+      type('a'.repeat(40));
+      field('#find-text', '(a+)+b');
+      const t0 = Date.now();
+      await sleep(300);
+      ok(Date.now() - t0 < 1000, 'a runaway expression does not block the editor');
+      ok(await until(() => /too long/.test(count()), 5000), 'and is stopped');
+      field('#find-text', 'a+');
+      ok(await until(() => count() === '1 of 1', 3000), 'the next one works again');
+    }
+    alt('r');
+
+    // words
+    alt('w');
+    type('list list-x (list) alist');
+    field('#find-text', 'list');
+    ok(/of 3/.test(count()), 'whole words in Plain Text (' + count() + ')');
+    await pick('language', 'lang:scheme');
+    ok(await until(() => /2/.test(count()), 2000), 'in Scheme only whole symbols (' + count() + ')');
+    await sleep(100);
+    const conf = (await api('config')).settings;
+    ok(conf.findWord === 'true' && conf.findCase === 'false' && conf.findMarkAll === 'true', 'the options are remembered');
+    alt('w');
+    ctrl('n');
+    await sleep(150);
+    ok(count() === 'No results' && !marks(), 'another tab is searched anew');
+    ctrl('w');
+    await sleep(150);
+    ok(marks() === 4, 'and the first one again on return');
     key(q('#find-text'), 'Escape');
+    ok(!q('#findbar').classList.contains('visible') && !marks() && d.activeElement === ta(), 'Escape closes the bar and removes the marks');
 
     // --- only changed lines are redrawn, with the same result as a full redraw ---
     const scheme = async v => {
@@ -380,6 +471,46 @@
         seen.push(offsets().join(','));
       }
       ok(seen.every(s => s === '0,0,0'), 'colored text and line numbers follow the textarea (' + seen.join(' | ') + ')');
+
+      // the marks lie exactly behind the found text
+      const markGap = () => { // largest distance, compared with a copy of the text drawn by the browser
+        const m = q('.editor-surface.active .marks mark.current');
+        if (!m) return 'none';
+        const row = lineStart => q('.editor-surface.active pre .l:nth-child(' + lineStart + ')');
+        const line = ta().value.slice(0, ta().selectionStart).split('\n').length;
+        const col = ta().selectionStart - (ta().value.lastIndexOf('\n', ta().selectionStart - 1) + 1);
+        const walk = d.createTreeWalker(row(line), 4);
+        let n = walk.nextNode(), left = col;
+        while (left >= n.length) { left -= n.length; n = walk.nextNode(); }
+        const r = d.createRange();
+        r.setStart(n, left); r.setEnd(n, left + 1);
+        const A = r.getBoundingClientRect(), B = m.getClientRects()[0];
+        return Math.round(Math.max(Math.abs(A.left - B.left), Math.abs(A.top - B.top)));
+      };
+      const gaps = [];
+      type(('(define x "' + 'y '.repeat(150) + '")\t(find me)\n').repeat(900));
+      await sleep(200);
+      ctrl('f');
+      field('#find-text', 'find me');
+      const drawn = marks();
+      for (const step of [1, 1, 400, 498]) {
+        for (let i = 0; i < step; i++) key(q('#find-text'), 'Enter');
+        await frames();
+        gaps.push(markGap());
+      }
+      ta().scrollTop = 300 * 19;
+      await frames();
+      await sleep(100);
+      ok(marks() > 5 && drawn < 400, 'marks follow scrolling, only near the visible lines (' + drawn + ', ' + marks() + ')');
+      await menu('format', 'wrap');
+      for (const step of [1, 300]) {
+        for (let i = 0; i < step; i++) key(q('#find-text'), 'Enter');
+        await frames();
+        gaps.push(markGap());
+      }
+      await menu('format', 'wrap');
+      ok(gaps.every(g => g === 0 || g === 1), 'marks lie behind the found text, also with word wrap (' + gaps + ')');
+      key(q('#find-text'), 'Escape');
 
       // pinch gesture
       const wheel = (dy, o) => {

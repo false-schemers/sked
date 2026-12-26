@@ -181,17 +181,41 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 
 /* --- find/replace bar --- */
 #findbar {
-  display: none; align-items: center; gap: 6px; padding: 4px 8px;
+  display: none; padding: 5px 8px; gap: 5px 6px; align-items: center;
+  grid-template-columns: auto minmax(90px, 480px) minmax(225px, 1fr);
   background: var(--ui-bg); border-bottom: 1px solid var(--ui-border);
-  flex: 0 0 auto; flex-wrap: wrap;
+  flex: 0 0 auto; user-select: none;
 }
-#findbar.visible { display: flex; }
-#findbar input[type=text] {
-  font: inherit; padding: 2px 5px; border: 1px solid var(--ui-border); width: 180px;
+#findbar.visible { display: grid; }
+#findbar:not(.replace) .find-replace { display: none; }
+#findbar button {
+  display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 24px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: inherit; cursor: pointer;
 }
-#findbar button { font: inherit; padding: 2px 8px; }
-#findbar label { user-select: none; }
-#findbar .nomatch { background: #ffd0d0; }
+#findbar button:hover { background: rgba(128, 128, 128, .25); }
+#findbar button.on { background: rgba(0, 120, 215, .18); border-color: var(--ui-accent); }
+#findbar button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -1px; }
+#findbar #find-mode { width: 18px; height: 100%; }
+#findbar.replace #find-mode { grid-row: 1 / span 2; }
+#findbar.replace #find-mode svg { transform: rotate(90deg); }
+#find-mark .hl { fill: #ffc266; stroke: none; }
+.find-field {
+  display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 2px; min-width: 0;
+  background: var(--ui-active); border: 1px solid var(--ui-border); border-radius: 4px;
+}
+.find-field:focus-within { border-color: var(--ui-accent); }
+.find-field input {
+  flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 5px; border: 0; outline: none;
+  background: transparent; color: inherit; font: 13px var(--editor-font);
+}
+.find-field.nomatch { background: #ffd9d9; border-color: #d66; }
+.find-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.find-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--ui-border); }
+#find-count {
+  flex: 1 1 auto; min-width: 0; padding: 0 6px; font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 
 /* --- editor area --- */
 #editors {
@@ -234,7 +258,7 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .gutter .gl { overflow: hidden; }
 .gutter.hidden { display: none; }
 .code-wrap { position: relative; flex: 1 1 auto; min-width: 0; }
-.code-wrap pre, .code-wrap textarea {
+.code-wrap pre, .code-wrap textarea, .code-wrap .marks {
   position: absolute; inset: 0; margin: 0; border: 0; outline: none;
   padding: 4px 8px;
   font-family: var(--editor-font); font-size: var(--editor-font-size);
@@ -249,9 +273,19 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 /* exact integer-height rows in the highlight layer (no-wrap mode) */
 .code-wrap pre .l { height: var(--editor-line-height); }
 .code-wrap.wrap pre .l { height: auto; }
-.code-wrap.wrap pre, .code-wrap.wrap textarea {
+.code-wrap.wrap pre, .code-wrap.wrap textarea, .code-wrap.wrap .marks {
   white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
 }
+/* the matches of the find bar, below the text: copies of the visible lines
+   that have any, themselves invisible (drawMarks() in app.js) */
+.code-wrap .marks {
+  z-index: 0; pointer-events: none; overflow: hidden; color: transparent; user-select: none;
+}
+.marks-rows { position: relative; }
+.marks-rows div { position: absolute; left: 0; right: 0; }
+.marks mark { color: transparent; background: #ffdca8; border-radius: 2px; }
+.marks mark.current { background: #ffa940; }
+.marks mark.empty { box-shadow: 0 0 0 1px #ffa940; }
 .code-wrap pre {
   z-index: 1; pointer-events: none; overflow: hidden;
   /* The textarea can scroll further than its plain content height: Chromium
@@ -274,7 +308,7 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 .code-wrap.plain pre { display: none; }
 /* ...except for word wrap, where it measures the row heights unseen */
 .code-wrap.plain.wrap pre { display: block; visibility: hidden; }
-.code-wrap.plain textarea { color: inherit; background: #fff; }
+.code-wrap.plain textarea { color: inherit; }
 .code-wrap.plain textarea::selection { background: #0078d7; color: #fff; }
 body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #fff; }
 
@@ -289,7 +323,7 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
 @supports (animation-timeline: --x) and (timeline-scope: --x) {
   .editor-surface { timeline-scope: --sked-y, --sked-x; }
   .code-wrap textarea { scroll-timeline: --sked-y block, --sked-x inline; }
-  .code-wrap pre code {
+  .code-wrap pre code, .marks-rows {
     animation: sked-scroll-y linear both, sked-scroll-x linear both;
     animation-timeline: --sked-y, --sked-x;
     animation-range: 0px 10000000px;
@@ -349,8 +383,9 @@ body.dark .tab .close { color: #aaa; }
 body.dark .tab .close:hover { background: #555; color: #fff; }
 body.dark #newtab { background: #3a3a3a; color: #ddd; }
 body.dark #newtab:hover { background: #4a4a4a; }
-body.dark #findbar input[type=text] { background: #333; color: #ddd; border-color: #555; }
-body.dark .code-wrap.plain textarea { background: #1e1e1e; }
+body.dark .find-field.nomatch { background: #5a2a2a; border-color: #a55; }
+body.dark .marks mark { background: #6b4a1c; }
+body.dark .marks mark.current { background: #a86a12; }
 body.dark .code-wrap textarea { caret-color: #fff; }
 
 /* simple modal-ish prompt replacement is not needed; we use native prompt() */

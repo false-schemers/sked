@@ -98,15 +98,30 @@
     <button id="newtab" type="button" title="New tab (Ctrl+N)">+</button>
   </div>
 
+  <!-- find and replace: app.js; icons are drawn, fonts differ too much -->
   <div id="findbar">
-    <input type="text" id="find-text" placeholder="Find">
-    <input type="text" id="replace-text" placeholder="Replace with" style="display:none">
-    <label><input type="checkbox" id="find-case"> Match case</label>
-    <button type="button" id="find-next">Find Next</button>
-    <button type="button" id="find-prev">Find Prev</button>
-    <button type="button" id="replace-one" style="display:none">Replace</button>
-    <button type="button" id="replace-all" style="display:none">Replace All</button>
-    <button type="button" id="find-close">✕</button>
+    <button type="button" id="find-mode" title="Show or hide Replace (Ctrl+H, Ctrl+F)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></button>
+    <div class="find-field">
+      <input type="text" id="find-text" placeholder="Search…" aria-label="Search" spellcheck="false" autocomplete="off">
+      <button type="button" id="find-case" title="Match case (Alt+C)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12L4.7 3.5 8 12M2.6 9.2h4.2M14 7v5"/><circle cx="11.8" cy="9.6" r="2.2"/></svg></button>
+      <button type="button" id="find-word" title="Whole word (Alt+W)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.6 5.3v5M9.4 2.5v7.8M1.5 11.8v1.7h13v-1.7"/><circle cx="4.4" cy="7.9" r="2.2"/><circle cx="11.6" cy="7.9" r="2.2"/></svg></button>
+      <button type="button" id="find-regexp" title="Regular expression (Alt+R)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.6" cy="12" r=".9" fill="currentColor"/><path d="M10 2.5v7M7 4.2l6 3.6M13 4.2L7 7.8"/></svg></button>
+    </div>
+    <div class="find-tools">
+      <button type="button" id="find-mark" title="Mark all matches (Alt+A)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect class="hl" x="4.5" y="5.6" width="8" height="4.8" rx="1"/><path d="M2 3h12M2 8h1M6 8h5M14 8h0M2 13h9"/></svg></button>
+      <span class="find-sep"></span>
+      <button type="button" id="find-prev" title="Previous match (Shift+F3)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M4 7l4-4 4 4"/></svg></button>
+      <button type="button" id="find-next" title="Next match (F3)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v10M4 9l4 4 4-4"/></svg></button>
+      <span id="find-count" aria-live="polite"></span>
+      <button type="button" id="find-close" title="Close (Esc)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="find-field find-replace">
+      <input type="text" id="replace-text" placeholder="Replace with…" aria-label="Replace with" spellcheck="false" autocomplete="off">
+    </div>
+    <div class="find-tools find-replace">
+      <button type="button" id="replace-one" title="Replace (Enter)"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1" fill="currentColor"/><path d="M8 4.5H4.5v2.7M3 5.8l1.5 1.5L6 5.8"/></svg></button>
+      <button type="button" id="replace-all" title="Replace all"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1" fill="currentColor"/><rect x="9" y="9" width="5" height="5" rx="1" fill="currentColor"/><path d="M8 4.5H4.5v2.7M3 5.8l1.5 1.5L6 5.8"/></svg></button>
+    </div>
   </div>
 
   <div id="editors">
@@ -164,6 +179,7 @@
        because of the <base> element above; 404 in plain browsers is harmless -->
   <script src="/webui.js"></script>
   <script src="highlight.js"></script>
+  <script src="search.js"></script>
   <script src="bridge.js"></script>
   <script src="app.js"></script>
 </body>

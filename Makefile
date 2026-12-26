@@ -82,6 +82,7 @@ run: $(TARGET)
 
 test:
 	node test/run-tests.js
+	node test/search-test.js
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) -o $(BUILDDIR)/config-test test/config-test.c src/config.c
 	./$(BUILDDIR)/config-test

@@ -35,7 +35,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   window.confirm = m => true;
   window.prompt = m => '2';
 
-  for (const f of ['ui/highlight.js', 'ui/bridge.js', 'ui/app.js']) {
+  for (const f of ['ui/highlight.js', 'ui/search.js', 'ui/bridge.js', 'ui/app.js']) {
     window.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
   }
   await sleep(800); // let async startup (fetch grammars/themes) finish
@@ -864,7 +864,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const w2 = dom2.window;
   w2.fetch = window.fetch; w2.TextDecoder = TextDecoder; w2.TextEncoder = TextEncoder;
   w2.alert = () => {}; w2.confirm = () => true; w2.prompt = () => '2'; w2.close = () => {};
-  for (const f of ['ui/highlight.js', 'ui/bridge.js', 'ui/app.js']) w2.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  for (const f of ['ui/highlight.js', 'ui/search.js', 'ui/bridge.js', 'ui/app.js']) w2.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
   await sleep(1000);
   const d2 = w2.document;
   ok(d2.querySelectorAll('.tab').length === 1, 'second launch opens exactly the recovered buffer');
@@ -1044,7 +1044,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const d = new JSDOM(html, { url: 'http://localhost:8080/ui/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
       const w = d.window;
       w.fetch = window.fetch; w.TextDecoder = TextDecoder; w.TextEncoder = TextEncoder; w.close = () => {};
-      for (const f of ['ui/highlight.js', 'ui/bridge.js', 'ui/app.js']) w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+      for (const f of ['ui/highlight.js', 'ui/search.js', 'ui/bridge.js', 'ui/app.js']) w.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
       await sleep(1000);
       return w;
     }

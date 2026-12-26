@@ -88,6 +88,7 @@ FORCE:
 
 test: FORCE
 	node test\run-tests.js
+	node test\search-test.js
 	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
 	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config-test.obj" /c test\config-test.c
 	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config.obj" /c src\config.c

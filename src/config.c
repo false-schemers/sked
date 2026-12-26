@@ -151,6 +151,8 @@ static void save(void) {
           "#   wordWrap     true | false\n"
           "#   lineNumbers  true | false\n"
           "#   statusBar    true | false\n"
+          "#   findCase, findWord, findRegexp, findMarkAll\n"
+          "#                options of the find bar, true | false\n"
           "#   selectionEmbellishment  true | false (allow the browser's\n"
           "#                selection popups, e.g. Rewrite with Copilot)\n"
           "#   selectionTimeout  seconds a run command may take before it is\n"

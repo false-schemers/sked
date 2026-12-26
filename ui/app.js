@@ -33,10 +33,23 @@
     selectionEmbellishment: false,
     selectionTimeout: 20,
     selectionOutputLimit: 1048576,
-    indentSize: 2
+    indentSize: 2,
+    findCase: false,
+    findWord: false,
+    findRegexp: false,
+    findMarkAll: true
   };
   var INDENT_SIZES = [1, 2, 4, 8]; // what indentSize can be
-  var findState = { visible: false, withReplace: false };
+  var findState = {
+    visible: false,
+    results: null, // of the last search: { key, text, starts, ends, error }
+    job: null,     // a search running in the worker
+    worker: null,  // an idle one, ready for the next search
+    timer: null,   // search again soon...
+    typing: false, // ...because of typing in the bar (or a changed text)
+    origin: 0,     // where searching starts while the user types
+    placed: 0      // where a search has put the caret since
+  };
 
   var EMPTY_STATE = { stack: [] };
 
@@ -87,7 +100,8 @@
       return isNaN(l) ? undefined : Math.max(0, Math.min(1073741824, l));
     }
     if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
-        key === 'selectionEmbellishment') {
+        key === 'selectionEmbellishment' || key === 'findCase' || key === 'findWord' ||
+        key === 'findRegexp' || key === 'findMarkAll') {
       if (raw === 'true' || raw === '1') return true;
       if (raw === 'false' || raw === '0') return false;
       return undefined;
@@ -323,11 +337,17 @@
     var pre = document.createElement('pre');
     var code = document.createElement('code');
     pre.appendChild(code);
+    var marks = document.createElement('div');
+    marks.className = 'marks';
+    var marksRows = document.createElement('div');
+    marksRows.className = 'marks-rows';
+    marks.appendChild(marksRows);
     var ta = document.createElement('textarea');
     ta.spellcheck = false;
     ta.setAttribute('autocomplete', 'off');
     ta.setAttribute('autocapitalize', 'off');
     ta.setAttribute('wrap', 'off');
+    wrapEl.appendChild(marks);
     wrapEl.appendChild(pre);
     wrapEl.appendChild(ta);
     surface.appendChild(gutter);
@@ -340,6 +360,8 @@
     tab.wrapEl = wrapEl;
     tab.pre = pre;
     tab.codeEl = code;
+    tab.marks = marks;
+    tab.marksRows = marksRows;
     tab.textarea = ta;
     ta.value = opts.text || '';
     ta.setSelectionRange(0, 0); // Notepad opens with the caret at the top
@@ -348,10 +370,9 @@
 
     // --- events ---
     ta.addEventListener('input', function (e) { onTabInput(tab, e); });
-    ta.addEventListener('scroll', function () { syncScroll(tab); });
+    ta.addEventListener('scroll', function () { syncScroll(tab); marksScrolled(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
-    ta.addEventListener('mousedown', function () { tab.findEnter = null; });
     ta.addEventListener('click', updateStatus);
     ta.addEventListener('keyup', updateStatus);
 
@@ -1196,9 +1217,11 @@
 
   function syncScroll(tab) {
     if (CSS_SCROLL_SYNC) return;
-    tab.pre.scrollTop = tab.textarea.scrollTop;
-    tab.pre.scrollLeft = tab.textarea.scrollLeft;
-    tab.gutter.scrollTop = tab.textarea.scrollTop;
+    // moved, not scrolled: unlike the textarea these layers have no scrollbars,
+    // so they could not scroll quite as far
+    var x = -tab.textarea.scrollLeft, y = -tab.textarea.scrollTop;
+    tab.codeEl.style.transform = tab.marksRows.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    tab.gutterRows.style.transform = 'translate(0,' + y + 'px)';
   }
 
   function onTabInput(tab, e) {
@@ -1243,6 +1266,7 @@
     if (tab.wrapEl.classList.contains('plain')) renderPlainRows(tab, tab.textarea.value);
     syncScrollPad(tab);
     updateGutter(tab);
+    drawMarks(tab);
   }
 
   // In word-wrap mode the textarea shows a classic scrollbar which narrows its
@@ -1252,7 +1276,7 @@
     var ta = tab.textarea;
     var sbw = ta.offsetWidth - ta.clientWidth;
     if (sbw < 0) sbw = 0;
-    tab.pre.style.paddingRight = (8 + sbw) + 'px';
+    tab.pre.style.paddingRight = tab.marks.style.paddingRight = (8 + sbw) + 'px';
   }
 
   function applyFontSize() {
@@ -1466,6 +1490,7 @@
     var tab = activeTab;
     document.getElementById('statusbar').classList.toggle('no-tab', !tab);
     document.getElementById('welcome').hidden = !!tab;
+    updateFind();
     if (!tab) {
       var ids = ['st-pos', 'st-len', 'st-lang', 'st-eol', 'st-enc'];
       for (var i = 0; i < ids.length; i++) document.getElementById(ids[i]).textContent = '';
@@ -1742,118 +1767,309 @@
 
   /* ================= find & replace ================= */
 
+  // Ctrl+F and Ctrl+H; also switches the open bar between the two.
   function openFind(withReplace) {
-    findState.visible = true;
-    findState.withReplace = withReplace;
+    var tab = activeTab;
+    if (!tab) return;
     var bar = document.getElementById('findbar');
-    bar.classList.add('visible');
-    document.getElementById('replace-text').style.display = withReplace ? '' : 'none';
-    document.getElementById('replace-one').style.display = withReplace ? '' : 'none';
-    document.getElementById('replace-all').style.display = withReplace ? '' : 'none';
-    var ta = activeTab && activeTab.textarea;
-    var sel = ta ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
-    if (sel && sel.indexOf('\n') === -1) document.getElementById('find-text').value = sel;
     var input = document.getElementById('find-text');
+    var ta = tab.textarea;
+    if (!findState.visible || document.activeElement === ta) {
+      findState.origin = findState.placed = ta.selectionStart;
+      // search for the selected text, unless it is what was found last
+      var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+      if (sel && sel.indexOf('\n') === -1 && currentMatch(tab) === -1) {
+        input.value = settings.findRegexp ? Search.escapeRegExp(sel) : sel;
+      }
+    }
+    findState.visible = true;
+    bar.classList.add('visible');
+    bar.classList.toggle('replace', withReplace);
     input.focus(); input.select();
+    refreshFind(false);
   }
 
   function closeFind() {
     findState.visible = false;
+    clearTimeout(findState.timer);
+    findState.timer = null;
     document.getElementById('findbar').classList.remove('visible');
+    tabs.forEach(drawMarks);
     if (activeTab) activeTab.textarea.focus();
   }
 
-  // Enter in the find bar moves the focus to the match (an unfocused textarea
-  // does not show its selection). Until the user does anything else, further
-  // Enters repeat the command instead of replacing the match by a newline.
-  function findByEnter(action) {
-    var tab = activeTab;
-    if (!tab) return;
-    tab.findEnter = null;
-    if (!action()) return; // no match: the focus stays in the find bar
-    tab.findEnter = { s: tab.textarea.selectionStart, e: tab.textarea.selectionEnd,
-                      action: action };
+  // What the bar asks for. Which characters make a word depends on the
+  // language: its grammar file may add some (wordChars).
+  function findQuery(tab) {
+    var g = grammarForTab(tab);
+    return { needle: document.getElementById('find-text').value, matchCase: settings.findCase,
+             wholeWord: settings.findWord, regexp: settings.findRegexp,
+             wordChars: (g && g.json.wordChars) || '' };
   }
 
-  // Returns true when there was a match (now selected).
-  function findNext(backwards) {
-    var tab = activeTab;
-    if (!tab) return;
-    var needle = document.getElementById('find-text').value;
-    if (!needle) return;
-    var matchCase = document.getElementById('find-case').checked;
-    var hay = tab.textarea.value;
-    var hayCmp = matchCase ? hay : hay.toLowerCase();
-    var needleCmp = matchCase ? needle : needle.toLowerCase();
-    var ta = tab.textarea;
-    var found = -1;
-    if (!backwards) {
-      found = hayCmp.indexOf(needleCmp, ta.selectionEnd);
-      if (found === -1) found = hayCmp.indexOf(needleCmp, 0); // wrap
-    } else {
-      if (ta.selectionStart > 0) found = hayCmp.lastIndexOf(needleCmp, ta.selectionStart - 1);
-      if (found === -1) found = hayCmp.lastIndexOf(needleCmp);
+  /* Regular expressions run in a worker (ui/search.js) and are stopped after
+     FIND_TIME_LIMIT_MS: some take practically forever. Everything else, and
+     browsers without workers, get the result at once. */
+  var FIND_TIME_LIMIT_MS = 2000;
+  var workersFail = !window.Worker;
+
+  function stopSearch() {
+    var job = findState.job;
+    if (!job) return;
+    clearTimeout(job.timer);
+    job.worker.terminate();
+    findState.job = null;
+  }
+
+  // Runs message {op, query, text, ...} and calls done(result). Only one
+  // search runs at a time: a new one replaces it.
+  function runSearch(message, done) {
+    stopSearch();
+    function here() {
+      done(message.op === 'replace' ? Search.replaceAll(message.query, message.text, message.template, message.pos)
+                                    : Search.findAll(message.query, message.text));
     }
-    var input = document.getElementById('find-text');
-    if (found === -1) {
-      input.classList.add('nomatch');
-      setMessage('Cannot find "' + needle + '"');
-      return false;
+    if (!message.query.regexp || workersFail) { here(); return; }
+    var worker = findState.worker;
+    findState.worker = null;
+    try {
+      if (!worker) worker = new Worker(rootUrl('ui/search.js'));
+    } catch (e) { workersFail = true; here(); return; }
+    var job = findState.job = { worker: worker };
+    job.timer = setTimeout(function () {
+      stopSearch();
+      done({ error: 'Takes too long, stopped' });
+    }, FIND_TIME_LIMIT_MS);
+    worker.onmessage = function (e) {
+      clearTimeout(job.timer);
+      findState.job = null;
+      findState.worker = worker;
+      done(e.data);
+    };
+    worker.onerror = function () { stopSearch(); workersFail = true; here(); };
+    worker.postMessage(message);
+  }
+
+  function resultsFor(tab, key) {
+    var r = findState.results;
+    return r && r.key === key && r.text === tab.textarea.value ? r : null;
+  }
+
+  // Calls done(results) for the bar's query and the tab's current text.
+  function withResults(tab, done) {
+    var query = findQuery(tab), key = JSON.stringify(query);
+    var known = resultsFor(tab, key);
+    if (known) { done(known); return; }
+    var job = findState.job, text = tab.textarea.value;
+    if (job && job.key === key && job.text === text) { job.waiting.push(done); return; }
+    var waiting = [done];
+    runSearch({ op: 'find', query: query, text: text }, function (r) {
+      if (!r.starts) r.starts = r.ends = [];
+      r.key = key;
+      r.text = text;
+      findState.results = r;
+      waiting.forEach(function (fn) { fn(r); });
+    });
+    job = findState.job;
+    if (job) { job.key = key; job.text = text; job.waiting = waiting; }
+  }
+
+  // Index of the first match that starts at pos or later (or: ends after pos).
+  function firstMatch(list, pos) {
+    var lo = 0, hi = list.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (list[mid] < pos) lo = mid + 1; else hi = mid;
     }
-    input.classList.remove('nomatch');
-    ta.focus();
-    ta.setSelectionRange(found, found + needle.length);
+    return lo;
+  }
+
+  // Index of the match that is selected, or -1.
+  function currentMatch(tab) {
+    var r = findState.results, ta = tab.textarea;
+    if (!r || r.text !== ta.value) return -1;
+    var i = firstMatch(r.starts, ta.selectionStart);
+    return r.starts[i] === ta.selectionStart && r.ends[i] === ta.selectionEnd ? i : -1;
+  }
+
+  function selectMatch(tab, r, i) {
+    tab.textarea.setSelectionRange(r.starts[i], r.ends[i]);
+    findState.placed = r.starts[i];
     scrollCaretIntoView(tab);
     updateStatus();
-    return true;
   }
 
+  // Search again; jump: select the first match from where the user started.
+  function refreshFind(jump) {
+    clearTimeout(findState.timer);
+    findState.timer = null;
+    var tab = activeTab;
+    if (!findState.visible || !tab) return;
+    withResults(tab, function (r) {
+      if (tab !== activeTab || r.text !== tab.textarea.value) return;
+      var pos = tab.textarea.selectionStart;
+      if (pos !== findState.placed) findState.origin = findState.placed = pos; // moved by the user
+      if (jump && r.starts.length) {
+        var i = firstMatch(r.starts, findState.origin);
+        selectMatch(tab, r, i < r.starts.length ? i : 0);
+      } else {
+        showFind(tab);
+      }
+    });
+  }
+
+  // Called by updateStatus(), that is after everything that changes the text,
+  // the caret, the language or the active tab.
+  function updateFind() {
+    if (!findState.visible) return;
+    var tab = activeTab;
+    if (!tab) { closeFind(); return; }
+    if (resultsFor(tab, JSON.stringify(findQuery(tab)))) { showFind(tab); return; }
+    if (findState.timer && findState.typing) return;
+    clearTimeout(findState.timer);
+    findState.typing = false;
+    findState.timer = setTimeout(refreshFind, tab.textarea.value.length > 300000 ? 300 : 60, false);
+  }
+
+  // Show the results: count, color of the field and marks.
+  function showFind(tab) {
+    var r = findState.results, n = r.starts.length;
+    var needle = document.getElementById('find-text').value;
+    var cur = currentMatch(tab);
+    var count = document.getElementById('find-count');
+    count.textContent = !needle ? '' : r.error ? r.error : !n ? 'No results'
+      : cur === -1 ? n + ' found' : (cur + 1) + ' of ' + n;
+    count.title = r.error || '';
+    document.getElementById('find-text').parentNode.classList.toggle('nomatch', !!needle && !n);
+    drawMarks(tab);
+  }
+
+  // Mark the matches behind the text: all of them in pale orange (if wanted),
+  // the selected one darker, since a selection does not show while the
+  // keyboard is in the find bar. Only the lines on the screen and a screenful
+  // around them are drawn, however long the text is.
+  function drawMarks(tab) {
+    var r = findState.results, ta = tab.textarea;
+    tab.marksDrawn = null;
+    if (!findState.visible || tab !== activeTab || !r || !r.starts.length) {
+      if (tab.marksRows.firstChild) tab.marksRows.textContent = '';
+      return;
+    }
+    if (r.text !== ta.value) return; // the next search is on its way
+    var starts = lineStarts(r.text), n = starts.length;
+    var lh = Math.round(settings.fontSize * 1.35);
+    var rows = settings.wordWrap ? tab.codeEl.children : null; // measured there
+    if (rows && rows.length !== n) { tab.marksRows.textContent = ''; return; }
+    var top = function (i) { return rows ? rows[i].offsetTop - rows[0].offsetTop : i * lh; };
+    var lineAtY = function (y) {
+      if (!rows) return Math.max(0, Math.min(n - 1, Math.floor(y / lh)));
+      var lo = 0, hi = n - 1;
+      while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (top(mid) <= y) lo = mid; else hi = mid - 1; }
+      return lo;
+    };
+    var h = ta.clientHeight;
+    var first = lineAtY(ta.scrollTop - h), last = lineAtY(ta.scrollTop + 2 * h);
+    tab.marksDrawn = { top: first ? ta.scrollTop - h : -1, bottom: last < n - 1 ? ta.scrollTop + 2 * h : Infinity };
+    var cur = currentMatch(tab), html = '', k = firstMatch(r.ends, starts[first]);
+    for (var line = first; line <= last && k < r.starts.length; line++) {
+      var from = starts[line], end = line + 1 < n ? starts[line + 1] - 1 : r.text.length;
+      var row = '', pos = from;
+      for (; k < r.starts.length && r.starts[k] <= end; k++) {
+        var s = Math.max(from, r.starts[k]), e = Math.min(end, r.ends[k]);
+        var empty = r.starts[k] === r.ends[k];
+        // [a-z]* also matches the nothing between all other characters: such
+        // an empty match shows, as a thin line, only while it is the current one
+        if (k === cur ? e > s || empty : e > s && settings.findMarkAll) {
+          row += Highlight.escapeHtml(r.text.slice(pos, s)) + '<mark' +
+                 (k === cur ? ' class="current' + (empty ? ' empty' : '') + '"' : '') +
+                 '>' + Highlight.escapeHtml(r.text.slice(s, e)) + '</mark>';
+          pos = e;
+        }
+        if (r.ends[k] > end) break; // goes on in the next line
+      }
+      // wrapping depends on the whole line
+      if (row) html += '<div style="top:' + top(line) + 'px">' + row + (rows ? Highlight.escapeHtml(r.text.slice(pos, end)) : '') + '</div>';
+    }
+    tab.marksRows.innerHTML = html;
+  }
+
+  function marksScrolled(tab) {
+    var d = tab.marksDrawn, ta = tab.textarea;
+    if (d && (ta.scrollTop < d.top + ta.clientHeight / 2 || ta.scrollTop + ta.clientHeight * 1.5 > d.bottom)) drawMarks(tab);
+  }
+
+  // Select the next or previous match. skipEmpty: not an empty one at the
+  // caret, which a replacement has just dealt with.
+  function findNext(backwards, skipEmpty) {
+    var tab = activeTab;
+    var needle = document.getElementById('find-text').value;
+    if (!tab || !needle) return;
+    withResults(tab, function (r) {
+      var ta = tab.textarea;
+      if (tab !== activeTab || r.text !== ta.value) return;
+      var n = r.starts.length;
+      if (!n) {
+        if (findState.visible) showFind(tab);
+        else setMessage(r.error || 'Cannot find "' + needle + '"');
+        return;
+      }
+      var i = currentMatch(tab);
+      if (backwards) i = (i !== -1 ? i : firstMatch(r.starts, ta.selectionStart)) - 1;
+      else if (i !== -1 && !skipEmpty) i++;
+      else {
+        i = firstMatch(r.starts, ta.selectionEnd);
+        if (skipEmpty && r.starts[i] === ta.selectionEnd && r.ends[i] === ta.selectionEnd) i++;
+      }
+      i = (i + n) % n;
+      findState.origin = r.starts[i];
+      selectMatch(tab, r, i);
+    });
+  }
+
+  // Replace the selected match and go to the next; select one first if none is.
   function replaceOne() {
     var tab = activeTab;
     if (!tab) return;
-    var ta = tab.textarea;
-    var needle = document.getElementById('find-text').value;
-    var repl = document.getElementById('replace-text').value;
-    if (!needle) return;
-    var sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
-    var matchCase = document.getElementById('find-case').checked;
-    var isMatch = matchCase ? sel === needle : sel.toLowerCase() === needle.toLowerCase();
-    if (isMatch) {
-      ta.setRangeText(repl, ta.selectionStart, ta.selectionEnd, 'end');
+    withResults(tab, function (r) {
+      var ta = tab.textarea;
+      if (tab !== activeTab || r.text !== ta.value) return;
+      var i = currentMatch(tab);
+      var text = i === -1 ? null : Search.replacementAt(findQuery(tab), r.text,
+        document.getElementById('replace-text').value, r.starts[i]);
+      if (text === null) { findNext(false); return; }
+      ta.setRangeText(text, r.starts[i], r.ends[i], 'end');
       onTabInput(tab);
-    }
-    return findNext(false);
+      findNext(false, true);
+    });
   }
 
   function replaceAll() {
     var tab = activeTab;
     if (!tab) return;
-    var needle = document.getElementById('find-text').value;
-    var repl = document.getElementById('replace-text').value;
-    if (!needle) return;
-    var matchCase = document.getElementById('find-case').checked;
-    var flags = matchCase ? 'g' : 'gi';
-    var re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
-    var count = 0;
-    var ta = tab.textarea;
-    ta.value = ta.value.replace(re, function () { count++; return repl; });
-    onTabInput(tab);
-    setMessage('Replaced ' + count + ' occurrence' + (count === 1 ? '' : 's'));
+    var ta = tab.textarea, text = ta.value, query = findQuery(tab);
+    if (!query.needle) return;
+    runSearch({ op: 'replace', query: query, text: text, pos: ta.selectionStart,
+                template: document.getElementById('replace-text').value }, function (r) {
+      if (ta.value !== text || tabs.indexOf(tab) === -1) return;
+      if (r.error) { setMessage(r.error); return; }
+      if (r.count) {
+        var top = ta.scrollTop, left = ta.scrollLeft;
+        ta.value = r.text;
+        ta.setSelectionRange(r.pos, r.pos); // the caret and the view stay where they were
+        ta.scrollTop = top;
+        ta.scrollLeft = left;
+        onTabInput(tab);
+      }
+      setMessage('Replaced ' + r.count + ' occurrence' + (r.count === 1 ? '' : 's'));
+    });
   }
 
   /* ================= editor key handling ================= */
 
   function onEditorKeydown(e, tab) {
-    var fe = tab.findEnter;
-    if (e.key !== 'Shift') tab.findEnter = null;
     if (e.key === 'Tab') {
       e.preventDefault();
       handleTabKey(tab, e.shiftKey);
-    } else if (e.key === 'Enter' && fe && findState.visible &&
-               fe.s === tab.textarea.selectionStart && fe.e === tab.textarea.selectionEnd) {
-      e.preventDefault();
-      findByEnter(fe.action);
-      if (!tab.findEnter) document.getElementById('find-text').focus(); // no match left
     }
   }
 
@@ -2676,18 +2892,57 @@
   }
 
   function initFindBar() {
-    document.getElementById('find-next').addEventListener('click', function () { findNext(false); });
-    document.getElementById('find-prev').addEventListener('click', function () { findNext(true); });
-    document.getElementById('replace-one').addEventListener('click', replaceOne);
-    document.getElementById('replace-all').addEventListener('click', replaceAll);
-    document.getElementById('find-close').addEventListener('click', closeFind);
-    document.getElementById('find-text').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); findByEnter(function () { return findNext(false); }); }
-      if (e.key === 'Escape') closeFind();
+    var bar = document.getElementById('findbar');
+    var input = document.getElementById('find-text');
+    var on = function (id, fn) { document.getElementById(id).addEventListener('click', fn); };
+    var options = { 'find-case': 'findCase', 'find-word': 'findWord', 'find-regexp': 'findRegexp',
+                    'find-mark': 'findMarkAll' };
+    var showOptions = function () {
+      for (var id in options) {
+        var b = document.getElementById(id), state = settings[options[id]];
+        b.classList.toggle('on', state);
+        b.setAttribute('aria-pressed', String(state));
+      }
+    };
+    var toggle = function (id) {
+      settings[options[id]] = !settings[options[id]];
+      showOptions();
+      saveSettings();
+      if (id === 'find-mark') { if (activeTab) drawMarks(activeTab); }
+      else refreshFind(true);
+    };
+    Object.keys(options).forEach(function (id) { on(id, function () { toggle(id); }); });
+    showOptions();
+    on('find-mode', function () { openFind(!bar.classList.contains('replace')); });
+    on('find-next', function () { findNext(false); });
+    on('find-prev', function () { findNext(true); });
+    on('replace-one', replaceOne);
+    on('replace-all', replaceAll);
+    on('find-close', closeFind);
+    // clicking a button leaves the keyboard where it is, in the bar or the text
+    bar.addEventListener('mousedown', function (e) {
+      if (e.target.closest('button')) e.preventDefault();
     });
-    document.getElementById('replace-text').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); findByEnter(replaceOne); }
-      if (e.key === 'Escape') closeFind();
+    input.addEventListener('input', function () {
+      var slow = settings.findRegexp || (activeTab && activeTab.textarea.value.length > 300000);
+      clearTimeout(findState.timer);
+      findState.typing = true;
+      if (slow) findState.timer = setTimeout(refreshFind, 150, true);
+      else refreshFind(true);
+    });
+    var keys = { KeyC: 'find-case', KeyW: 'find-word', KeyR: 'find-regexp', KeyA: 'find-mark' };
+    bar.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && keys[e.code]) {
+        e.preventDefault();
+        toggle(keys[e.code]);
+      } else if (e.key === 'Enter' && e.target === input) {
+        e.preventDefault();
+        findNext(e.shiftKey);
+      } else if (e.key === 'Enter' && e.target.id === 'replace-text') {
+        e.preventDefault();
+        replaceOne();
+      }
     });
   }
 
@@ -2713,6 +2968,7 @@
       for (var i = 0; i < tabs.length; i++) {
         syncScrollPad(tabs[i]);
         updateGutter(tabs[i]);
+        drawMarks(tabs[i]);
       }
     });
   }

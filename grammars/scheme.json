@@ -12,6 +12,7 @@
     "sld"
   ],
   "lineComment": ";",
+  "wordChars": "!$%&*+-./:<=>?@^_~",
   "atomScopes": [
     "variable.other",
     "variable.parameter",

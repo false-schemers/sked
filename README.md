@@ -96,6 +96,11 @@ Sked is a portable text editor prototype:
   their start and end — and `Ctrl+Shift+[` does the same for the literal at
   the caret (also from anywhere inside it).
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
+- **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
+  whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
+  replacement), all matches marked in pale orange and counted. Words are
+  letters, digits and `_`, plus the `wordChars` of the grammar file: in Scheme
+  a whole word is a whole symbol.
 - **Syntax coloring** via a small TextMate-subset engine (`ui/highlight.js`)
   driven by **data-only grammar files** — Scheme (R7RS) is just the first
   grammar; nothing language-specific is hard-wired in the editor.
@@ -119,6 +124,7 @@ Sked is a portable text editor prototype:
 | `ui/logo.png` | The logo: About dialog and window icon. |
 | `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
+| `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
@@ -197,6 +203,10 @@ indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
 wordWrap = false           # true | false
 lineNumbers = true         # true | false
 statusBar = true           # true | false
+findCase = false           # options of the find bar: match case,
+findWord = false           # whole word,
+findRegexp = false         # regular expression,
+findMarkAll = true         # mark all matches
 selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
@@ -291,6 +301,7 @@ number forms, character literals, and pipe-quoted symbols).
 
 ```sh
 node test/run-tests.js     # 84 tokenizer/grammar checks, exits non-zero on failure
+node test/search-test.js   # 38 checks of the search engine
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -305,7 +316,8 @@ They reset the dev server's own settings, never `~/.skedrc`.
 ## Keyboard shortcuts
 
 `Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+Z/Y` undo/redo ·
-`Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev · `Ctrl+G` go to line ·
+`Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev (in the find bar also
+`Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line ·
 `Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
@@ -322,7 +334,8 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 - No print, no zoom, no drag-a-tab-to-reorder, no session restore.
 - Bracket highlighting is invisible in Plain Text mode (the highlight layer
   is off there); the matching and Ctrl+Shift+] still work.
-- Find does not highlight all matches (selection-based navigation only).
+- In files above 1 MB with word wrap on, the find bar counts and selects
+  matches but cannot mark them.
 - `<script src="webui.js">` 404s harmlessly when running in a plain browser.
 
 ## License
