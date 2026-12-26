@@ -219,6 +219,10 @@ int main(int argc, char **argv) {
         r = call(cb_move_out, "{\"text\":\"n\\u00e4 text\"}", NULL, NULL, NULL);
         ok(strstr(r, "true") != NULL, "move_out starts a new process");
         ok(strcmp(move_result(), "moved") == 0 && !exists(file), "which takes the tab over");
+#ifdef _WIN32
+        WaitForSingleObject(g_move_child, 5000);
+        ok(!pid_is_alive((long)GetProcessId(g_move_child)), "a process that has ended is not alive, although its handle is still open");
+#endif
         call(cb_move_out, "{\"text\":\"crash\"}", NULL, NULL, NULL);
         ok(strcmp(move_result(), "failed") == 0 && !exists(file), "if it ends too early the tab stays here");
         put(file, "{}");

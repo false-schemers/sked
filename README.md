@@ -38,6 +38,10 @@ Sked is a portable text editor prototype:
   other's recovery data. **File → Exit** (`Ctrl+Q`) closes the app through
   Sked's own dialog instead: it lists the unsaved files and offers
   Save All / Discard All / Cancel.
+  If several windows were closed, the unsaved work of all of them comes back
+  in one window. A bar above the text tells how much was recovered, the tooltip
+  of a tab where it comes from. Different versions of the same file get numbers,
+  and saving one of them asks first.
 - **File → Save All** saves every document with unsaved changes and asks for a
   file name where there is none yet.
 - **Move Tab to Separate Window** (right-click a tab) opens another Sked window

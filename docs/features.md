@@ -7,7 +7,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Find and replace bar: whole word, match case, regular expressions, all matches marked
 - [x] Clickable status bar: indentation, encoding, line endings, language, font, theme
 - [x] Welcome screen instead of an empty document
-- [x] Unsaved work comes back after closing or a crash
+- [x] Unsaved work comes back after closing or a crash, also from several windows at once
 
 ## 1. Small
 

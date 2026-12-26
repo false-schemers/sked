@@ -309,6 +309,8 @@
       dirty: false,
       savedText: opts.text || '', // null = never saved (recovered): stays dirty
       stamp: opts.stamp === undefined ? null : opts.stamp, // of its file, see Bridge.fileStamp
+      changed: opts.changed || 0, // time of the last edit
+      recovered: null, // { window, changed } if it was restored and not saved since
       closing: false, // its "discard changes?" dialog is open
       grammarOverride: opts.grammarOverride || null, // null=auto, 'plain', or grammar id
       lineCache: [],     // one entry per line in the highlight layer
@@ -390,7 +392,7 @@
     if (tab.closing) return;
     if (tab.dirty) {
       tab.closing = true;
-      var okc = await showConfirm('"' + tab.title + '" has unsaved changes.\nClose it and discard the changes?');
+      var okc = await showConfirm('"' + tabLabel(tab) + '" has unsaved changes.\nClose it and discard the changes?');
       tab.closing = false;
       if (!okc) return;
     }
@@ -481,6 +483,21 @@
     tab.textarea.focus();
   }
 
+  // Several tabs can show the same file: recovered from different windows, or
+  // after Save As. The others of this one:
+  function sameFileTabs(tab) {
+    return tabs.filter(function (t) { return t !== tab && t.path && tab.path && samePath(t.path, tab.path); });
+  }
+
+  // Their names get numbers.
+  function versionMark(tab) {
+    if (!sameFileTabs(tab).length) return '';
+    var same = tabs.filter(function (t) { return t.path && samePath(t.path, tab.path); });
+    return ' [' + (same.indexOf(tab) + 1) + ']';
+  }
+
+  function tabLabel(tab) { return tab.title + versionMark(tab); }
+
   function renderTabBar() {
     var bar = document.getElementById('tabbar');
     var newBtn = document.getElementById('newtab');
@@ -491,11 +508,16 @@
       (function (tab) {
         var el = document.createElement('div');
         el.className = 'tab' + (tab === activeTab ? ' active' : '');
-        el.title = tab.path || tab.title + ' (not saved to a file yet)';
+        el.title = (tab.path || tab.title + ' (not saved to a file yet)') + recoveredNote(tab);
         var title = document.createElement('span');
         title.className = 'title';
         title.textContent = tab.title;
         el.appendChild(title);
+        var mark = versionMark(tab);
+        if (mark) {
+          el.appendChild(document.createElement('span')).className = 'version';
+          el.lastChild.textContent = mark.trim();
+        }
         if (tab.dirty) {
           var d = document.createElement('span');
           d.className = 'dirty';
@@ -525,6 +547,7 @@
         bar.insertBefore(el, newBtn);
       })(tabs[j]);
     }
+    renderRecoveryBar();
   }
 
   /* ================= highlighting ================= */
@@ -586,6 +609,7 @@
     var ta = tab.textarea;
     ta.value = st.text;
     ta.setSelectionRange(Math.min(st.s, st.text.length), Math.min(st.e, st.text.length));
+    tab.changed = Date.now();
     updateDirty(tab);
     scheduleRecoverySync(); // undo and redo change unsaved work, too
     rehighlight(tab, false);
@@ -1301,6 +1325,7 @@
       kind = 'type';
     }
     commitUndo(tab, kind);
+    tab.changed = Date.now();
     tab.jumpBack = null; // text changed: previous jump origin is stale
     updateDirty(tab);
     scheduleRecoverySync(); // mirror unsaved work (debounced)
@@ -1315,6 +1340,7 @@
     tab.savedText = text === undefined ? tab.textarea.value : text;
     tab.savedFormat = fileFormat(tab);
     tab.dirty = isDirty(tab);
+    tab.recovered = null;
     renderTabBar();
     updateTitle();
     scheduleRecoverySync(); // saved work drops out of the recovery store
@@ -1596,7 +1622,7 @@
     var dirtyTabs = [];
     for (var i = 0; i < tabs.length; i++) if (tabs[i].dirty) dirtyTabs.push(tabs[i]);
     if (dirtyTabs.length) {
-      var names = dirtyTabs.map(function (t) { return '• ' + t.title; }).join('\n');
+      var names = dirtyTabs.map(function (t) { return '• ' + tabLabel(t); }).join('\n');
       var choice = await skedDialog({
         title: 'Sked',
         message: (dirtyTabs.length === 1 ? '1 file has' : dirtyTabs.length + ' files have') +
@@ -1805,6 +1831,23 @@
   }
 
   async function doSave(tab, saveAs) {
+    var others = saveAs ? [] : sameFileTabs(tab).filter(function (t) {
+      return t.textarea.value !== tab.textarea.value;
+    });
+    if (others.length) { // this would silently replace what was saved from the other tab
+      if (tab !== activeTab) activateTab(tab);
+      var choice = await skedDialog({
+        title: 'Different Versions',
+        message: '"' + tab.title + '" is open in ' + (others.length + 1) + ' tabs with different text.\n\n' +
+                 'Save "' + tabLabel(tab) + '" to the file? The text of ' +
+                 others.map(function (t) { return '"' + tabLabel(t) + '"'; }).join(', ') +
+                 ' stays in its tab, but will not be in the file.',
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Save As…', value: 'as' },
+                  { label: 'Save This Version', value: 'this', primary: true }]
+      });
+      if (!choice) return false;
+      saveAs = choice === 'as';
+    }
     var text = tab.textarea.value;
     var bytes = encodeText(text, tab.encoding, tab.eol, tab.bom);
     if (!bytes) {
@@ -1832,6 +1875,12 @@
     tab.title = res.name || tab.title;
     tab.mixedEol = false;
     markClean(tab, text);
+    sameFileTabs(tab).forEach(function (t) { // their file is another one now, by our own doing
+      t.stamp = tab.stamp;
+      t.savedText = text;
+      t.savedFormat = tab.savedFormat;
+      updateDirty(t);
+    });
     rehighlight(tab, true);
     if (tab.path) Bridge.recentTouch(tab.path);
     setMessage('Saved ' + tab.title);
@@ -1926,7 +1975,7 @@
       var c = changes[0];
       var one = await skedDialog({
         title: c.dec ? 'File Changed' : 'File Missing',
-        message: '"' + c.tab.title + '" was ' + note(c) + '.\n\n' + c.tab.path,
+        message: '"' + tabLabel(c.tab) + '" was ' + note(c) + '.\n\n' + c.tab.path,
         buttons: [{ label: 'Keep Mine', value: [false], primary: !suggested(c) },
                   { label: follow(c), value: [true], primary: suggested(c) }]
       });
@@ -1939,7 +1988,7 @@
       var row = list.appendChild(document.createElement('div'));
       var text = row.appendChild(document.createElement('div'));
       text.title = c.tab.path;
-      text.appendChild(document.createElement('b')).textContent = c.tab.title;
+      text.appendChild(document.createElement('b')).textContent = tabLabel(c.tab);
       text.appendChild(document.createElement('small')).textContent = note(c);
       return [follow(c), 'Keep mine'].map(function (label, k) {
         var l = row.appendChild(document.createElement('label'));
@@ -2076,8 +2125,18 @@
     return { title: tab.title, path: tab.path, text: ta.value, encoding: tab.encoding, eol: tab.eol,
              bom: tab.bom, mixedEol: tab.mixedEol, stamp: tab.stamp, grammarOverride: tab.grammarOverride,
              savedText: tab.savedText === ta.value ? true : tab.savedText, savedFormat: tab.savedFormat,
-             undo: packUndo(tab), start: ta.selectionStart, end: ta.selectionEnd,
+             changed: tab.changed, undo: packUndo(tab), start: ta.selectionStart, end: ta.selectionEnd,
              direction: ta.selectionDirection, top: ta.scrollTop, left: ta.scrollLeft };
+  }
+
+  // The title of a tab that comes from another window. An "untitled-3" gets
+  // another number if there is one already, and no new document its name.
+  function freeTitle(d) {
+    var parts = /^untitled-(\d+)(.*)$/.exec(d.title);
+    if (d.path || !parts) return d.title;
+    untitledCounter = Math.max(untitledCounter, +parts[1]);
+    if (!tabs.some(function (t) { return t.title === d.title; })) return d.title;
+    return 'untitled-' + (untitledCounter + 1) + parts[2]; // createTab() counts it
   }
 
   async function moveTabOut(tab) {
@@ -2101,9 +2160,7 @@
   // given up waiting and kept the tab.
   async function takeMovedTab(d) {
     if (!d) return false;
-    var number = /^untitled-(\d+)/.exec(d.title);
-    if (number) untitledCounter = Math.max(untitledCounter, +number[1]); // no second one of that name
-    var tab = createTab({ title: d.title, path: d.path, text: d.text, encoding: d.encoding, eol: d.eol,
+    var tab = createTab({ title: freeTitle(d), changed: d.changed, path: d.path, text: d.text, encoding: d.encoding, eol: d.eol,
                           bom: d.bom, mixedEol: d.mixedEol, stamp: d.stamp, grammarOverride: d.grammarOverride });
     tab.savedText = d.savedText === true ? tab.textarea.value : d.savedText;
     tab.savedFormat = d.savedFormat;
@@ -2849,8 +2906,12 @@
      tabs. The store uses claim/ownership semantics (like vim swap files):
      only buffers whose owning instance is no longer running are restored,
      so starting several Sked editors never duplicates a running one's
-     unsaved buffers. */
+     unsaved buffers.
+     If several windows were closed, the unsaved buffers of all of them come
+     back in one window. Each buffer carries the id of its window. */
 
+  var windowId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  var recovery = { docs: 0, windows: [], hidden: false }; // restored so far
   var RECOVERY_DELAY_MS = 600;
   var recoveryTimer = null;
 
@@ -2863,7 +2924,7 @@
     for (var i = 0; i < tabs.length; i++) {
       var t = tabs[i];
       if (!t.dirty) continue;
-      out.push({ title: t.title, path: t.path, text: t.textarea.value,
+      out.push({ window: windowId, changed: t.changed, title: t.title, path: t.path, text: t.textarea.value,
                  encoding: t.encoding, eol: t.eol, bom: t.bom,
                  grammarOverride: t.grammarOverride, stamp: t.stamp });
     }
@@ -2883,26 +2944,92 @@
     recoveryTimer = setTimeout(recoverySyncNow, RECOVERY_DELAY_MS);
   }
 
+  // The same text twice helps nobody.
+  function isOpenAlready(d) {
+    return tabs.some(function (t) {
+      return t.textarea.value === d.text && t.encoding === d.encoding && t.eol === d.eol && t.bom === !!d.bom &&
+             (t.path && d.path ? samePath(t.path, d.path) : !t.path && !d.path);
+    });
+  }
+
+  // For the tooltip of a tab.
+  function recoveredNote(tab) {
+    var r = tab.recovered;
+    if (!r) return '';
+    return '\nRecovered from ' + (recovery.windows.length > 1
+      ? 'closed window ' + (recovery.windows.indexOf(r.window) + 1) : 'the last session') +
+      (r.changed ? ', last changed ' + new Date(r.changed).toLocaleString() : '');
+  }
+
+  // Stays until it is closed, or until everything restored is saved or closed.
+  function renderRecoveryBar() {
+    var bar = document.getElementById('recoverybar');
+    bar.hidden = recovery.hidden || !tabs.some(function (t) { return t.recovered; });
+    if (bar.hidden) return;
+    var several = [];
+    tabs.forEach(function (t) {
+      if (t.recovered && sameFileTabs(t).length && several.indexOf(t.title) === -1) several.push(t.title);
+    });
+    bar.querySelector('span').textContent = 'Recovered ' +
+      (recovery.docs === 1 ? '1 unsaved document' : recovery.docs + ' unsaved documents') + ' from ' +
+      (recovery.windows.length > 1 ? recovery.windows.length + ' closed windows.' : 'the last session.') +
+      (several.length ? ' Different versions of the same file: ' + several.join(', ') + '.' : '');
+  }
+
+  // A Sked that seemed to be running at the start may just have been closing:
+  // it ends a little later than its window. So look again for a while.
+  async function restoreLater() {
+    var waits = [1500, 2000, 3000, 5000];
+    for (var i = 0; i < waits.length; i++) {
+      await new Promise(function (r) { setTimeout(r, waits[i]); });
+      while (modalOpen() || document.getElementById('context-menu') || document.querySelector('.menu.open')) {
+        await new Promise(function (r) { setTimeout(r, 300); });
+      }
+      if (exiting) return;
+      var rec = await restoreFromRecovery();
+      if (rec.restored) {
+        setMessage('Restored ' + rec.restored + ' more unsaved document(s)');
+        checkDisk();
+      }
+      if (!rec.skipped) return;
+    }
+  }
+
   async function restoreFromRecovery() {
     var claim = await Bridge.recoveryClaim();
     var out = { restored: 0, skipped: 0, kept: 0 };
     if (!claim) return out;
     out.skipped = claim.skipped || 0;
     out.kept = claim.kept || 0;
-    var data = claim.tabs || [];
+    // (a later claim returns the buffers of this window, too)
+    var data = (claim.tabs || []).filter(function (d) { return d.window !== windowId; });
     if (!data.length) return out;
+    var front = activeTab;
+    data.forEach(function (d) {
+      if (recovery.windows.indexOf(d.window) === -1) recovery.windows.push(d.window);
+    });
     for (var i = 0; i < data.length; i++) {
       var d = data[i];
-      var tab = createTab({ title: d.title, path: d.path || null, text: d.text || '',
+      if (isOpenAlready(d)) continue;
+      var clean = tabs.filter(function (t) { return !t.dirty && d.path && t.path && samePath(t.path, d.path); })[0];
+      var tab = createTab({ title: freeTitle(d), changed: d.changed, path: d.path || null, text: d.text || '',
                             encoding: d.encoding || 'UTF-8', eol: d.eol || defaultEol(),
                             bom: !!d.bom, grammarOverride: d.grammarOverride || null, stamp: d.stamp });
       tab.savedText = null; // recovered work is by definition not yet saved,
       tab.dirty = true;     // whatever is typed or undone in the meantime
+      tab.recovered = { window: d.window, changed: d.changed };
+      out.restored++;
+      if (clean) { // the unsaved text takes the place of what is on disk
+        if (clean === front) front = tab;
+        removeTab(clean);
+      }
       rehighlight(tab, true);
     }
+    recovery.docs += out.restored;
+    if (out.restored) recovery.hidden = false;
+    if (front) activateTab(front); // later on: do not disturb
     renderTabBar();
     updateTitle();
-    out.restored = data.length;
     // This instance is the buffers' owner now: mirror them into its own
     // store immediately, so the chain survives further restarts.
     recoverySyncNow();
@@ -3488,6 +3615,11 @@
     initMenus();
     initKeys();
     initFindBar();
+    document.querySelector('#recoverybar button').addEventListener('click', function () {
+      recovery.hidden = true;
+      renderRecoveryBar();
+      if (activeTab) activeTab.textarea.focus();
+    });
     initDragDrop();
     initLayoutResync();
     initZoomGesture();
@@ -3509,6 +3641,7 @@
     if (moved === undefined) rec = await restoreFromRecovery();
     else if (!await takeMovedTab(moved)) { exiting = true; window.close(); }
     var restored = rec.restored, skippedLive = rec.skipped;
+    if (skippedLive) restoreLater();
     var notes = '';
     for (var i = 0; i < files.length; i++) {
       var open = findTabByPath(files[i].path);
@@ -3530,7 +3663,7 @@
     if (restored) {
       setMessage('Restored ' + restored + ' unsaved buffer(s) from the previous session — not yet saved');
     } else if (skippedLive) {
-      setMessage(skippedLive + ' unsaved buffer(s) belong to another running Sked window — not duplicated here');
+      setMessage('Unsaved work of ' + skippedLive + ' other Sked window(s) stays there');
     }
     if (notes) setMessage(notes);
     if (rec.kept) {

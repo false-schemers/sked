@@ -190,6 +190,18 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 #newtab:hover { background: #d0d0d0; }
 
 /* --- find/replace bar --- */
+#recoverybar {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 12px; flex: 0 0 auto;
+  background: rgba(224, 160, 48, .22); border-bottom: 1px solid var(--ui-border);
+}
+#recoverybar[hidden] { display: none; }
+#recoverybar span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#recoverybar button {
+  font: inherit; font-size: 16px; line-height: 1; color: inherit; cursor: pointer;
+  background: transparent; border: 0; border-radius: 3px; padding: 2px 7px;
+}
+#recoverybar button:hover { background: rgba(128, 128, 128, .25); }
+.tab .version { opacity: .7; }
 #findbar {
   display: none; padding: 5px 8px; gap: 5px 6px; align-items: center;
   grid-template-columns: auto minmax(90px, 480px) minmax(225px, 1fr);

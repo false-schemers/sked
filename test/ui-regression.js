@@ -55,6 +55,10 @@
     let rec = (await api('recovery')).data;
     ok(rec && rec.length === 1 && rec[0].text === 'recovered', 'recovered buffer stays in the recovery store');
 
+    ok(!q('#recoverybar').hidden && /^Recovered 1 unsaved document from the last session\.$/.test(q('#recoverybar span').textContent),
+       'a bar tells about it');
+    ok(rec[0].window && rec[0].changed > Date.now() - 60000, 'with its window and the time of the last change');
+
     // --- undo reaches the recovery store ---
     type('one');
     await sleep(700); // quick edits would become one undo step
@@ -561,6 +565,50 @@
     d = w.document;
     ok(!q('.tab'), 'if the old window has given up, nothing appears twice');
     await api('recovery', '');
+    await start();
+
+    // --- unsaved work of several windows ---
+    const left = (window, title, path, text, changed) =>
+      ({ window: window, title: title, path: path, text: text, changed: changed, encoding: 'UTF-8', eol: 'LF', bom: false });
+    await start([left('A', 'untitled-1', null, 'from A', 1767000000000), left('A', 'same.txt', '/x/same.txt', 'edit A'),
+                 left('A', 'twice.txt', '/x/twice.txt', 'equal'), left('B', 'untitled-1', null, 'from B'),
+                 left('B', 'same.txt', '/x/same.txt', 'edit B'), left('B', 'twice.txt', '/x/twice.txt', 'equal')]);
+    const barText = () => q('#recoverybar').hidden ? '' : q('#recoverybar span').textContent;
+    ok(texts().join() === 'from A,edit A,equal,from B,edit B', 'all of it comes back, but not the same text twice: ' + texts().join());
+    ok(barText() === 'Recovered 5 unsaved documents from 2 closed windows. Different versions of the same file: same.txt.', 'the bar: ' + barText());
+    ok(new Set(titles()).size === 4 && titles()[0] === 'untitled-1' && /^untitled-\d+$/.test(titles()[3]), 'untitled documents get different names: ' + titles().join());
+    ok(qa('.tab .version').map(e => e.textContent).join() === '[1],[2]', 'versions of the same file are numbered');
+    ok(/closed window 1, last changed .*20(25|26)/.test(qa('.tab')[0].title) && /closed window 2$/.test(qa('.tab')[3].title), 'tooltips tell where they come from: ' + qa('.tab')[0].title);
+    const files = {};
+    w.Bridge.saveFile = async (n, b, p) => { p = p || w.nextSave; files[p] = new w.TextDecoder().decode(b); return { path: p, name: p.split('/').pop(), stamp: 'x' }; };
+    w.Bridge.fileStamp = async () => null;
+    const click = async s => { button(s).click(); await sleep(50); };
+    qa('.tab')[1].click();
+    ctrl('s');
+    await sleep(50);
+    ok(dialogs() === 1 && /same.txt \[1\]/.test(q('.sked-dialog-body').textContent), 'saving one of the versions asks first');
+    await click('Cancel');
+    ok(!files['/x/same.txt'] && dirty(), 'and can be cancelled');
+    ctrl('s');
+    await sleep(50);
+    await click('Save This Version');
+    ok(files['/x/same.txt'] === 'edit A' && !dirty() && !!qa('.tab')[4].querySelector('.dirty'), 'or saves this one; the other stays unsaved');
+    qa('.tab')[4].click();
+    ctrl('s');
+    await sleep(50);
+    ok(dialogs() === 1, 'the other one cannot replace it silently, either');
+    w.nextSave = '/x/other.txt';
+    await click('Save As…');
+    ok(files['/x/other.txt'] === 'edit B' && files['/x/same.txt'] === 'edit A' && !q('.tab .version'), 'Save As keeps both');
+    ok(barText().indexOf('Different') === -1 && barText(), 'then the bar does not mention them any more');
+    q('#recoverybar button').click();
+    ok(!barText() && d.activeElement === ta(), 'the bar can be closed');
+    await start([left('A', 'untitled-1', null, 'x')]);
+    ok(barText(), '(the bar again)');
+    ctrl('w');
+    await sleep(30);
+    await click('OK');
+    ok(!barText() && !q('.tab'), 'it goes away by itself when nothing recovered is left');
     await start();
 
     // --- find ---

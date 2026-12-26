@@ -789,7 +789,12 @@ static int pid_is_alive(long pid) {
 #ifdef _WIN32
     {
         HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
-        if (h) { CloseHandle(h); return 1; }
+        if (h) { /* a process that has ended can be opened while anybody holds a handle */
+            DWORD code = STILL_ACTIVE;
+            GetExitCodeProcess(h, &code);
+            CloseHandle(h);
+            return code == STILL_ACTIVE;
+        }
         return GetLastError() == ERROR_ACCESS_DENIED;
     }
 #else
