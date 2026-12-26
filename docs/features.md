@@ -22,7 +22,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [ ] Right-click menu on tabs
   - [x] Close, Close Others
   - [ ] Close to the Right, Show in Explorer
-- [ ] Right-click menu in the text: Cut, Copy, Paste, Select All, Selection commands
+- [x] Right-click menu in the text, from the Edit and Selection menus: what applies to the
+  selection, or to the bracket or string at the caret
 - [ ] Line commands: move up/down, duplicate, delete, join
 - [ ] Toggle comment (Ctrl+/)
 - [ ] Auto-close brackets and quotes, optional

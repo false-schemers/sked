@@ -373,6 +373,7 @@
     ta.addEventListener('scroll', function () { syncScroll(tab); marksScrolled(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('dblclick', function () { onEditorDblClick(tab); });
+    ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
     ta.addEventListener('click', updateStatus);
     ta.addEventListener('keyup', updateStatus);
 
@@ -873,7 +874,10 @@
     var infos = new Array(lineIdx + 1);
     var state = EMPTY_STATE, stateInCur = EMPTY_STATE;
     var off = 0;
-    for (i = 0; i <= lineIdx; i++) {
+    // the highlight layer, if up to date, knows the state at each line
+    var cache = tab.hlText === val && tab.hlGrammar === g ? tab.lineCache : null;
+    if (cache) { state = cache[lineIdx].stateIn; off = lineStart; }
+    for (i = cache ? lineIdx : 0; i <= lineIdx; i++) {
       var r = g.tokenizeLine(lines[i], state);
       infos[i] = { off: off, tokens: r.tokens };
       if (i === lineIdx) stateInCur = state;
@@ -905,6 +909,7 @@
     if (kind === 'begin') { aTok = tok; aLine = lineIdx; }
     else {
       for (i = lineIdx; i >= 0 && aLine < 0; i--) {
+        if (!infos[i]) infos[i] = { off: lineStarts(val)[i], tokens: g.tokenizeLine(lines[i], cache[i].stateIn).tokens };
         var btoks = infos[i].tokens;
         var limit = (i === lineIdx) ? col : lines[i].length + 1;
         for (t = btoks.length - 1; t >= 0; t--) {
@@ -2285,16 +2290,16 @@
   }
 
   // A menu at the mouse pointer. items: { label, shortcut, disabled, run },
-  // null for a separator.
+  // null for a separator. The keyboard focus stays where it is, since the text
+  // does not show its selection without it; contextMenuKey() gets the keys first.
   function showContextMenu(e, items) {
     e.preventDefault();
     e.stopPropagation();
     closeMenus();
-    if (modalOpen()) return;
+    if (modalOpen()) return null;
     var menu = document.createElement('div');
     menu.id = 'context-menu';
     menu.className = 'menu-dropdown';
-    menu.tabIndex = -1;
     items.forEach(function (item) {
       if (!item) {
         menu.appendChild(document.createElement('div')).className = 'sep';
@@ -2315,31 +2320,88 @@
     });
     menu.addEventListener('contextmenu', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
     menu.addEventListener('click', function (ev) { ev.stopPropagation(); }); // separators, disabled items
-    menu.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' || ev.key === ' ') { ev.stopPropagation(); return; } // clicks the button
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Tab') {
-        var list = Array.prototype.slice.call(menu.querySelectorAll('button:enabled'));
-        var at = list.indexOf(document.activeElement), up = ev.key === 'ArrowUp' || ev.shiftKey;
-        if (list.length) list[up ? (at < 1 ? list.length : at) - 1 : (at + 1) % list.length].focus();
-        ev.preventDefault();
-        ev.stopPropagation();
-      } else if (!/^(Control|Shift|Alt|Meta)$/.test(ev.key)) {
-        closeMenus(); // Escape, or a shortcut which now does its work
-        if (ev.key === 'Escape') ev.stopPropagation();
-      }
-    });
+    menu.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+    window.addEventListener('keydown', contextMenuKey, true);
     document.body.appendChild(menu);
     menu.style.left = Math.max(0, Math.min(e.clientX, window.innerWidth - menu.offsetWidth)) + 'px';
     menu.style.top = Math.max(0, Math.min(e.clientY, window.innerHeight - menu.offsetHeight)) + 'px';
-    menu.focus();
+    return menu;
+  }
+
+  function contextMenuKey(e) {
+    var menu = document.getElementById('context-menu');
+    var current = menu.querySelector('.current');
+    if (/^(Control|Shift|Alt|Meta|AltGraph)$/.test(e.key)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab') {
+      var list = Array.prototype.slice.call(menu.querySelectorAll('button:enabled'));
+      var at = list.indexOf(current), up = e.key === 'ArrowUp' || e.shiftKey;
+      if (current) current.classList.remove('current');
+      if (list.length) {
+        current = list[up ? (at < 1 ? list.length : at) - 1 : (at + 1) % list.length];
+        current.classList.add('current');
+        current.scrollIntoView({ block: 'nearest' });
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      if (current) current.click();
+    } else if (e.key === 'Escape') {
+      closeMenus();
+    } else if (e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) {
+      closeMenus(); // a shortcut, which now does its work
+      return;
+    }
+    e.preventDefault(); // nothing is typed into the text meanwhile
+    e.stopPropagation();
+  }
+
+  // The right-click menu of the text: what applies of the Edit menu and, below
+  // a line, of the Selection menu.
+  function textMenuItems(tab) {
+    var ta = tab.textarea, pos = ta.selectionStart;
+    var hasSel = pos !== ta.selectionEnd;
+    // label and shortcut as in the menu bar
+    function item(cmd, disabled) {
+      var b = document.querySelector('#menubar [data-cmd=' + cmd + ']');
+      return { label: b.firstChild.data.trim(), shortcut: b.querySelector('.shortcut').textContent,
+               disabled: disabled, run: function () { runCommand(cmd); } };
+    }
+    var items = [item('undo', tab.undoPos <= 0), item('redo', tab.undoPos >= tab.undoStack.length - 1)];
+    if (hasSel) {
+      items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'),
+                 null, item('selectall'));
+      selectionCommands.forEach(function (c, i) {
+        items.push({ label: c.label, shortcut: c.shortcutText, run: function () { runCommand('sel:' + i); } });
+      });
+      return items;
+    }
+    var bracket = findBracketMatch(ta.value, pos, bracketLineComment(tab));
+    var quote = findQuotedExtent(tab, pos) || (pos > 0 ? findQuotedExtent(tab, pos - 1) : null);
+    bracket = bracket && !bracket.unmatched && bracket.b != null;
+    quote = quote && !quote.unmatched;
+    items.push(item('paste'), item('goto'));
+    if (bracket) items.push(item('jumpmatch'));
+    if (quote) items.push(item('jumpstring'));
+    items.push(item('datetime'), null, item('selectall', !ta.value));
+    if (bracket) items.push(item('selectmatch'));
+    if (quote) items.push(item('selectstring'));
+    return items;
+  }
+
+  function showTextMenu(e, tab) {
+    updateStatus(); // the right button may have moved the caret
+    var menu = showContextMenu(e, textMenuItems(tab));
+    if (!menu || tab.textarea.selectionStart === tab.textarea.selectionEnd) return;
+    // the config file may have got other commands since the last time
+    var known = JSON.stringify(selectionCommands);
+    refreshSelectionCommands().then(function () {
+      if (menu.isConnected && JSON.stringify(selectionCommands) !== known) showContextMenu(e, textMenuItems(tab));
+    });
   }
 
   function closeMenus() {
     var context = document.getElementById('context-menu');
     if (context) {
-      var focused = context.contains(document.activeElement);
+      window.removeEventListener('keydown', contextMenuKey, true);
       context.remove();
-      if (focused && activeTab) activeTab.textarea.focus();
     }
     document.querySelectorAll('.menu.open').forEach(function (m) { m.classList.remove('open'); });
     ['recent', 'new'].forEach(function (id) {

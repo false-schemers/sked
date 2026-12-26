@@ -146,7 +146,8 @@
     ok(copied === 'latin1.txt', 'Copy File Name');
     context(q('.tab.active'));
     key(q('#context-menu'), 'ArrowDown');
-    ok(d.activeElement === q('#context-menu button'), 'arrow keys work in the menu');
+    key(ta(), 'x');
+    ok(q('#context-menu button').className === 'current', 'arrow keys work in the menu');
     key(q('#context-menu'), 'Escape');
     ok(!q('#context-menu') && d.activeElement === ta(), 'Escape closes it');
     newTab('unsaved');
@@ -322,6 +323,47 @@
     ta().setSelectionRange(0, 1);
     key(w, 'g', { ctrlKey: true, altKey: true });
     ok(ta().value === 'B\na\nc\nrest' && !dialogs(), 'Ctrl+Alt+G runs the configured command, not Go To Line');
+
+    // --- right-click menu of the text ---
+    const parts = () => { // the parts between the lines, joined
+      const p = [''];
+      qa('#context-menu > *').forEach(e => {
+        if (e.className === 'sep') p.push('');
+        else p[p.length - 1] += (p[p.length - 1] && ',') + e.firstChild.data + (e.disabled ? '-' : '');
+      });
+      return p;
+    };
+    await api('config/reset');
+    ctrl('n');
+    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Go To Line…,Time/Date|Select All-',
+       'right-click in an empty text (' + parts().join('|') + ')');
+    key(w, 'Escape');
+    type('one two');
+    ta().focus();
+    ta().setSelectionRange(0, 3);
+    context(ta());
+    await sleep(150);
+    ok(parts().length === 2 && parts()[0] === 'Undo,Redo-,Cut,Copy,Paste,Find…,Replace…' &&
+       parts()[1] === 'Select All,Convert to lowercase,Convert to UPPERCASE', 'and on a selection (' + parts().join('|') + ')');
+    ok(d.activeElement === ta() && ta().selectionEnd === 3, 'the text keeps the keyboard, so the selection stays visible');
+    key(ta(), 'ArrowUp');
+    key(ta(), 'Enter');
+    ok(ta().value === 'ONE two' && !q('#context-menu'), 'its commands work');
+    q('.menu[data-menu=file] > button').click();
+    await sleep(150);
+    q('button[data-cmd="new:scheme"]').click();
+    type('(f "a\nb" x)');
+    await sleep(150);
+    const offered = async p => { ta().setSelectionRange(p, p); context(ta()); const s = parts().join('|'); key(w, 'Escape'); return s; };
+    const offers = [await offered(0), await offered(4), await offered(6), await offered(9)];
+    ok(/Go to Matching Bracket.*\|Select All,Select to Matching Bracket$/.test(offers[0]) && !/Quote/.test(offers[0]), 'beside a bracket it offers the matching one');
+    ok(/Go to Matching Quote.*\|.*Select String/.test(offers[1]) && /Quote/.test(offers[2]) && !/Bracket/.test(offers[1]), 'inside a string its ends, also over several lines');
+    ok(!/Matching|String/.test(offers[3]), 'elsewhere neither');
+    ok(q('#st-pos').textContent === 'Ln 2, Col 4', 'the status bar follows the right button (' + q('#st-pos').textContent + ')');
+    ta().setSelectionRange(6, 6);
+    context(ta());
+    await choose('Select String');
+    ok(ta().value.slice(ta().selectionStart, ta().selectionEnd) === '"a\nb"', 'Select String selects all of it');
 
     // --- find ---
     const field = (id, v) => { q(id).value = v; q(id).dispatchEvent(new w.Event('input', { bubbles: true })); };
