@@ -128,6 +128,60 @@
     ok(ta().value === 'caf\u00E9 na\u00EFve \u20AC' && /Windows-1252/.test(q('#st-enc').textContent),
        'a file that is not UTF-8 opens as Windows-1252');
     ok(/not UTF-8/.test(q('#st-msg').textContent), 'the status bar says so');
+
+    // --- tab menus ---
+    const context = el => el.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 30 }));
+    const items = () => qa('#context-menu button').map(b => b.textContent + (b.disabled ? '-' : ''));
+    const choose = async s => { qa('#context-menu button').find(b => b.textContent.indexOf(s) === 0).click(); await sleep(50); };
+    let copied = '';
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async s => { copied = s; } } });
+    ok(q('.tab.active').title === 'test/latin1.txt', 'the tooltip of a tab shows the full path');
+    ok(!context(q('.tab.active')) && items().join() === 'CloseCtrl+W,Close Others-,Copy Full Path,Copy File Name',
+       'a tab has its own right-click menu');
+    await choose('Copy Full Path');
+    const full = copied;
+    ok(!q('#context-menu') && full === 'test/latin1.txt', 'Copy Full Path');
+    context(q('.tab.active'));
+    await choose('Copy File Name');
+    ok(copied === 'latin1.txt', 'Copy File Name');
+    context(q('.tab.active'));
+    key(q('#context-menu'), 'ArrowDown');
+    ok(d.activeElement === q('#context-menu button'), 'arrow keys work in the menu');
+    key(q('#context-menu'), 'Escape');
+    ok(!q('#context-menu') && d.activeElement === ta(), 'Escape closes it');
+    newTab('unsaved');
+    ok(/not saved/.test(q('.tab.active').title), 'an unsaved document says so in its tooltip');
+    ctrl('n');
+    const first = () => qa('.tab')[0];
+    context(first());
+    await choose('Close Others');
+    ok(dialogs() === 1 && ta().value === 'unsaved', 'Close Others asks about unsaved changes, showing the document');
+    button('Cancel').click();
+    await sleep(50);
+    ok(qa('.tab').length === 3 && ta().value === 'unsaved', 'Cancel stops it');
+    context(first());
+    await choose('Close Others');
+    button('OK').click();
+    await sleep(50);
+    ok(titles().join() === 'latin1.txt' && q('.tab.active'), 'otherwise only the chosen tab remains');
+    context(q('#newtab'));
+    ok(items().join() === 'Reopen Closed TabCtrl+Shift+T-', 'the + button has a menu too, with nothing to reopen yet');
+    key(q('#context-menu'), 'Escape');
+    ta().setSelectionRange(3, 5);
+    ctrl('w');
+    ok(!q('.tab'), 'the file is closed');
+    key(w, 'T', { ctrlKey: true, shiftKey: true });
+    await sleep(300);
+    ok(titles().join() === 'latin1.txt' && ta().selectionStart === 3 && ta().selectionEnd === 5,
+       'Ctrl+Shift+T reopens it with the selection it had');
+    ctrl('w');
+    context(q('#newtab'));
+    await choose('Reopen');
+    await sleep(300);
+    ok(titles().join() === 'latin1.txt', 'so does the menu');
+    key(w, 'T', { ctrlKey: true, shiftKey: true });
+    ok(/No closed file/.test(q('#st-msg').textContent), 'then there is nothing left to reopen');
+
     n = qa('.tab').length;
     await openRecent('test/latin1.txt');
     ok(qa('.tab').length === n, 'opening the same file again switches to its tab');

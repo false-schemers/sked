@@ -1,0 +1,54 @@
+# Editor features: done and planned
+
+Ordered by how much work they take, easiest first. `[x]` = done.
+
+## Done before this list
+
+- [x] Find and replace bar: whole word, match case, regular expressions, all matches marked
+- [x] Clickable status bar: indentation, encoding, line endings, language, font, theme
+- [x] Welcome screen instead of an empty document
+- [x] Unsaved work comes back after closing or a crash
+
+## 1. Small
+
+- [x] Tooltip on tabs with the full path
+- [x] Copy Full Path, Copy File Name (right-click a tab)
+- [x] Reopen closed tab (Ctrl+Shift+T, or right-click `+`); files only, not unsaved documents
+- [ ] Open all dropped files (now only the first one)
+- [ ] Auto-indent: Enter keeps the indentation of the line above
+
+## 2. Moderate
+
+- [ ] Right-click menu on tabs
+  - [x] Close, Close Others
+  - [ ] Close to the Right, Show in Explorer
+- [ ] Right-click menu in the text: Cut, Copy, Paste, Select All, Selection commands
+- [ ] Line commands: move up/down, duplicate, delete, join
+- [ ] Toggle comment (Ctrl+/)
+- [ ] Auto-close brackets and quotes, optional
+- [ ] Reorder tabs by dragging
+- [ ] Show whitespace
+- [ ] Current line highlight, column ruler
+
+## 3. Larger
+
+- [ ] Warn if a file changed on disk (now saving overwrites the other program's changes)
+- [ ] Reopen the files of the last session
+- [ ] Reopen with another encoding
+- [ ] Scheme-aware indentation, with rules in the grammar file
+- [ ] More languages: C, JavaScript, JSON, Markdown
+
+## 4. Hard
+
+- [ ] Split view with two different documents
+- [ ] Split view of the same document
+- Not planned: code folding and multiple cursors. The browser's text field
+  supports neither, so they would need a new editing core.
+
+## Suggested order
+
+1. The rest of the tab features
+2. Files changed on disk
+3. Text: right-click menu, auto-indent, line commands, toggle comment
+4. Display: whitespace, current line, ruler
+5. Split view

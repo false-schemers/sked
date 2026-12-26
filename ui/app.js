@@ -395,6 +395,11 @@
     var idx = tabs.indexOf(tab);
     if (idx === -1) return; // closed meanwhile
     clearTimeout(tab.hlTimer);
+    if (tab.path) {
+      closedFiles.push({ path: tab.path, start: tab.textarea.selectionStart, end: tab.textarea.selectionEnd,
+                         top: tab.textarea.scrollTop, language: tab.grammarOverride });
+      if (closedFiles.length > 20) closedFiles.shift();
+    }
     tabs.splice(idx, 1);
     tab.el.remove();
     scheduleRecoverySync();
@@ -410,6 +415,49 @@
     } else {
       renderTabBar();
     }
+  }
+
+  // Stops at the first file with unsaved changes the user wants to keep.
+  async function closeOtherTabs(keep) {
+    var others = tabs.filter(function (t) { return t !== keep; });
+    for (var i = 0; i < others.length; i++) {
+      if (others[i].dirty) activateTab(others[i]); // the question is about this one
+      await closeTab(others[i]);
+      if (tabs.indexOf(others[i]) !== -1) return;
+    }
+    if (tabs.indexOf(keep) !== -1) activateTab(keep);
+  }
+
+  var closedFiles = []; // most recent last; only files, no unsaved documents
+
+  async function reopenClosedTab() {
+    var c;
+    do c = closedFiles.pop(); while (c && findTabByPath(c.path)); // opened again meanwhile
+    if (!c) { setMessage('No closed file to reopen'); return; }
+    await openRecentFile(c.path);
+    var tab = findTabByPath(c.path);
+    if (!tab) return; // it is gone: openRecentFile() has said so
+    if (c.language) { tab.grammarOverride = c.language; rehighlight(tab, true); }
+    tab.textarea.setSelectionRange(c.start, c.end);
+    tab.textarea.scrollTop = c.top;
+    updateStatus();
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) { // not available or not allowed
+      var t = document.createElement('textarea');
+      t.value = text;
+      t.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(t);
+      t.select();
+      var done = document.execCommand('copy');
+      t.remove();
+      if (activeTab) activeTab.textarea.focus();
+      if (!done) { setMessage('Could not copy to the clipboard'); return; }
+    }
+    setMessage('Copied: ' + text);
   }
 
   function activateTab(tab) {
@@ -437,6 +485,7 @@
       (function (tab) {
         var el = document.createElement('div');
         el.className = 'tab' + (tab === activeTab ? ' active' : '');
+        el.title = tab.path || tab.title + ' (not saved to a file yet)';
         var title = document.createElement('span');
         title.className = 'title';
         title.textContent = tab.title;
@@ -456,6 +505,15 @@
         el.appendChild(x);
         el.addEventListener('click', function () { activateTab(tab); });
         el.addEventListener('auxclick', function (ev) { if (ev.button === 1) closeTab(tab); });
+        el.addEventListener('contextmenu', function (ev) {
+          showContextMenu(ev, [
+            { label: 'Close', shortcut: 'Ctrl+W', run: function () { closeTab(tab); } },
+            { label: 'Close Others', disabled: tabs.length < 2, run: function () { closeOtherTabs(tab); } },
+            null,
+            { label: 'Copy Full Path', disabled: !tab.path, run: function () { copyText(tab.path); } },
+            { label: 'Copy File Name', run: function () { copyText(tab.title); } }
+          ]);
+        });
         bar.insertBefore(el, newBtn);
       })(tabs[j]);
     }
@@ -2208,6 +2266,13 @@
       }
     });
     document.addEventListener('click', closeMenus);
+    document.addEventListener('contextmenu', closeMenus);
+    window.addEventListener('blur', closeMenus);
+    window.addEventListener('resize', closeMenus);
+    document.getElementById('newtab').addEventListener('contextmenu', function (e) {
+      showContextMenu(e, [{ label: 'Reopen Closed Tab', shortcut: 'Ctrl+Shift+T', disabled: !closedFiles.length,
+                            run: reopenClosedTab }]);
+    });
     bars.forEach(function (bar) {
       bar.addEventListener('click', function (e) {
         var cmd = e.target.closest && e.target.closest('button[data-cmd]');
@@ -2219,7 +2284,63 @@
     });
   }
 
+  // A menu at the mouse pointer. items: { label, shortcut, disabled, run },
+  // null for a separator.
+  function showContextMenu(e, items) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenus();
+    if (modalOpen()) return;
+    var menu = document.createElement('div');
+    menu.id = 'context-menu';
+    menu.className = 'menu-dropdown';
+    menu.tabIndex = -1;
+    items.forEach(function (item) {
+      if (!item) {
+        menu.appendChild(document.createElement('div')).className = 'sep';
+        return;
+      }
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = item.label;
+      b.disabled = !!item.disabled;
+      if (item.shortcut) {
+        var s = document.createElement('span');
+        s.className = 'shortcut';
+        s.textContent = item.shortcut;
+        b.appendChild(s);
+      }
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); closeMenus(); item.run(); });
+      menu.appendChild(b);
+    });
+    menu.addEventListener('contextmenu', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+    menu.addEventListener('click', function (ev) { ev.stopPropagation(); }); // separators, disabled items
+    menu.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.stopPropagation(); return; } // clicks the button
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Tab') {
+        var list = Array.prototype.slice.call(menu.querySelectorAll('button:enabled'));
+        var at = list.indexOf(document.activeElement), up = ev.key === 'ArrowUp' || ev.shiftKey;
+        if (list.length) list[up ? (at < 1 ? list.length : at) - 1 : (at + 1) % list.length].focus();
+        ev.preventDefault();
+        ev.stopPropagation();
+      } else if (!/^(Control|Shift|Alt|Meta)$/.test(ev.key)) {
+        closeMenus(); // Escape, or a shortcut which now does its work
+        if (ev.key === 'Escape') ev.stopPropagation();
+      }
+    });
+    document.body.appendChild(menu);
+    menu.style.left = Math.max(0, Math.min(e.clientX, window.innerWidth - menu.offsetWidth)) + 'px';
+    menu.style.top = Math.max(0, Math.min(e.clientY, window.innerHeight - menu.offsetHeight)) + 'px';
+    menu.focus();
+  }
+
   function closeMenus() {
+    var context = document.getElementById('context-menu');
+    if (context) {
+      var focused = context.contains(document.activeElement);
+      context.remove();
+      if (focused && activeTab) activeTab.textarea.focus();
+    }
     document.querySelectorAll('.menu.open').forEach(function (m) { m.classList.remove('open'); });
     ['recent', 'new'].forEach(function (id) {
       var h = document.getElementById(id + '-host');
@@ -2865,6 +2986,7 @@
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); cmdOpen(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, false); }
       else if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, true); }
+      else if (mod && e.shiftKey && e.key.toLowerCase() === 't') { e.preventDefault(); reopenClosedTab(); }
       else if (mod && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activeTab) closeTab(activeTab); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'q') { e.preventDefault(); cmdExit(); }
       else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); if (activeTab) openFind(false); }

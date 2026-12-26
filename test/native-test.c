@@ -168,6 +168,25 @@ int main(int argc, char **argv) {
     r = call(cb_recovery_claim, NULL, NULL, NULL, NULL);
     ok(strstr(r, "\"tabs\":[]") != NULL, "nothing comes back on the next launch");
 
+    /* --- files on the command line --- */
+    {
+        char *args[] = { "sked", "a b.txt", NULL, NULL };
+        char *full;
+#ifdef _WIN32
+        args[2] = "C:\\x\\y.txt";
+#else
+        args[2] = "/x/y.txt";
+#endif
+        g_argc = 3;
+        g_argv = args;
+        r = call(cb_startup_files, NULL, NULL, NULL, NULL);
+        ok(strncmp(r, "[\"a b.txt", 9) != 0 && strstr(r, "a b.txt\",\"") && strstr(r, "y.txt\"]"),
+           "files on the command line are passed on in order, with full paths");
+        full = absolute_path(args[2]);
+        ok(full && strcmp(full, args[2]) == 0, "a full path stays as it is");
+        free(full);
+    }
+
     /* --- run commands (the temp path contains a space) --- */
     r = call(cb_run_filter, COPY_CMD, "abc", "0", "20");
     ok(strstr(r, "\"code\":0") && strstr(r, "\"YWJj\""), "a run command works with a space in the temp path");

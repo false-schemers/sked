@@ -1505,6 +1505,36 @@ static void cb_save_dialog(webui_event_t *e) {
 #endif
 #endif
 
+/* The full path of a file named on the command line, or a copy of the name if
+ * it cannot be found out. The caller frees it. */
+static char *absolute_path(const char *name) {
+    char full[PATH_MAX * 3];
+    const char *res = name;
+    char *copy;
+#ifdef _WIN32
+    static wchar_t wname[PATH_MAX], wfull[PATH_MAX];
+    DWORD n;
+    if (utf8_to_wide(name, wname, PATH_MAX)) {
+        n = GetFullPathNameW(wname, PATH_MAX, wfull, NULL);
+        if (n > 0 && n < PATH_MAX && wide_to_utf8(wfull, full, (int)sizeof full)) res = full;
+    }
+#else
+    if (name[0] != '/' && getcwd(full, sizeof full)) {
+        size_t n = strlen(full);
+        const char *rest = name;
+        while (rest[0] == '.' && rest[1] == '/') rest += 2;
+        if (n + strlen(rest) + 2 <= sizeof full) {
+            if (n > 1) full[n++] = '/'; /* not in the root directory */
+            strcpy(full + n, rest);
+            res = full;
+        }
+    }
+#endif
+    copy = (char *)malloc(strlen(res) + 1);
+    if (copy) strcpy(copy, res);
+    return copy;
+}
+
 static void cb_startup_files(webui_event_t *e) {
     char *out;
     size_t cap = 1024, used = 1;
@@ -1513,10 +1543,13 @@ static void cb_startup_files(webui_event_t *e) {
     if (!out) { webui_return_string(e, "[]"); return; }
     out[0] = '[';
     for (i = 1; i < g_argc; i++) {
-        char *esc;
+        char *esc, *path;
         size_t elen;
         if (!g_argv[i]) continue;
-        esc = json_escape(g_argv[i]);
+        path = absolute_path(g_argv[i]);
+        if (!path) continue;
+        esc = json_escape(path);
+        free(path);
         if (!esc) continue;
         elen = strlen(esc);
         if (!reserve(&out, &cap, used + elen + 4)) { free(esc); break; }
