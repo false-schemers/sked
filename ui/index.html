@@ -109,7 +109,14 @@
     <button type="button" id="find-close">✕</button>
   </div>
 
-  <div id="editors"></div>
+  <div id="editors">
+    <!-- the background while no tab is open: updateStatus() in app.js -->
+    <div id="welcome" hidden>
+      <img src="logo.png" alt="" draggable="false">
+      <button type="button" data-cmd="new">New File <span><kbd>Ctrl</kbd> + <kbd>N</kbd></span></button>
+      <button type="button" data-cmd="open">Open File <span><kbd>Ctrl</kbd> + <kbd>O</kbd></span></button>
+    </div>
+  </div>
 
   <div id="dialog-veil" tabindex="-1" style="display:none"></div>
 

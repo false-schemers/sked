@@ -45,11 +45,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const qa = s => [...doc.querySelectorAll(s)];
 
   // --- startup ---
-  ok(qa('.tab').length === 1, 'one tab open at startup');
+  ok(qa('.tab').length === 0 && !q('#welcome').hidden && doc.title === 'Sked', 'starts without a tab, on the welcome screen');
+  { // the text the checks below work on
+    const text = ';; a comment\n(define (factorial n)\n  (if (zero? n) 1 (* n (factorial (- n 1)))))\n' +
+    '(define greeting "hello\\nworld")\n(define flags (list #t #f))\n';
+    const e = new window.Event('drop', { bubbles: true, cancelable: true });
+    e.dataTransfer = { files: [{ name: 'untitled-1.scm', arrayBuffer: async () => Uint8Array.from(Buffer.from(text)).buffer }] };
+    window.dispatchEvent(e);
+    await sleep(200);
+  }
+  ok(qa('.tab').length === 1, 'one tab open');
   const ta = q('.editor-surface.active textarea');
   const pre = q('.editor-surface.active pre');
   ok(!!ta && !!pre, 'active textarea + pre exist');
-  ok(ta.value.indexOf('factorial') !== -1, 'demo Scheme text loaded');
+  ok(ta.value.indexOf('factorial') !== -1, 'Scheme text loaded');
   ok(pre.innerHTML.indexOf('tok-keyword') !== -1, 'highlight layer has keyword spans');
   ok(pre.innerHTML.indexOf('>define</span>') !== -1, 'define wrapped in a span');
   ok(/tok-support-function-newdef[^"]*">factorial</.test(pre.innerHTML), 'definition name is newdef-scoped');
@@ -739,6 +748,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     if (q('.sked-dialog-ok')) { q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true })); await sleep(40); }
   }
   ok(qa('.tab').length === 0, 'all tabs closed');
+  ok(!q('#welcome').hidden, 'the welcome screen is back');
   ok(qa('.editor-surface.active').length === 0, 'no active editor surface when no tab is open');
   ok(doc.title === 'Sked', 'window title is plain Sked with no tab open (' + JSON.stringify(doc.title) + ')');
   ok(q('#st-pos').textContent === '' && q('#st-lang').textContent === '', 'status bar cells cleared with no tab open');
@@ -857,7 +867,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   for (const f of ['ui/highlight.js', 'ui/bridge.js', 'ui/app.js']) w2.eval(fs.readFileSync(path.join(ROOT, f), 'utf8'));
   await sleep(1000);
   const d2 = w2.document;
-  ok(d2.querySelectorAll('.tab').length === 1, 'second launch opens exactly the recovered buffer (no demo tab)');
+  ok(d2.querySelectorAll('.tab').length === 1, 'second launch opens exactly the recovered buffer');
   ok(d2.title.indexOf('restored-1.scm') === 0, 'recovered buffer keeps its name (' + JSON.stringify(d2.title) + ')');
   ok(d2.querySelector('.editor-surface.active textarea').value === '(+ 1 2)', 'recovered content restored');
   ok(d2.querySelector('.tab .dirty') !== null, 'recovered buffer is marked unsaved');

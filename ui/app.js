@@ -378,8 +378,8 @@
     tab.el.remove();
     scheduleRecoverySync();
     if (tabs.length === 0) {
-      // Sked can run without any tab: the editor area shows the empty
-      // gray background until a file is created or opened again
+      // Sked can run without any tab: the editor area shows the welcome
+      // screen until a file is created or opened again
       activeTab = null;
       renderTabBar();
       updateStatus();
@@ -1465,6 +1465,7 @@
   function updateStatus() {
     var tab = activeTab;
     document.getElementById('statusbar').classList.toggle('no-tab', !tab);
+    document.getElementById('welcome').hidden = !!tab;
     if (!tab) {
       var ids = ['st-pos', 'st-len', 'st-lang', 'st-eol', 'st-enc'];
       for (var i = 0; i < ids.length; i++) document.getElementById(ids[i]).textContent = '';
@@ -2650,8 +2651,8 @@
       else if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, true); }
       else if (mod && e.key.toLowerCase() === 'w') { e.preventDefault(); if (activeTab) closeTab(activeTab); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'q') { e.preventDefault(); cmdExit(); }
-      else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
-      else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
+      else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); if (activeTab) openFind(false); }
+      else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); if (activeTab) openFind(true); }
       else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gotoLine(); }
       else if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); runCommand('fontbigger'); }
       else if (mod && e.key === '-') { e.preventDefault(); runCommand('fontsmaller'); }
@@ -2736,32 +2737,6 @@
     });
   }
 
-  var DEMO_TEXT = [
-    ';; Sked — a Notepad-like editor with syntax coloring',
-    ';; Scheme (R7RS) coloring comes from grammars/scheme.json',
-    ';; which is a data-only file — no language is hard-wired.',
-    '',
-    '#| Block comments',
-    '   can be #| nested |# like this |#',
-    '',
-    '(define (factorial n)        ; regular definition',
-    '  (if (zero? n)',
-    '      1',
-    '      (* n (factorial (- n 1)))))',
-    '',
-    '(define answer 42)           ; numbers: 42, 22/7+4i, #x17, +inf.0',
-    '(define greeting "hello\\nworld")',
-    '(define ch #\\newline)        ; character literals',
-    '(define flags (list #t #f))  ; distinct true/false colors',
-    '',
-    "(define datum '(a b c))      ; quoted data is a constant",
-    '(define vec #(1 2 three))    ; vectors and boxes #&123',
-    '#;(this whole datum is commented out)',
-    '',
-    '(display (factorial answer))',
-    ''
-  ].join('\n');
-
   /* ================= startup ================= */
 
   async function startup() {
@@ -2780,6 +2755,10 @@
     initZoomGesture();
     initUnloadGuard();
     document.getElementById('newtab').addEventListener('click', function () { cmdNew(); });
+    document.getElementById('welcome').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-cmd]');
+      if (b) runCommand(b.dataset.cmd);
+    });
     var veil = document.getElementById('dialog-veil');
     if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
@@ -2798,14 +2777,8 @@
       if (openNote(dec)) notes = files[i].name + openNote(dec);
       if (files[i].path) Bridge.recentTouch(files[i].path);
     }
-    if (!files.length && !restored) {
-      var tab = createTab({ text: DEMO_TEXT, title: 'untitled-1' });
-      if (grammarsById['scheme']) tab.grammarOverride = 'scheme'; // demo shows colors
-      rehighlight(tab, true);
-      markClean(tab);
-      tab._dirtyRendered = false;
-    }
-    updateStatus();
+    updateStatus(); // without a tab this shows the welcome screen
+    updateTitle();
     var rc = cfg ? (cfg.recent || []) : await Bridge.recentFiles(); // also tells the user the backend answered
     setMessage('Ready — ' + Bridge.mode() + ' mode, ' + registry.grammars.length + ' grammar(s), ' +
                themeNames.length + ' theme(s), ' +

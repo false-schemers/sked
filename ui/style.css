@@ -198,6 +198,24 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   flex: 1 1 auto; position: relative; min-height: 0;
   background: var(--ui-bg); /* visible gray area when no tab is open */
 }
+/* logo and commands on that area */
+#welcome {
+  position: absolute; inset: 0; overflow: hidden; user-select: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+#welcome[hidden] { display: none; }
+#welcome img { width: 192px; height: 192px; margin-bottom: 20px; filter: grayscale(1); opacity: .3; }
+#welcome button {
+  display: flex; justify-content: space-between; align-items: center; width: 220px;
+  border: 0; border-radius: 4px; background: transparent; padding: 5px 10px;
+  font: inherit; color: var(--ui-text); opacity: .7; cursor: pointer;
+}
+#welcome button:hover, #welcome button:focus-visible { background: rgba(128, 128, 128, .2); opacity: 1; }
+#welcome kbd {
+  font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 3px;
+  background: var(--ui-active); border: 1px solid var(--ui-border);
+}
+@media (max-height: 420px) { #welcome img { display: none; } }
 .editor-surface {
   position: absolute; inset: 0; display: none; background: #fff;
 }
@@ -324,6 +342,7 @@ body.dark #statusbar .menu.open > button { background: #444; }
 body.dark .menu-dropdown { background: #333; }
 body.dark .menu-submenu { background: #333; }
 body.dark .menu-dropdown button .shortcut, body.dark #recent-btn .shortcut { color: #9a9a9a; }
+body.dark #welcome img { opacity: .15; }
 body.dark .tab { background: #3a3a3a; }
 body.dark .tab.active { background: #1e1e1e; }
 body.dark .tab .close { color: #aaa; }

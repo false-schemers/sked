@@ -7,8 +7,9 @@ Sked is a portable text editor prototype:
   lists Text plus every loaded grammar — Scheme (R7RS) out of the box — and
   opens the new buffer with that language preselected and its extension in
   the untitled name; open/save/save-as; Sked can also run with **no tabs at
-  all** (closing the last one shows an empty gray editor area, and the next
-  New File/Open brings a tab back); an **Open Recent** submenu
+  all** (it starts that way when no file is given: the empty editor area shows
+  the logo with New File and Open File, and so it does after the last tab
+  is closed); an **Open Recent** submenu
   (File → Open Recent) listing the 10 most recently used files — the C
   backend keeps the list in the config file, so it survives between
   sessions, re-opening an already-open file just switches tabs, and entries
@@ -175,7 +176,7 @@ Run from the repository root (the app serves `ui/index.html` and discovers
 `grammars/` and `themes/` from the working directory):
 
 ```sh
-./sked                  # starts with a demo buffer
+./sked                  # starts without a document
 ./sked foo.scm bar.txt  # open files from the command line
 ```
 

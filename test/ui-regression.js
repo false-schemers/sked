@@ -42,6 +42,7 @@
       if (recovery) await api('recovery', JSON.stringify(recovery));
       w = await env.launch();
       d = w.document;
+      if (!recovery) ctrl('n');
     };
 
     // --- a recovered buffer stays unsaved until it is saved ---
@@ -62,6 +63,25 @@
     await sleep(900);
     rec = (await api('recovery')).data;
     ok(rec && rec[0].text === 'one', 'undo is mirrored to the recovery store');
+
+    // --- the welcome screen ---
+    await api('recovery', '');
+    w = await env.launch();
+    d = w.document;
+    const welcome = () => !q('#welcome').hidden;
+    ok(!q('.tab') && welcome() && d.title === 'Sked', 'without files Sked starts bare, on the welcome screen');
+    ctrl('f');
+    ok(!q('#findbar').classList.contains('visible'), 'there is nothing to search there');
+    q('#welcome [data-cmd=new]').click();
+    ok(titles().join() === 'untitled-1' && !welcome() && d.activeElement === ta(), 'New File there starts a document');
+    ctrl('w');
+    ok(!q('.tab') && welcome(), 'closing the last tab returns to it');
+    let picked = 0;
+    w.showOpenFilePicker = async () => { picked++; return [{ name: 'p.txt', getFile: async () => ({ name: 'p.txt',
+      arrayBuffer: async () => new Uint8Array([104, 105]).buffer }) }]; };
+    q('#welcome [data-cmd=open]').click();
+    await sleep(200);
+    ok(picked === 1 && titles().join() === 'p.txt' && texts()[0] === 'hi' && !welcome(), 'Open File there opens one');
 
     // --- closing tabs ---
     await start();

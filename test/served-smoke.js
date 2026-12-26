@@ -59,7 +59,7 @@ async function testUrl(pageUrl) {
   const doc = window.document;
   // wait (up to 8s) until scripts ran AND both stylesheets arrived
   for (let waited = 0; waited < 8000; waited += 200) {
-    if (doc.querySelector('.editor-surface.active') && doc.styleSheets.length >= 2) break;
+    if (doc.querySelector('#welcome:not([hidden])') && doc.styleSheets.length >= 2) break;
     await sleep(200);
   }
   await sleep(300);
@@ -67,9 +67,16 @@ async function testUrl(pageUrl) {
   const q = s => doc.querySelector(s);
   const qa = s => [...doc.querySelectorAll(s)];
 
-  ok(doc.title.indexOf('untitled-1') === 0 || doc.title.indexOf('untitled') === 0,
-     'app.js ran and set the document title (' + JSON.stringify(doc.title) + ')');
-  ok(qa('.tab').length === 1, 'one editor tab was created');
+  ok(!!q('#welcome:not([hidden])') && doc.title === 'Sked' && !q('.tab'), 'app.js ran and shows the welcome screen');
+  { // the text the checks below work on
+    const text = ';; a comment\n(define (factorial n)\n  (if (zero? n) 1 (* n (factorial (- n 1)))))\n' +
+    '(define greeting "hello\\nworld")\n(define flags (list #t #f))\n';
+    const e = new window.Event('drop', { bubbles: true, cancelable: true });
+    e.dataTransfer = { files: [{ name: 'untitled-1.scm', arrayBuffer: async () => Uint8Array.from(Buffer.from(text)).buffer }] };
+    window.dispatchEvent(e);
+    await sleep(200);
+  }
+  ok(qa('.tab').length === 1, 'a dropped file opens in a tab');
   ok(!!q('.editor-surface.active textarea'), 'editor textarea exists');
 
   // THE regression that started this test: did the stylesheet load and apply?
@@ -82,7 +89,7 @@ async function testUrl(pageUrl) {
   const stLang = q('#st-lang').textContent;
   ok(stLang.indexOf('Scheme') !== -1, 'Scheme grammar discovered (' + JSON.stringify(stLang) + ')');
   const pre = q('.editor-surface.active pre');
-  ok(/tok-keyword/.test(pre.innerHTML), 'demo buffer is syntax-highlighted');
+  ok(/tok-keyword/.test(pre.innerHTML), 'its text is syntax-highlighted');
   ok(!!q('.gutter') && q('.gutter').textContent.indexOf('1') === 0, 'line-number gutter populated');
 }
 
