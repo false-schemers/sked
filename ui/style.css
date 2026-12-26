@@ -199,6 +199,7 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 #findbar #find-mode { width: 18px; height: 100%; }
 #findbar.replace #find-mode { grid-row: 1 / span 2; }
 #findbar.replace #find-mode svg { transform: rotate(90deg); }
+#findbar #replace-one, #findbar #replace-all { width: 34px; }
 #find-mark .hl { fill: #ffc266; stroke: none; }
 .find-field {
   display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 2px; min-width: 0;
