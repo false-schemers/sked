@@ -377,7 +377,7 @@
     w.Bridge.recentTouch = async () => null;
     w.Bridge.recentFiles = async () => Object.keys(disk);
     w.Bridge.openFile = async () => w.Bridge.openByPath(w.nextFile);
-    w.Bridge.saveFile = async (n, b, p) => { put(p, new w.TextDecoder().decode(b)); return { path: p, name: p, stamp: disk[p].stamp }; };
+    w.Bridge.saveFile = async (n, b, p) => { p = p || w.nextSave; if (!p) return null; put(p, new w.TextDecoder().decode(b)); return { path: p, name: p, stamp: disk[p].stamp }; };
     const openIt = async p => { w.nextFile = p; ctrl('o'); await sleep(40); };
     const activate = async () => { w.dispatchEvent(new w.Event('focus')); await sleep(60); };
     const answer = async s => { button(s).click(); await sleep(60); };
@@ -424,6 +424,31 @@
     await sleep(60);
     await activate();
     ok(disk['a.txt'].text === 'mine' && !unsaved('a.txt') && !dialogs(), 'saving is no change by another program');
+
+    // --- File > Save All ---
+    const saveAll = async () => { await menu('file', 'saveall'); await sleep(60); };
+    await saveAll();
+    ok(q('[data-cmd=saveall]').disabled, 'Save All is disabled while nothing is unsaved');
+    key(w, 'Escape');
+    await show('b.txt');
+    type('bee2');
+    newTab('new text');
+    await show('a.txt');
+    type('mine2');
+    w.nextSave = null;
+    await saveAll();
+    ok(disk['a.txt'].text === 'mine2' && disk['b.txt'].text === 'bee2' && dirty() && ta().value === 'new text',
+       'Save All saves every file and stops at the document whose file name is not given');
+    await show('a.txt');
+    w.nextSave = 'e.txt';
+    await saveAll();
+    ok(disk['e.txt'].text === 'new text' && !q('.tab .dirty') && ta().value === 'mine2',
+       'with a name it is saved, too, and the same tab stays in front');
+    await activate();
+    ok(!dialogs(), 'and none of this counts as a change by another program');
+    await show('e.txt');
+    ctrl('w');
+    await show('a.txt');
 
     type('mine too');
     put('a.txt', 'A'); put('b.txt', 'B'); put('c.txt', 'C'); delete disk['d.txt'];

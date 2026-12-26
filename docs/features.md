@@ -13,6 +13,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 - [x] Tooltip on tabs with the full path
 - [x] Copy Full Path, Copy File Name (right-click a tab)
+- [x] Save All (File menu)
 - [x] Reopen closed tab (Ctrl+Shift+T, or right-click `+`); files only, not unsaved documents
 - [ ] Open all dropped files (now only the first one)
 - [ ] Auto-indent: Enter keeps the indentation of the line above

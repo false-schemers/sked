@@ -1604,10 +1604,8 @@
       });
       if (choice === 'cancel' || choice == null) return;
       if (choice === 'save') {
-        for (var j = 0; j < dirtyTabs.length; j++) {
-          var saved = await doSave(dirtyTabs[j], false);
-          if (!saved) { setMessage('Exit cancelled — ' + dirtyTabs[j].title + ' was not saved'); return; }
-        }
+        var unsaved = await saveTabs(dirtyTabs);
+        if (unsaved) { setMessage('Exit cancelled — ' + unsaved.title + ' was not saved'); return; }
       } else { // discard
         for (var k = 0; k < dirtyTabs.length; k++) dirtyTabs[k].dirty = false;
         renderTabBar();
@@ -1832,6 +1830,28 @@
     if (tab.path) Bridge.recentTouch(tab.path);
     setMessage('Saved ' + tab.title);
     return true;
+  }
+
+  // Save these tabs one after another. Resolves to null, or to the first one
+  // that was not saved (cancelled or failed): the rest is left alone then.
+  async function saveTabs(list) {
+    var front = activeTab;
+    for (var i = 0; i < list.length; i++) {
+      var tab = list[i];
+      // it will be asked for a file name: show which document this is about
+      if (!tab.path && !tab.handle && tab !== activeTab) activateTab(tab);
+      if (!await doSave(tab, false)) return tab;
+    }
+    if (activeTab !== front && tabs.indexOf(front) !== -1) activateTab(front);
+    return null;
+  }
+
+  async function cmdSaveAll() {
+    var dirtyTabs = tabs.filter(function (t) { return t.dirty; });
+    if (!dirtyTabs.length) { setMessage('Nothing to save'); return; }
+    var unsaved = await saveTabs(dirtyTabs);
+    setMessage(unsaved ? 'Save All stopped — ' + unsaved.title + ' was not saved'
+      : 'Saved ' + dirtyTabs.length + (dirtyTabs.length === 1 ? ' file' : ' files'));
   }
 
   /* ================= files changed by other programs ================= */
@@ -2375,7 +2395,11 @@
   // One builder per data-menu name; menus without one are fixed in index.html.
   // The menu bar and the status bar share them.
   var MENU_BUILDERS = {
-    file: function () { buildNewMenu(); buildRecentMenu(); },
+    file: function (menu) {
+      buildNewMenu();
+      buildRecentMenu();
+      menu.querySelector('[data-cmd=saveall]').disabled = !tabs.some(function (t) { return t.dirty; });
+    },
     selection: function (menu) {
       buildSelectionMenu(menu);
       refreshSelectionCommands().then(function () {
@@ -3146,6 +3170,7 @@
       case 'open': cmdOpen(); break;
       case 'save': doSave(tab, false); break;
       case 'saveas': doSave(tab, true); break;
+      case 'saveall': cmdSaveAll(); break;
       case 'close': closeTab(tab); break;
       case 'undo': tab.textarea.focus(); undo(tab); break;
       case 'redo': tab.textarea.focus(); redo(tab); break;
