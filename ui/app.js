@@ -419,6 +419,8 @@
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
     ta.addEventListener('click', updateStatus);
     ta.addEventListener('keyup', updateStatus);
+    gutter.addEventListener('mousedown', function (e) { e.preventDefault(); }); // the text keeps the keyboard
+    gutter.addEventListener('pointerdown', function (e) { selectByNumbers(tab, e); });
 
     tabs.push(tab);
     applySettingsToTab(tab);
@@ -2688,7 +2690,7 @@
     };
     var h = ta.clientHeight;
     var first = lineAtY(ta.scrollTop - h), last = lineAtY(ta.scrollTop + 2 * h);
-    return { first: first, last: last, top: top, rows: rows,
+    return { first: first, last: last, at: lineAtY, top: top, rows: rows,
              above: first ? ta.scrollTop - h : -1, below: last < n - 1 ? ta.scrollTop + 2 * h : Infinity };
   }
 
@@ -2946,6 +2948,56 @@
     ta.setRangeText(out, start, end, 'select'); // one undo step, result stays selected
     onTabInput(tab);
     setMessage(toTabs ? 'Spaces converted to tabs' : 'Tabs converted to spaces');
+  }
+
+  // The mouse button goes down on the line numbers: select whole lines, with
+  // their line ends. Dragging adds lines, and scrolls when it leaves the text
+  // at the top or bottom; with Shift, the lines selected before are extended.
+  function selectByNumbers(tab, e) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    var ta = tab.textarea, gutter = tab.gutter, y = e.clientY, current = -1;
+    var lineUnder = function () {
+      var starts = lineStarts(ta.value), box = ta.getBoundingClientRect();
+      var inside = Math.max(box.top, Math.min(box.top + ta.clientHeight - 1, y));
+      var offset = inside - box.top - parseFloat(getComputedStyle(ta).paddingTop) + ta.scrollTop;
+      var view = linesInView(tab, starts.length);
+      return view ? view.at(offset) : -1;
+    };
+    var anchor = lineUnder();
+    if (anchor === -1) return;
+    if (e.shiftKey) { // from the line where the selection began
+      var touched = touchedLines(ta), back = ta.selectionDirection === 'backward';
+      anchor = lineAt(lineStarts(ta.value), touched[back ? touched.length - 1 : 0].start);
+    }
+    var update = function () {
+      var line = lineUnder();
+      if (line === -1 || line === current) return;
+      current = line;
+      var starts = lineStarts(ta.value), end = Math.max(anchor, line) + 1;
+      ta.setSelectionRange(starts[Math.min(anchor, line)], end < starts.length ? starts[end] : ta.value.length,
+                           line < anchor ? 'backward' : 'forward');
+      updateStatus();
+    };
+    var move = function (ev) { y = ev.clientY; update(); };
+    var timer = setInterval(function () { // faster further away
+      if (tab !== activeTab) { stop(); return; }
+      var box = ta.getBoundingClientRect(), bottom = box.top + ta.clientHeight;
+      var beyond = y < box.top ? y - box.top : y >= bottom ? y - bottom + 1 : 0;
+      if (!beyond) return;
+      ta.scrollTop += Math.sign(beyond) * Math.min(200, 10 + Math.abs(beyond));
+      update();
+    }, 50);
+    var stop = function () {
+      clearInterval(timer);
+      gutter.removeEventListener('pointermove', move);
+      ENDS.forEach(function (n) { gutter.removeEventListener(n, stop); });
+    };
+    var ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'];
+    gutter.addEventListener('pointermove', move);
+    ENDS.forEach(function (n) { gutter.addEventListener(n, stop); });
+    try { gutter.setPointerCapture(e.pointerId); } catch (err) { /* released already */ }
+    ta.focus({ preventScroll: true });
+    update();
   }
 
   // The lines the selection touches (or the line of the caret), as {start, end}

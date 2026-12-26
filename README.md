@@ -67,6 +67,8 @@ Sked is a portable text editor prototype:
   innermost comment around the caret or selection. Markers, and whether
   comments can be nested, come from the grammar. Nothing is inserted where the
   result would not be one whole comment, and the status bar says why.
+- **Line numbers**: a click selects the whole line, dragging selects several
+  (and scrolls at the edges), `Shift`+click extends the selection to a line.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
   Matching Bracket (`Ctrl+]`), Go to Matching Quote, `|Bar|` or
   Comment (`Ctrl+[`).

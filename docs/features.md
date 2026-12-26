@@ -44,7 +44,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [ ] Current line highlight
 - [x] Right margin: a dotted line at a chosen column, or hidden; column and visibility can be
   set from the status bar, too; external commands get the column as `${MARGIN}`
-- [ ] Dragging over the line numbers selects whole lines
+- [x] Clicking or dragging over the line numbers selects whole lines, Shift+click extends
 - [x] View > White Space (Ctrl+Alt+T): dots and arrows, also from the status bar
 - [x] View > Non-ASCII Characters (Ctrl+Alt+A): a grey rectangle around them, only on the
   screen; also from the status bar
@@ -76,6 +76,6 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Suggested order
 
-1. Go to Definition, selecting lines by their numbers
+1. Go to Definition
 2. Auto-indent, line commands
 3. Split with a read-only upper part

@@ -939,6 +939,71 @@
     selects(dbl, 'double-click', '#<;>(a', [1], 1);
     ok(!misses.length, 'not in strings and other comments, nor without an end ' + misses.join('; '));
 
+    // --- selecting lines by their numbers ---
+    const numbers = () => q('.editor-surface.active .gutter');
+    const lineHeight = () => parseFloat(w.getComputedStyle(ta()).lineHeight);
+    const pointer = (type, y, o) => numbers().dispatchEvent(new w.PointerEvent(type, Object.assign({ bubbles: true, cancelable: true,
+      isPrimary: true, button: 0, clientX: numbers().getBoundingClientRect().left + 5, clientY: ta().getBoundingClientRect().top + 4 + y }, o)));
+    const midOf = n => (n - 0.5) * lineHeight(); // the middle of line n
+    const press = (n, o) => { pointer('pointerdown', midOf(n), o); pointer('pointerup', midOf(n), o); };
+    const range = () => ta().value.slice(ta().selectionStart, ta().selectionEnd).replace(/\n/g, '/') + ' ' + ta().selectionDirection;
+    type('one\ntwo\n\nfour\nfive');
+    press(2);
+    ok(range() === 'two/ forward' && d.activeElement === ta(), 'a click on a line number selects the line with its end (' + range() + ')');
+    press(3);
+    const blank = range();
+    press(5);
+    ok(blank === '/ forward' && range() === 'five forward', 'also an empty line and the last one');
+    press(9);
+    ok(range() === 'five forward', 'below the text it is the last one');
+    pointer('pointerdown', midOf(2));
+    pointer('pointermove', midOf(4));
+    const down = range();
+    pointer('pointermove', midOf(1));
+    const up = range();
+    pointer('pointerup', midOf(1));
+    pointer('pointermove', midOf(4));
+    ok(down === 'two//four/ forward' && up === 'one/two/ backward' && range() === up, 'dragging selects from the first to the last line, up or down');
+    press(4, { shiftKey: true });
+    const extended = range();
+    press(1, { shiftKey: true });
+    ok(extended === 'two//four/ forward' && range() === 'one/two/ backward', 'Shift+click extends the selection, from where it began');
+    ta().setSelectionRange(5, 5);
+    press(4, { shiftKey: true });
+    ok(range() === 'two//four/ forward', 'or from the line of the caret');
+    press(1, { button: 2 });
+    ok(range() === 'two//four/ forward', 'the right button does not select');
+    comment();
+    ok(ta().value === 'one\n; two\n\n; four\nfive', 'line commands take just these lines');
+    type(Array.from({ length: 300 }, (_, i) => 'line ' + (i + 1)).join('\n'));
+    ta().scrollTop = 0;
+    await sleep(100);
+    pointer('pointerdown', midOf(3));
+    pointer('pointermove', ta().clientHeight + 40);
+    await sleep(500);
+    const far = ta().scrollTop, end1 = ta().selectionEnd;
+    pointer('pointerup', ta().clientHeight + 40);
+    await sleep(200);
+    ok(far > 0 && ta().scrollTop <= far + 60 && ta().value.slice(ta().selectionStart, end1).split('\n').length > ta().clientHeight / lineHeight(),
+       'dragging below the text scrolls it and goes on selecting, until the button is up');
+    const topLine = Math.round(ta().scrollTop / lineHeight());
+    ta().scrollTop = topLine * lineHeight();
+    await sleep(50);
+    press(2);
+    ok(range() === 'line ' + (topLine + 2) + '/ forward', 'in scrolled text it is the line shown there');
+    await menu('format', 'wrap');
+    type('a\n' + 'word '.repeat(200) + '\nb\nc');
+    await sleep(200);
+    const rowOf = n => { const rows = qa('.editor-surface.active .gutter .gl'); return rows[n - 1].offsetTop - rows[0].offsetTop + rows[n - 1].offsetHeight - 5; };
+    const tall = rowOf(2) > 2 * lineHeight();
+    pointer('pointerdown', rowOf(2));
+    pointer('pointerup', rowOf(2));
+    const wrapped = ta().selectionStart === 2 && ta().selectionEnd === 1003;
+    pointer('pointerdown', rowOf(3));
+    pointer('pointerup', rowOf(3));
+    ok(tall && wrapped && range() === 'b/ forward', 'with word wrap, too');
+    await menu('format', 'wrap');
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();
