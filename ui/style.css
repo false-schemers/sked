@@ -401,6 +401,52 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
 @keyframes sked-scroll-y { from { transform: translateY(0); } to { transform: translateY(-10000000px); } }
 @keyframes sked-scroll-x { from { translate: 0; } to { translate: -10000000px; } }
 
+/* --- View > Reference Pane: a read-only view of the text above it ---
+   (see openReference() in app.js) */
+.editor-surface.active.has-ref {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, var(--ref-height)) minmax(100px, 1fr);
+}
+.has-ref > .refpane { grid-area: 1 / 1 / 2 / 3; }
+.has-ref > .gutter { grid-area: 2 / 1 / 3 / 2; min-height: 0; }
+.has-ref > .code-wrap { grid-area: 2 / 2 / 3 / 3; min-height: 0; }
+.refpane { position: relative; min-height: 0; }
+.ref-scroll {
+  position: absolute; inset: 0 0 6px 0; overflow: auto; overscroll-behavior: contain; outline: none;
+  overflow-anchor: none; /* refreshReference() keeps the lines in place */
+  font-family: var(--editor-font); font-size: var(--editor-font-size);
+  line-height: var(--editor-line-height); tab-size: var(--tab-size, 8);
+  font-variant-ligatures: none; font-kerning: none; cursor: text;
+}
+.ref-size { position: relative; min-width: 100%; }
+.ref-rows {
+  position: absolute; left: 0; display: flex; box-sizing: border-box;
+  width: max-content; min-width: 100%; white-space: pre;
+}
+.ref-numbers {
+  position: sticky; left: 0; z-index: 1; flex: 0 0 auto; box-sizing: content-box;
+  padding: 4px 6px 4px 10px; text-align: right; cursor: default; user-select: none;
+  background: var(--gutter-bg); color: var(--gutter-text); border-right: 1px solid #e5e5e5;
+}
+.ref-numbers.hidden { display: none; }
+.ref-lines { position: relative; flex: 1 0 auto; padding: 4px 8px; }
+/* the selection drawn by Sked, see selectInReference() in app.js */
+.ref-boxes div { position: absolute; height: var(--editor-line-height); background: rgba(0,120,215,.35); }
+.ref-lines div { height: var(--editor-line-height); }
+.ref-lines ::selection, .ref-lines::selection { background: rgba(0,120,215,.35); }
+.ref-border {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 6px; box-sizing: border-box;
+  cursor: ns-resize; touch-action: none; background: var(--ui-bg);
+  border-top: 1px solid var(--ui-border); border-bottom: 1px solid var(--ui-border);
+}
+.ref-border:hover { background: var(--ui-border); }
+.ref-close {
+  position: absolute; top: 4px; right: 22px; z-index: 2; width: 22px; height: 22px; padding: 0;
+  border: 1px solid var(--ui-border); border-radius: 4px; background: var(--ui-bg); color: var(--ui-text);
+  font: 15px/18px sans-serif; cursor: pointer; opacity: .75;
+}
+.ref-close:hover { opacity: 1; }
+
 /* --- status bar --- */
 #statusbar {
   display: flex; gap: 0; background: var(--ui-bg);

@@ -23,7 +23,8 @@ Sked is a portable text editor prototype:
   status bar announces. Browser "AI"
   popups on text selections (e.g. Edge's Rewrite with Copilot) are
   suppressed in the editor by default via the standard `writingsuggestions`
-  attribute; **View → Selection Embellishment** allows them again (the
+  attribute, and so is Edge's menu on text selected in the reference pane;
+  **View → Selection Embellishment** allows them again (the
   choice is saved as `selectionEmbellishment` in the config file).
 - **Safe closing without browser dialogs**: unsaved buffers are continuously
   mirrored to a recovery store — one per-instance file
@@ -149,6 +150,14 @@ Sked is a portable text editor prototype:
   Right Margin Column… moves it (80 at first); both are in the gear menu of the
   status bar, too. The line changes nothing in the text. External commands get
   the column as `${MARGIN}`, even while the line is hidden.
+- **Reference pane**: View → Reference Pane shows the text of the tab a second
+  time above the editor, to look at one part while editing another. It is for
+  reading only and scrolls by itself, without word wrap; edits below appear in it,
+  and the lines it shows stay in place when others are added or removed above
+  them. Text can be selected and copied there (`Ctrl+C`, right-click menu). A
+  double-click on a line number, or Go to This Line in the right-click menu, takes
+  the editor to that line. Drag the border below the pane to resize it; × or the
+  same command closes it. Each tab has its own pane, until the tab is closed.
 - **White space and non-ASCII characters**: View → White Space (`Ctrl+Alt+T`)
   shows spaces as dots and tabs as arrows; View → Non-ASCII Characters
   (`Ctrl+Alt+A`) draws a thin rectangle around everything that is not ASCII, also

@@ -66,6 +66,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Reopen the files of the last session if it ended suddenly: by the close button of the
   window or a reboot, not by File > Exit
 - [x] C99 grammar for .c and .h, with the easy parts of C11, C17 and C23
+- [x] View > Reference Pane: a read-only view of the same text above the editor, with its
+  own scrolling (instead of a split view with editing in both parts)
 
 ## Set aside
 
@@ -73,7 +75,6 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - Reorder tabs by dragging; move a tab to a separate window by dragging it out
 - Auto-close brackets and quotes
 - Right-click a tab: Close to the Right
-- Split view: the upper part for reading only, editing in both parts, or two documents
 - Languages other than Scheme and C
 - Scheme-aware indentation, with rules in the grammar file
 - Code folding and multiple cursors: the browser's text field supports neither, so they

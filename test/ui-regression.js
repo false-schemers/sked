@@ -1286,6 +1286,175 @@
     await sleep(60);
     if (dialogs()) await answer("Don't Save");
 
+    // --- the reference pane ---
+    const refLines = n => Array.from({ length: n }, (x, i) => i % 5 ? '  (f ' + i + ')' : '(define (g' + i + ') "<b>")').join('\n');
+    const refQ = s => q('.editor-surface.active ' + s);
+    const refTop = () => { // the first whole line in view
+      const y = refQ('.ref-scroll').getBoundingClientRect().top;
+      return Array.from(refQ('.ref-lines').children).find(r => r.getBoundingClientRect().top >= y).textContent;
+    };
+    const refRow = s => Array.from(refQ('.ref-lines').children).find(r => r.textContent === s);
+    q('button[data-cmd="new:scheme"]').click();
+    await sleep(60);
+    type(refLines(300));
+    ta().setSelectionRange(0, 0);
+    ta().scrollTop = 0;
+    await sleep(300);
+    await menu('view', 'reference');
+    ok(refQ('.refpane') && refTop() === '(define (g0) "<b>")' && refRow('  (f 1)') && refQ('.ref-lines .tok-keyword') &&
+       refQ('.ref-lines').children.length < 100 && d.activeElement === ta(), 'the reference pane shows the lines that were in view, in color');
+    const refEdge = refQ('.refpane').getBoundingClientRect().bottom;
+    ok(Math.abs(ta().getBoundingClientRect().top - refEdge) < 1 && Math.abs(refQ('.gutter').getBoundingClientRect().top - refEdge) < 1 &&
+       ta().clientHeight > 90, 'above the text and its line numbers');
+    const refLh = refQ('.ref-lines').firstChild.getBoundingClientRect().height;
+    const refTo = async i => { refQ('.ref-scroll').scrollTop = i * refLh; await sleep(100); };
+    const textAt = ta().scrollTop;
+    await refTo(101);
+    ok(refTop() === '  (f 101)' && ta().scrollTop === textAt, 'it scrolls by itself (' + refTop() + ')');
+    const refNumber = s => Array.from(refQ('.ref-lines').children).indexOf(refRow(s)) + parseInt(refQ('.ref-numbers').textContent, 10);
+    ok(refNumber('  (f 101)') === 102, 'with the right line numbers');
+    type('new\n\nlines\n' + ta().value);
+    await sleep(300);
+    ok(refTop() === '  (f 101)' && refNumber('  (f 101)') === 105, 'lines added above do not move what it shows (' + refTop() + ')');
+    type(ta().value.slice(5) + '\nmore\nat the end');
+    await sleep(300);
+    ok(refTop() === '  (f 101)' && refNumber('  (f 101)') === 103, 'nor lines removed above and added below in one go');
+    type(ta().value.replace('es\n', 'es\n1\n2\n').replace('  (f 299)', ''));
+    await sleep(300);
+    ok(refTop() === '  (f 101)' && refNumber('  (f 101)') === 105, 'nor changes in several places at once (' + refTop() + ')');
+    type(ta().value.replace('es\n1\n2\n', 'es\n'));
+    await sleep(300);
+    type(ta().value.replace('(f 102)', '(f "x&y")').replace('  (f 103)\n', ''));
+    await sleep(300);
+    ok(refRow('  (f "x&y")').nextSibling.textContent === '  (f 104)' && refRow('  (f "x&y")').querySelector('.tok-string'),
+       'edits of the lines in view appear in it');
+    const refSelect = (from, a, to, b) => {
+      const range = d.createRange();
+      const spot = (s, n) => {
+        const walk = d.createTreeWalker(refRow(s), 4);
+        let x;
+        while ((x = walk.nextNode()) && n > x.length) n -= x.length;
+        return [x, n];
+      };
+      range.setStart(...spot(from, a));
+      range.setEnd(...spot(to, b));
+      w.getSelection().removeAllRanges();
+      w.getSelection().addRange(range);
+    };
+    const refCopied = () => { const e = new w.ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: new w.DataTransfer() }); refQ('.ref-lines').dispatchEvent(e); return e.defaultPrevented ? e.clipboardData.getData('text/plain') : null; };
+    // Sked selects by itself there, unless the browser may show its popups
+    const refAt = (s, col) => { // the point just right of that column
+      const range = d.createRange(), walk = d.createTreeWalker(refRow(s), 4);
+      let x;
+      while ((x = walk.nextNode()) && col >= x.length) col -= x.length;
+      range.setStart(x, col);
+      range.setEnd(x, col + 1);
+      const box = range.getBoundingClientRect();
+      return { clientX: box.left + 1, clientY: box.top + box.height / 2 };
+    };
+    const refMouse = (el, name, at, o) => {
+      const e = new w.MouseEvent(name, Object.assign({ bubbles: true, cancelable: true, button: 0, buttons: 1, detail: 1 }, at, o));
+      el.dispatchEvent(e);
+      return e;
+    };
+    const refPress = (s, col, o) => refMouse(refRow(s), 'mousedown', refAt(s, col), o);
+    const refRelease = () => refMouse(refQ('.ref-scroll'), 'mouseup', { buttons: 0 });
+    const refClip = Object.getOwnPropertyDescriptor(w.navigator, 'clipboard'), refWritten = [];
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async t => { refWritten.push(t); } } });
+    const refCopy = () => { key(refQ('.ref-scroll'), 'c', { ctrlKey: true, code: 'KeyC' }); return refWritten.pop(); };
+    const refBoxes = () => refQ('.ref-boxes').children.length;
+    const refPressed = refPress('  (f 101)', 3);
+    refMouse(w, 'mousemove', refAt('  (f 104)', 4));
+    refRelease();
+    ok(refPressed.defaultPrevented && w.getSelection().toString() === '' && refBoxes() === 3 && d.activeElement === refQ('.ref-scroll'),
+       'text is selected without the browser, which would show its popups');
+    ok(refCopy() === 'f 101)\n  (f "x&y")\n  (f', 'Ctrl+C copies it');
+    const refBox1 = refQ('.ref-boxes').children[1].getBoundingClientRect(), refRow1 = refRow('  (f "x&y")').getBoundingClientRect();
+    ok(Math.abs(refBox1.top - refRow1.top) < 1 && Math.abs(refBox1.height - refRow1.height) < 1 && Math.abs(refBox1.left - refRow1.left) < 1, 'and it is drawn where it is');
+    await refTo(180);
+    ok(!refBoxes() && refCopy() === 'f 101)\n  (f "x&y")\n  (f', 'also after scrolling it out of view');
+    await refTo(101);
+    const refHere = refTop();
+    ok(refBoxes() === 3, 'and back');
+    type('above\n' + ta().value);
+    await sleep(300);
+    ok(refCopy() === 'f 101)\n  (f "x&y")\n  (f', 'lines added above leave it selected');
+    ok(refTop() === refHere, 'and in place (' + refHere + ', ' + refTop() + ')');
+    type(ta().value.slice(6).replace('(f "x&y")', '(f  "x&y")'));
+    await sleep(300);
+    ok(!refBoxes() && refTop() === refHere, 'a change of the selected text does not (' + refBoxes() + ', ' + refTop() + ')');
+    type(ta().value.replace('(f  "x&y")', '(f "x&y")'));
+    await sleep(300);
+    refPress('  (f 101)', 6, { detail: 2 });
+    refRelease();
+    const refWord = refCopy();
+    refPress('  (f 101)', 6, { detail: 3 });
+    refRelease();
+    const refWhole = refCopy();
+    refPress('  (f 104)', 3);
+    refRelease();
+    const refNone = !refBoxes() && d.activeElement === ta();
+    refPress('  (f 101)', 2);
+    refMouse(w, 'mousemove', refAt('  (f 101)', 4));
+    refRelease();
+    refPress('  (f 101)', 8, { shiftKey: true });
+    refRelease();
+    ok(refWord === '101' && refWhole === '  (f 101)\n' && refNone && refCopy() === '(f 101',
+       'double and triple clicks select words and lines, a click nothing, Shift+click extends (' + [refWord, refWhole, refNone] + ')');
+    ta().focus();
+    if (!d.hasFocus()) ta().dispatchEvent(new w.FocusEvent('focus')); // the window is in the background
+    ok(!refBoxes(), 'back in the text it is gone (' + refBoxes() + ', ' + d.hasFocus() + ')');
+    if (refClip) Object.defineProperty(w.navigator, 'clipboard', refClip); else delete w.navigator.clipboard;
+    await menu('view', 'selembell');
+    ok(!refPress('  (f 101)', 3).defaultPrevented && !refBoxes(), 'with Selection Embellishment on, the browser selects');
+    refRelease();
+    refSelect('  (f 101)', 3, '  (f 104)', 4);
+    ok(refCopied() === 'f 101)\n  (f "x&y")\n  (f', 'its text can be copied (' + refCopied() + ')');
+    await refTo(180);
+    ok(refCopied() === 'f 101)\n  (f "x&y")\n  (f', 'also after scrolling the selection out of view');
+    await menu('view', 'selembell');
+    w.getSelection().removeAllRanges();
+    await refTo(200);
+    const refText = ta().value;
+    key(refQ('.ref-scroll'), 'Delete');
+    ok(ta().value === refText && !q('.refpane [contenteditable]') && !q('.refpane textarea'), 'but not changed');
+    const refLine = refRow(refTop()), refWant = refLine.textContent, refBox = refLine.getBoundingClientRect();
+    refQ('.ref-numbers').dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, clientY: refBox.top + refBox.height / 2 }));
+    ok(ta().value.slice(ta().selectionStart).split('\n')[0] === refWant && d.activeElement === ta(), 'a double-click on a line number goes to that line');
+    const refSize = refQ('.refpane').offsetHeight, refGrip = refQ('.ref-border').getBoundingClientRect().top + 2;
+    const refDrag = (t, y) => refQ('.ref-border').dispatchEvent(new w.PointerEvent(t, { bubbles: true, button: 0, isPrimary: true, clientY: y }));
+    refDrag('pointerdown', refGrip); refDrag('pointermove', refGrip + 40); refDrag('pointerup', refGrip + 40);
+    ok(refQ('.refpane').offsetHeight === refSize + 40, 'its border can be dragged');
+    refDrag('pointermove', refGrip);
+    refDrag('pointerdown', refGrip + 40); refDrag('pointermove', 5000); refDrag('pointerup', 5000);
+    ok(ta().getBoundingClientRect().height >= 99, 'but some of the text always remains');
+    refDrag('pointerdown', refQ('.ref-border').getBoundingClientRect().top); refDrag('pointermove', refGrip); refDrag('pointerup', refGrip);
+    const refSeen = refTop();
+    ctrl('=');
+    ctrl('=');
+    await sleep(100);
+    const refBigger = refTop();
+    ctrl('-');
+    ctrl('-');
+    await sleep(100);
+    ok(refBigger === refSeen && refTop() === refSeen, 'another font size shows the same lines (' + refSeen + ', ' + refBigger + ')');
+    q('button[data-cmd="new:scheme"]').click();
+    await sleep(60);
+    ok(!refQ('.refpane'), 'another tab has none');
+    ctrl('w');
+    await sleep(60);
+    ok(refTop() === refSeen, 'back in the tab it shows the same lines (' + refTop() + ')');
+    await menu('view', 'reference');
+    ok(!q('.refpane') && !q('.has-ref') && Math.abs(ta().getBoundingClientRect().top - q('#editors').getBoundingClientRect().top) < 1, 'the command closes it again');
+    type('');
+    await menu('view', 'reference');
+    ok(refQ('.ref-lines').children.length === 1, 'it can show an empty text');
+    refQ('.ref-close').click();
+    ok(!q('.refpane'), 'and be closed by its button');
+    ctrl('w');
+    await sleep(60);
+    if (dialogs()) await answer("Don't Save");
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();
@@ -2341,8 +2510,12 @@
       ok(offsets().join() === '0,0,0', 'text stays aligned after the gesture (' + offsets().join() + ')');
       for (let i = 0; i < 100; i++) wheel(5);
       ok(size() === 8, 'pinching shrinks it down to the minimum');
-      await sleep(600);
-      ok((await api('config')).settings.fontSize === '8', 'the size is saved once the gesture ends');
+      let savedSize; // sent after a moment
+      for (let i = 0; i < 15 && savedSize !== '8'; i++) {
+        await sleep(200);
+        savedSize = (await api('config')).settings.fontSize;
+      }
+      ok(savedSize === '8', 'the size is saved once the gesture ends');
       wheel(-100);
       ok(size() === 9, 'Ctrl + one wheel notch is one step');
       ctrl('=');

@@ -420,7 +420,8 @@
       undoStack: [], undoPos: 0, undoLastType: null, undoLastTime: 0,
       bracketMatch: null,
       scrollTop: 0, scrollLeft: 0, // the text field itself forgets while it is hidden
-      jumpBack: null
+      jumpBack: null,
+      ref: null // the reference pane, see openReference()
     };
 
     tab.savedFormat = fileFormat(tab);
@@ -492,6 +493,7 @@
       if (scrolledAway(tab, tab.marksDrawn)) drawMarks(tab);
       if (scrolledAway(tab, tab.signsDrawn)) drawSigns(tab);
     });
+    ta.addEventListener('focus', function () { if (tab.ref) clearReferenceSelection(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
     ta.addEventListener('paste', function (e) { onPaste(tab, e); });
     ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
@@ -615,6 +617,7 @@
       updateGutter(tab);
     }
     drawSigns(tab);
+    layoutReference(tab); // it forgets its position while hidden
     renderTabBar();
     updateStatus();
     updateTitle();
@@ -1610,6 +1613,7 @@
       syncScrollPad(tab);
       updateGutter(tab);
       drawSigns(tab);
+      refreshReference(tab);
       updateStatus();
       return;
     }
@@ -1626,6 +1630,7 @@
     syncScroll(tab);
     updateGutter(tab);
     drawSigns(tab);
+    refreshReference(tab);
     updateStatus();
   }
 
@@ -1748,6 +1753,409 @@
     tab.marginLine.style.transform = 'translate(' + x + 'px,0)';
   }
 
+  /* ================= the reference pane ================= */
+  /* View > Reference Pane shows the text of the tab a second time, above the
+     editor: to look at one part while writing another. It is for reading only,
+     with its own scrolling. Text can be selected and copied there, but there is
+     one caret and one selection for editing, those of the text field. Like in a
+     large list, only the lines in view (and some more) exist as elements.
+     tab.ref: { lines: the text shown, top: first line in view (a fraction, too),
+                left, sel: see selectInReference(), from: the first line drawn, html: that of the lines drawn,
+                height: in pixels, and the elements } */
+
+  function lineHeightPx() { return Math.round(settings.fontSize * 1.35); }
+
+  function toggleReference(tab) {
+    if (tab.ref) closeReference(tab); else openReference(tab);
+  }
+
+  function openReference(tab) {
+    var make = function (name, parent, cls) {
+      var el = document.createElement(name);
+      el.className = cls;
+      parent.appendChild(el);
+      return el;
+    };
+    var ta = tab.textarea, view = linesInView(tab, lineStarts(ta.value).length);
+    var ref = { lines: [], html: [], from: 0, left: 0, width: 0, lineHeight: 0,
+                top: view ? Math.max(0, view.at(ta.scrollTop)) : 0,
+                height: Math.round(tab.el.clientHeight / 3) };
+    ref.pane = document.createElement('div');
+    ref.pane.className = 'refpane';
+    ref.scroll = make('div', ref.pane, 'ref-scroll');
+    ref.scroll.tabIndex = -1;
+    ref.size = make('div', ref.scroll, 'ref-size');
+    ref.rows = make('div', ref.size, 'ref-rows');
+    ref.numbers = make('div', ref.rows, 'ref-numbers');
+    ref.boxes = make('div', ref.rows, 'ref-boxes');
+    ref.text = make('div', ref.rows, 'ref-lines');
+    ref.border = make('div', ref.pane, 'ref-border');
+    var close = make('button', ref.pane, 'ref-close');
+    close.type = 'button';
+    close.textContent = '\u00D7';
+    close.title = 'Close the reference pane';
+    tab.ref = ref;
+    tab.el.style.setProperty('--ref-height', ref.height + 'px');
+    tab.el.insertBefore(ref.pane, tab.el.firstChild);
+    tab.el.classList.add('has-ref');
+
+    ref.scroll.addEventListener('scroll', function () {
+      if (tab !== activeTab) return;
+      ref.top = ref.scroll.scrollTop / lineHeightPx();
+      ref.left = ref.scroll.scrollLeft;
+      drawReference(tab, false);
+    });
+    ref.scroll.addEventListener('mousedown', function (e) {
+      // numbers and scrollbars leave the keyboard in the text
+      var aside = e.target === ref.scroll || ref.numbers.contains(e.target);
+      if (aside || !settings.selectionEmbellishment) e.preventDefault();
+      if (!aside && !settings.selectionEmbellishment && e.button === 0) selectInReference(tab, e);
+    });
+    ref.scroll.addEventListener('click', function () { // selected text can be copied with Ctrl+C
+      if (!referenceSelection(tab)) ta.focus({ preventScroll: true });
+    });
+    ref.scroll.addEventListener('dblclick', function (e) {
+      if (ref.numbers.contains(e.target)) goToReferenceLine(tab, e.clientY);
+    });
+    ref.scroll.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !document.querySelector('.menu.open')) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearReferenceSelection(tab);
+        ta.focus({ preventScroll: true });
+      } else if (ref.sel && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey &&
+                 (e.key.toLowerCase() === 'c' || e.code === 'KeyC' || e.key === 'Insert')) {
+        e.preventDefault(); // the browser knows of no selection
+        if (!e.repeat) copyText(referenceSelection(tab), 'Copied');
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault(); // it would select the menus and all else
+      }
+    });
+    ref.scroll.addEventListener('copy', function (e) {
+      var text = referenceSelection(tab);
+      if (!text) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', text);
+    });
+    ref.scroll.addEventListener('contextmenu', function (e) {
+      var text = referenceSelection(tab), y = e.clientY;
+      showContextMenu(e, [
+        { label: 'Copy', shortcut: 'Ctrl+C', disabled: !text, run: function () { copyText(text, 'Copied'); } },
+        { label: 'Go to This Line', run: function () { goToReferenceLine(tab, y); } },
+        null,
+        { label: 'Close Reference Pane', run: function () { closeReference(tab); } }
+      ]);
+    });
+    close.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    close.addEventListener('click', function () { closeReference(tab); });
+    ref.border.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    ref.border.addEventListener('pointerdown', function (e) { resizeReference(tab, e); });
+
+    refreshReference(tab);
+    // the text below stays where it is on the screen
+    ta.scrollTop += ref.pane.offsetHeight;
+    scrollCaretIntoView(tab);
+    viewResized(tab);
+    ta.focus({ preventScroll: true });
+  }
+
+  function closeReference(tab) {
+    if (!tab.ref) return;
+    var height = tab.ref.pane.offsetHeight, top = tab.textarea.scrollTop;
+    tab.ref.pane.remove();
+    tab.ref = null;
+    tab.el.classList.remove('has-ref');
+    tab.textarea.scrollTop = Math.max(0, top - height);
+    viewResized(tab);
+    tab.textarea.focus({ preventScroll: true });
+  }
+
+  // The part of the text in view has become larger or smaller.
+  function viewResized(tab) {
+    syncScroll(tab);
+    drawMarks(tab);
+    drawSigns(tab);
+  }
+
+  function resizeReference(tab, e) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    var ref = tab.ref, border = ref.border, grip = e.clientY - ref.pane.getBoundingClientRect().bottom;
+    var move = function (ev) {
+      var area = tab.el.getBoundingClientRect();
+      ref.height = Math.round(Math.max(3 * lineHeightPx(), Math.min(area.height - 100, ev.clientY - grip - area.top)));
+      tab.el.style.setProperty('--ref-height', ref.height + 'px');
+      drawReference(tab, false);
+      viewResized(tab);
+    };
+    var ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'];
+    var stop = function () {
+      border.removeEventListener('pointermove', move);
+      ENDS.forEach(function (n) { border.removeEventListener(n, stop); });
+    };
+    border.addEventListener('pointermove', move);
+    ENDS.forEach(function (n) { border.addEventListener(n, stop); });
+    try { border.setPointerCapture(e.pointerId); } catch (err) { /* released already */ }
+  }
+
+  // Several places changed at once: how far has line i moved, judging by it and
+  // the `count` - 1 lines after it? undefined if it is not found.
+  function nearestSame(old, lines, i, count) {
+    for (var d = 0; d < 20000 && (i - d >= 0 || i + d < lines.length); d++) {
+      for (var j = i - d; j <= i + d; j += 2 * d || 1) {
+        for (var k = 0; k < count && j >= 0 && j < lines.length && old[i + k] === lines[j + k]; k++);
+        if (k === count) return j - i;
+      }
+    }
+  }
+
+  // The text or its colors have changed. Lines added or removed above those in
+  // view must not move them, so find out where the old and new text differ.
+  function refreshReference(tab) {
+    var ref = tab.ref;
+    if (!ref) return;
+    var old = ref.lines, lines = tab.textarea.value.split('\n');
+    var shift = lines.length - old.length, first = Math.floor(ref.top), by = 0;
+    if (old.length && (shift || old[first] !== lines[first])) {
+      var max = Math.min(lines.length, old.length), head = 0, tail = 0;
+      while (head < max && old[head] === lines[head]) head++;
+      while (tail < max - head && old[old.length - 1 - tail] === lines[lines.length - 1 - tail]) tail++;
+      if (first >= old.length - tail) by = shift;
+      else if (first >= head) by = nearestSame(old, lines, first, 3) || nearestSame(old, lines, first, 1) || 0;
+      ref.top += by;
+      ref.from += by;
+    }
+    if (ref.sel) { // it stays on its text, or goes if that has changed
+      ref.sel.first.line += by;
+      ref.sel.last.line += by;
+      for (var i = ref.sel.first.line; i <= ref.sel.last.line; i++) {
+        if (old[i - by] !== lines[i]) { ref.sel = null; break; }
+      }
+    }
+    ref.lines = lines;
+    layoutReference(tab);
+  }
+
+  // Put the pane where it should be: after a change of text, font or tab.
+  function layoutReference(tab) {
+    var ref = tab.ref;
+    if (!ref || tab !== activeTab) return; // done when it is activated
+    var height = lineHeightPx();
+    if (ref.lineHeight !== height) { ref.width = 0; ref.size.style.minWidth = ''; }
+    ref.lineHeight = height;
+    ref.numbers.classList.toggle('hidden', !settings.lineNumbers);
+    if (settings.selectionEmbellishment) ref.sel = null;
+    ref.numbers.style.minWidth = String(ref.lines.length).length + 'ch';
+    ref.size.style.height = ref.lines.length * height + 8 + 'px';
+    var left = ref.left;
+    ref.scroll.scrollTop = ref.top * height;
+    drawReference(tab, true);
+    ref.scroll.scrollLeft = left;
+  }
+
+  function referenceHtml(tab, i) {
+    var c = tab.lineCache[i], text = tab.ref.lines[i];
+    return c && c.text === text ? c.html : Highlight.escapeHtml(text);
+  }
+
+  // Draw the lines in view, unless they are there. always: look for changes.
+  function drawReference(tab, always) {
+    var ref = tab.ref, n = ref.lines.length, height = lineHeightPx();
+    var first = Math.min(n - 1, Math.floor(ref.scroll.scrollTop / height));
+    var rows = Math.ceil(ref.scroll.clientHeight / height) + 1;
+    var last = Math.min(n, first + rows), end = ref.from + ref.html.length;
+    if (!always && first >= ref.from && last <= end) return;
+    var from = Math.max(0, first - rows), to = Math.min(n, last + rows);
+    var sel = window.getSelection();
+    if (!sel.isCollapsed && ref.text.contains(sel.anchorNode)) {
+      // selected lines must stay, unless there are too many between
+      var low = Math.max(0, Math.min(from, ref.from)), high = Math.min(n, Math.max(to, end));
+      if (high - low <= 20000) { from = low; to = high; }
+    }
+    // keep the elements of the lines that were drawn already
+    var kids = ref.text.children, i, el;
+    while (ref.html.length && (ref.from < from || ref.from >= to)) { ref.html.shift(); kids[0].remove(); ref.from++; }
+    while (ref.html.length && ref.from + ref.html.length > to) { ref.html.pop(); ref.text.lastChild.remove(); }
+    if (!ref.html.length) ref.from = from;
+    var before = ref.text.firstChild, added = [], start = ref.from, numbers = '';
+    for (i = from; i < to; i++) {
+      var html = referenceHtml(tab, i), k = i - from;
+      if (i < start || i >= start + ref.html.length) {
+        el = document.createElement('div');
+        el.innerHTML = html;
+        ref.text.insertBefore(el, i < start ? before : null);
+        if (i < start) added.push(html); else ref.html.push(html);
+      } else if (ref.html[i - start] !== html) {
+        ref.html[i - start] = html;
+        kids[k].innerHTML = html;
+      }
+      numbers += i + 1 + '\n';
+    }
+    ref.html = added.concat(ref.html);
+    ref.from = from;
+    ref.numbers.textContent = numbers;
+    ref.rows.style.top = from * height + 'px';
+    ref.rows.style.minHeight = from ? '' : ref.scroll.clientHeight + 'px';
+    // lines out of view may be longer: do not take back room to the right
+    ref.width = Math.max(ref.width, ref.rows.offsetWidth);
+    if (ref.width > ref.scroll.clientWidth) ref.size.style.minWidth = ref.width + 'px';
+    paintReferenceSelection(tab);
+  }
+
+  /* Browsers may open a menu of their own over selected text (the "mini menu"
+     of Edge), and a page cannot forbid it. So while View > Selection
+     Embellishment is off, the browser does not select in the pane: Sked does,
+     and draws boxes behind the text. ref.sel: { first, last }, both { line, col },
+     or null. With the setting on, the browser selects as usual. */
+
+  // Where column col of a drawn row is on the screen.
+  function referenceX(row, col) {
+    var range = document.createRange(), walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT), node;
+    range.selectNodeContents(row);
+    if (!row.firstChild) return row.getBoundingClientRect().left;
+    if (!col) return range.getBoundingClientRect().left;
+    while ((node = walk.nextNode()) && col > node.length) col -= node.length;
+    if (node) range.setEnd(node, col);
+    return range.getBoundingClientRect().right;
+  }
+
+  // The place in the text under a point, or the nearest one in view. col: the
+  // nearest edge of a character; on: the character that is there.
+  function referencePlace(tab, x, y) {
+    var ref = tab.ref, box = ref.scroll.getBoundingClientRect(), height = lineHeightPx();
+    y = Math.max(box.top, Math.min(box.top + ref.scroll.clientHeight - 1, y));
+    var line = Math.floor((y - box.top + ref.scroll.scrollTop - 4) / height);
+    line = Math.max(ref.from, Math.min(ref.from + ref.html.length - 1, line));
+    var row = ref.text.children[line - ref.from], text = ref.lines[line];
+    var lo = 0, hi = text.length; // the last column that begins at x or before
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (referenceX(row, mid) <= x) lo = mid; else hi = mid - 1;
+    }
+    var pair = /[\uDC00-\uDFFF]/;
+    if (pair.test(text.charAt(lo))) lo--; // between the halves of a character
+    var next = Math.min(text.length, lo + (pair.test(text.charAt(lo + 1)) ? 2 : 1));
+    var near = x - referenceX(row, lo) > referenceX(row, next) - x ? next : lo;
+    return { line: line, col: near, on: lo };
+  }
+
+  // Like everywhere: dragging selects characters, after a double click words,
+  // after a triple click lines; Shift+click extends the selection.
+  function selectInReference(tab, e) {
+    var ref = tab.ref, x = e.clientX, y = e.clientY, clicks = Math.min(3, e.detail || 1);
+    var before = function (a, b) { return a.line < b.line || a.line === b.line && a.col < b.col; };
+    var unit = function (at) {
+      var text = ref.lines[at.line], from = at.col, to = at.col;
+      if (clicks === 2) {
+        var g = grammarForTab(tab), m;
+        var re = new RegExp(Search.wordClass(g ? g.wordChars() : '', true) + '+|\\s+|.', 'gu');
+        while ((m = re.exec(text)) && m.index <= at.on) { from = m.index; to = from + m[0].length; }
+      } else if (clicks === 3) {
+        return { first: { line: at.line, col: 0 },
+                 last: at.line + 1 < ref.lines.length ? { line: at.line + 1, col: 0 } : { line: at.line, col: text.length } };
+      }
+      return { first: { line: at.line, col: from }, last: { line: at.line, col: to } };
+    };
+    var start = unit(referencePlace(tab, x, y));
+    if (e.shiftKey && clicks === 1 && ref.anchor && ref.sel) start = { first: ref.anchor, last: ref.anchor };
+    ref.anchor = start.first;
+    var update = function () {
+      var end = unit(referencePlace(tab, x, y));
+      var first = before(end.first, start.first) ? end.first : start.first;
+      var last = before(start.last, end.last) ? end.last : start.last;
+      ref.sel = before(first, last) ? { first: Object.assign({}, first), last: Object.assign({}, last) } : null;
+      paintReferenceSelection(tab);
+    };
+    var move = function (ev) {
+      if (!(ev.buttons & 1)) { stop(); return; } // released outside of the window
+      x = ev.clientX;
+      y = ev.clientY;
+      update();
+    };
+    var timer = setInterval(function () { // faster further away
+      if (tab !== activeTab || tab.ref !== ref) { stop(); return; }
+      var box = ref.scroll.getBoundingClientRect(), right = box.left + ref.scroll.clientWidth;
+      var bottom = box.top + ref.scroll.clientHeight;
+      var left = settings.lineNumbers ? ref.numbers.getBoundingClientRect().right : box.left;
+      var dx = x < left ? x - left : x >= right ? x - right + 1 : 0;
+      var dy = y < box.top ? y - box.top : y >= bottom ? y - bottom + 1 : 0;
+      if (!dx && !dy) return;
+      if (dx) ref.scroll.scrollLeft += Math.sign(dx) * Math.min(100, 10 + Math.abs(dx));
+      if (dy) ref.scroll.scrollTop += Math.sign(dy) * Math.min(200, 10 + Math.abs(dy));
+      drawReference(tab, false);
+      update();
+    }, 50);
+    var stop = function () {
+      clearInterval(timer);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', stop);
+      if (tab !== activeTab || tab.ref !== ref) return;
+      (ref.sel ? ref.scroll : tab.textarea).focus({ preventScroll: true });
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', stop);
+    update();
+  }
+
+  function paintReferenceSelection(tab) {
+    var ref = tab.ref, sel = ref.sel;
+    if (!sel && !ref.boxes.firstChild) return;
+    var out = document.createDocumentFragment(), height = lineHeightPx();
+    var left = ref.rows.getBoundingClientRect().left;
+    var end = sel ? Math.min(sel.last.line, ref.from + ref.html.length - 1) : -1;
+    for (var i = sel ? Math.max(sel.first.line, ref.from) : 0; i <= end; i++) {
+      var row = ref.text.children[i - ref.from], box = document.createElement('div');
+      var x = referenceX(row, i === sel.first.line ? sel.first.col : 0);
+      // a little more where the end of the line is selected, too
+      var to = i === sel.last.line ? referenceX(row, sel.last.col) : referenceX(row, ref.lines[i].length) + height / 3;
+      box.style.cssText = 'left:' + (x - left) + 'px;width:' + (to - x) + 'px;top:' + ((i - ref.from) * height + 4) + 'px';
+      out.appendChild(box);
+    }
+    ref.boxes.textContent = '';
+    ref.boxes.appendChild(out);
+  }
+
+  function clearReferenceSelection(tab) {
+    var sel = window.getSelection();
+    if (tab.ref.text.contains(sel.anchorNode)) sel.removeAllRanges();
+    if (!tab.ref.sel) return;
+    tab.ref.sel = null;
+    paintReferenceSelection(tab);
+  }
+
+  // The selected text of the pane ('' if none).
+  function referenceSelection(tab) {
+    var sel = window.getSelection(), text = tab.ref.text, out = [], own = tab.ref.sel;
+    if (own) {
+      out = tab.ref.lines.slice(own.first.line, own.last.line + 1);
+      out[out.length - 1] = out[out.length - 1].slice(0, own.last.col); // first, it may be the only one
+      out[0] = out[0].slice(own.first.col);
+      return out.join('\n');
+    }
+    if (sel.isCollapsed || !sel.rangeCount) return '';
+    var all = sel.getRangeAt(0);
+    for (var i = 0; i < text.children.length; i++) {
+      var row = text.children[i];
+      if (!all.intersectsNode(row)) continue;
+      var part = document.createRange();
+      part.selectNodeContents(row);
+      if (row.contains(all.startContainer)) part.setStart(all.startContainer, all.startOffset);
+      if (row.contains(all.endContainer)) part.setEnd(all.endContainer, all.endOffset);
+      out.push(part.toString());
+    }
+    return out.join('\n');
+  }
+
+  function goToReferenceLine(tab, clientY) {
+    var ref = tab.ref, ta = tab.textarea, starts = lineStarts(ta.value);
+    var y = clientY - ref.scroll.getBoundingClientRect().top + ref.scroll.scrollTop - 4;
+    var pos = starts[Math.max(0, Math.min(starts.length - 1, Math.floor(y / lineHeightPx())))];
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(pos, pos);
+    scrollCaretIntoView(tab);
+    updateStatus();
+    updateBracketMatch(tab);
+  }
+
   function onTabInput(tab, e) {
     var kind = 'other';
     if (e && (!e.inputType || e.inputType === 'insertText' ||
@@ -1797,6 +2205,7 @@
     updateGutter(tab);
     drawMarks(tab);
     drawSigns(tab);
+    layoutReference(tab);
   }
 
   // In word-wrap mode the textarea shows a classic scrollbar which narrows its
@@ -4183,6 +4592,7 @@
     add('margincolumn', 'Right Margin Column…', false, String(settings.rightMargin));
     add('whitespace', 'White Space', settings.showWhiteSpace, 'Ctrl+Alt+T');
     add('nonascii', 'Non-ASCII Characters', settings.showNonAscii, 'Ctrl+Alt+A');
+    add('reference', 'Reference Pane', !!(activeTab && activeTab.ref));
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
     add('selembell', 'Selection Embellishment', settings.selectionEmbellishment);
   }
@@ -4824,6 +5234,7 @@
         applySettings();
         setMessage('White space is ' + (settings.showWhiteSpace ? 'shown' : 'not shown'));
         break;
+      case 'reference': toggleReference(tab); break;
       case 'nonascii': // the text may have none, hence the messages
         settings.showNonAscii = !settings.showNonAscii;
         applySettings();
@@ -5019,6 +5430,7 @@
         updateGutter(tabs[i]);
         drawMarks(tabs[i]);
         drawSigns(tabs[i]);
+        layoutReference(tabs[i]);
       }
     });
   }
