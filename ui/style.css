@@ -140,6 +140,16 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   border: 1px solid var(--ui-border); padding: 3px 6px;
 }
 .changed-files { margin: 0 12px; max-height: 45vh; overflow-y: auto; border: 1px solid var(--ui-border); }
+.encodings { display: flex; gap: 10px; margin: 0 12px; }
+.encodings select {
+  flex: 0 0 auto; font: inherit; color: inherit; background: var(--ui-active);
+  border: 1px solid var(--ui-border);
+}
+.encodings pre {
+  flex: 1 1 auto; width: 260px; min-width: 0; margin: 0; padding: 4px 6px; height: 11em; overflow: auto;
+  font: 13px/1.35 var(--editor-font); background: var(--ui-active); border: 1px solid var(--ui-border);
+}
+.sked-dialog-buttons button:disabled { opacity: .45; pointer-events: none; }
 .changed-files > div { display: flex; align-items: center; gap: 12px; padding: 5px 8px; }
 .changed-files > div + div { border-top: 1px solid var(--ui-border); }
 .changed-files > div > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }

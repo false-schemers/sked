@@ -161,7 +161,12 @@ Sked is a portable text editor prototype:
   changes tabs already in the text. Language, Format and Theme are found only here: if the status
   bar is hidden, View → Status Bar brings it back. The encoding and line ending indicators choose how the file
   will be saved: UTF-8 with or without BOM, UTF-16 LE/BE, Windows-1252;
-  CRLF, LF or CR. Changing them marks the file as unsaved. In a narrow
+  CRLF, LF or CR. Changing them marks the file as unsaved.
+  **Reopen with Encoding** (there and in the File menu) is for a file that Sked
+  has read with the wrong encoding: it offers also Windows-1250, 1251, 1253, 1254
+  and 1257, ISO 8859-2 and 8859-15, KOI8-R, CP866 and UTF-16 without BOM, with a
+  preview. The file is then saved in that encoding, and clears the Undo history
+  like Revert Tab to Saved. In a narrow
   window the less important indicators are hidden.
 - **Code-editor conveniences**: the matching `()`/`[]`/`{}` is highlighted at
   the caret (brackets inside strings, `|pipe-quoted symbols|` and comments

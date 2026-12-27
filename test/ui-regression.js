@@ -1260,11 +1260,11 @@
     let clock = 0;
     const put = (name, text) => { disk[name] = { text: text, stamp: 's' + ++clock }; };
     w.Bridge.fileStamp = async p => disk[p] ? disk[p].stamp : '';
-    w.Bridge.openByPath = async p => disk[p] ? { name: p, path: p, bytes: bytes(disk[p].text), stamp: disk[p].stamp } : null;
+    w.Bridge.openByPath = async p => disk[p] ? { name: p, path: p, bytes: disk[p].raw || bytes(disk[p].text), stamp: disk[p].stamp } : null;
     w.Bridge.recentTouch = async () => null;
     w.Bridge.recentFiles = async () => Object.keys(disk);
     w.Bridge.openFile = async () => w.Bridge.openByPath(w.nextFile);
-    w.Bridge.saveFile = async (n, b, p) => { p = p || w.nextSave; if (!p) return null; put(p, new w.TextDecoder().decode(b)); return { path: p, name: p, stamp: disk[p].stamp }; };
+    w.Bridge.saveFile = async (n, b, p) => { p = p || w.nextSave; if (!p) return null; put(p, new w.TextDecoder().decode(b)); disk[p].raw = new w.Uint8Array(b); return { path: p, name: p, stamp: disk[p].stamp }; };
     const openIt = async p => { w.nextFile = p; ctrl('o'); await sleep(40); };
     const activate = async () => { w.dispatchEvent(new w.Event('focus')); await sleep(60); };
     const answer = async s => { button(s).click(); await sleep(60); };
@@ -1311,6 +1311,91 @@
     await sleep(60);
     await activate();
     ok(disk['a.txt'].text === 'mine' && !unsaved('a.txt') && !dialogs(), 'saving is no change by another program');
+
+    // --- File > Reopen with Encoding ---
+    const putRaw = (name, list) => { put(name, ''); disk[name].raw = new w.Uint8Array(list); };
+    const enc = () => q('#st-enc').textContent;
+    const chooseEnc = async s => { q('.encodings select').value = s; q('.encodings select').dispatchEvent(new w.Event('change')); await sleep(10); };
+    const reopenAs = async s => { await menu('file', 'reopenencoding'); await sleep(60); await chooseEnc(s); await answer('Reopen'); };
+    const hello = [0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2]; // Cyrillic, Windows-1251
+    putRaw('enc.txt', [0x61, 0x0D, 0x0A].concat(hello));
+    await openIt('enc.txt');
+    const wrongly = ta().value + enc();
+    type(ta().value + '!');
+    await menu('file', 'reopenencoding');
+    await sleep(60);
+    ok(/unsaved changes will be lost/.test(q('.sked-dialog').textContent) && q('.encodings select').value === 'Windows-1252' &&
+       d.activeElement === q('.encodings select') && q('.sked-dialog-ok').textContent === 'Cancel', 'it asks for the encoding and warns about unsaved changes');
+    await chooseEnc('Windows-1251');
+    const sampled = q('.encodings pre').textContent;
+    await chooseEnc('UTF-8');
+    ok(sampled === '\u041F\u0440\u0438\u0432\u0435\u0442' && button('Reopen').disabled && /not valid UTF-8/.test(q('.encodings pre').textContent),
+       'the preview shows the telling lines, or that the file is not valid in this encoding');
+    key(d.activeElement, 'Escape');
+    await sleep(60);
+    ok(unsaved('enc.txt') && enc() === 'Windows-1252', 'Escape changes nothing');
+    await reopenAs('Windows-1251');
+    ok(/Windows-1252$/.test(wrongly) && ta().value === 'a\n\u041F\u0440\u0438\u0432\u0435\u0442' && enc() === 'Windows-1251' && !unsaved('enc.txt'), 'the file is shown in the chosen encoding');
+    ctrl('z');
+    ok(/Nothing to undo/.test(q('#popup').textContent) && !unsaved('enc.txt'), 'there is nothing to undo');
+    type(ta().value + '\u0416');
+    ctrl('s');
+    await sleep(60);
+    ok(Array.from(disk['enc.txt'].raw).join() === [0x61, 0x0D, 0x0A].concat(hello, 0xC6).join() && !unsaved('enc.txt'), 'it is saved in this encoding');
+    putRaw('enc.txt', hello);
+    await activate();
+    await answer('Reload');
+    ok(ta().value === '\u041F\u0440\u0438\u0432\u0435\u0442' && enc() === 'Windows-1251', 'a reload keeps the encoding');
+    await menu('file', 'revert');
+    await answer('Revert');
+    ok(ta().value === '\u041F\u0440\u0438\u0432\u0435\u0442' && enc() === 'Windows-1251' && !unsaved('enc.txt'), 'and so does Revert');
+    await pick('encoding', 'enc:UTF-8');
+    const asUtf8 = enc() + unsaved('enc.txt');
+    await pick('encoding', 'enc:Windows-1251');
+    ok(asUtf8 === 'UTF-8true' && !unsaved('enc.txt'), 'the status bar can change it for saving, and back');
+    type('\u4E2D');
+    await pick('encoding', 'enc:UTF-8');
+    await pick('encoding', 'enc:Windows-1251');
+    ok(/Windows-1251 cannot store/.test(q('#st-msg').textContent), 'it tells if the encoding cannot store the text');
+    type('x');
+    disk['enc.txt'] = { text: '\u0416', stamp: 'utf8' };
+    await activate();
+    await answer('Reload');
+    ok(ta().value === '\u0416' && enc() === 'UTF-8', 'a file converted to UTF-8 by another program is noticed');
+    putRaw('enc.txt', [0x16, 0x04, 0x0A, 0x00]);
+    await activate();
+    await answer('Reload');
+    await reopenAs('UTF-16 LE');
+    ok(ta().value === '\u0416\n' && enc() === 'UTF-16 LE', 'UTF-16 without a byte order mark can be read');
+    ctrl('s');
+    await sleep(60);
+    ok(Array.from(disk['enc.txt'].raw).join() === '22,4,10,0', 'and is saved without one');
+    const every = Array.from({ length: 256 }, (_, i) => i).filter(i => i !== 13), harmed = [];
+    await menu('file', 'reopenencoding');
+    await sleep(60);
+    const pages = Array.from(q('.encodings select').options).map(o => o.value).filter(s => !/^UTF/.test(s));
+    await answer('Cancel');
+    for (const s of pages) {
+      putRaw('enc.txt', every);
+      await activate();
+      if (dialogs()) await answer('Reload');
+      await reopenAs(s);
+      const chars = new Set(ta().value).size;
+      ctrl('s');
+      await sleep(40);
+      if (enc() !== s || chars !== 255 || Array.from(disk['enc.txt'].raw).join() !== every.join()) harmed.push(s + ' ' + enc() + ' ' + chars);
+    }
+    ok(pages.length === 10 && !harmed.length, 'every byte survives opening and saving in each of them ' + harmed.join('; '));
+    ctrl('w');
+    await sleep(40);
+    ctrl('n');
+    q('.menu[data-menu=file] > button').click();
+    await sleep(100);
+    ok(q('.menu[data-menu=file] [data-cmd=reopenencoding]').disabled, 'it is disabled in a tab without a file');
+    key(w, 'Escape');
+    ctrl('w');
+    await sleep(40);
+    await show('a.txt');
 
     // --- saving a file that another program has changed ---
     const saveIt = async () => { ctrl('s'); ctrl('s'); await sleep(60); };
@@ -1695,6 +1780,9 @@
                        { window: 'B', open: true, title: 'latin1.txt', path: 'test/latin1.txt' }]);
     ok(cleanTabs() === 'VERSION,latin1.txt' && q('#recoverybar').hidden && /Could not reopen test\/gone.txt/.test(q('#popup').textContent),
        'files of several windows open once, and it tells which are gone: ' + cleanTabs());
+    await restartWith([{ window: 'A', open: true, front: true, title: 'latin1.txt', path: 'test/latin1.txt', format: 'Windows-1251|LF' }]);
+    ok(q('#st-enc').textContent === 'Windows-1251' && /\u0439/.test(ta().value) && cleanTabs() === 'latin1.txt', 'a chosen encoding is remembered, too');
+    await restartWith([{ window: 'A', open: true, title: 'VERSION', path: 'VERSION' }, { window: 'A', open: true, title: 'latin1.txt', path: 'test/latin1.txt' }]);
     let closedIt = 0;
     w.close = () => { closedIt++; };
     ctrl('q');

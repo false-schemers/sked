@@ -62,7 +62,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
   with each changed or deleted file, or with all of them
 - [x] Check for such changes again when saving (the file may change while Sked's window stays
   active)
-- [ ] Reopen with another encoding
+- [x] Reopen with Encoding (File menu, status bar), with a preview; saving keeps the encoding
 - [x] Reopen the files of the last session if it ended suddenly: by the close button of the
   window or a reboot, not by File > Exit
 - [ ] C99
@@ -82,6 +82,5 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Order
 
-1. Reopen with another encoding
-2. Show in Folder
-3. C99
+1. Show in Folder
+2. C99

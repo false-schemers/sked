@@ -179,6 +179,77 @@
     return out;
   }
 
+  // Other encodings with one byte per character, for File > Reopen with
+  // Encoding: Sked's name, the browser's name and what they are for.
+  var CODE_PAGES = {
+    'Windows-1250': ['windows-1250', 'Central European'], 'Windows-1251': ['windows-1251', 'Cyrillic'],
+    'Windows-1253': ['windows-1253', 'Greek'], 'Windows-1254': ['windows-1254', 'Turkish'],
+    'Windows-1257': ['windows-1257', 'Baltic'], 'ISO 8859-2': ['iso-8859-2', 'Central European'],
+    'ISO 8859-15': ['iso-8859-15', 'Western European'], 'KOI8-R': ['koi8-r', 'Cyrillic'],
+    'CP866': ['ibm866', 'Cyrillic, DOS']
+  };
+
+  // { chars: what each byte means, bytes: the other way round }. Every byte
+  // gets a character of its own, so that any file is saved back unharmed: an
+  // unassigned one stands for itself.
+  function codePage(name) {
+    var page = CODE_PAGES[name];
+    if (page.chars) return page;
+    var all = new Uint8Array(256), i;
+    for (i = 0; i < 256; i++) all[i] = i;
+    page.chars = Array.from(new TextDecoder(page[0]).decode(all));
+    page.bytes = new Map();
+    for (i = 0; i < 256; i++) if (page.chars[i] !== '\uFFFD') page.bytes.set(page.chars[i], i);
+    for (i = 0; i < 256; i++) {
+      if (page.chars[i] !== '\uFFFD') continue;
+      // (Latin-1 character, or a private one if the page has this elsewhere)
+      page.chars[i] = String.fromCharCode(page.bytes.has(String.fromCharCode(i)) ? 0xF700 + i : i);
+      page.bytes.set(page.chars[i], i);
+    }
+    return page;
+  }
+
+  function decodeCodePage(bytes, name) {
+    var chars = codePage(name).chars, parts = [], CHUNK = 0x8000;
+    for (var i = 0; i < bytes.length; i += CHUNK) {
+      parts.push(Array.from(bytes.subarray(i, i + CHUNK), function (b) { return chars[b]; }).join(''));
+    }
+    return parts.join('');
+  }
+
+  // Returns null when the text has a character the code page does not have.
+  function encodeCodePage(text, name) {
+    var map = codePage(name).bytes, out = new Uint8Array(text.length);
+    for (var i = 0; i < text.length; i++) {
+      var b = map.get(text.charAt(i));
+      if (b === undefined) return null;
+      out[i] = b;
+    }
+    return out;
+  }
+
+  // The bytes in the encoding the user has chosen, like decodeBytes(); null if
+  // they are not valid in it. A byte order mark that belongs to it is taken off.
+  function decodeAs(bytes, encoding) {
+    var mark = { 'UTF-8': [0xEF, 0xBB, 0xBF], 'UTF-16 LE': [0xFF, 0xFE], 'UTF-16 BE': [0xFE, 0xFF] }[encoding];
+    if (!mark) return decoded(encoding === 'Windows-1252' ? decodeCp1252(bytes) : decodeCodePage(bytes, encoding), encoding, false);
+    var bom = mark.every(function (b, i) { return bytes[i] === b; });
+    try {
+      return decoded(new TextDecoder(encoding.replace(' ', '').toLowerCase(), { fatal: true, ignoreBOM: true })
+        .decode(bom ? bytes.subarray(mark.length) : bytes), encoding, bom);
+    } catch (e) { return null; }
+  }
+
+  // The file of a tab is read again: was is the format it had (fileFormat()).
+  // The user may have chosen its encoding, which decodeBytes() would not guess.
+  function decodeAgain(bytes, was) {
+    var dec = decodeBytes(bytes), encoding = String(was || '').split('|')[0].replace(/ BOM$/, '');
+    if (dec.bom || dec.encoding === encoding || !(CODE_PAGES[encoding] || /^(UTF-16 [LB]E|Windows-1252)$/.test(encoding))) return dec;
+    // somebody has converted it to UTF-8
+    if (!/^UTF-16/.test(encoding) && dec.encoding === 'UTF-8' && /[^\x00-\x7F]/.test(dec.text)) return dec;
+    return decodeAs(bytes, encoding) || dec;
+  }
+
   function decodeBytes(bytes) {
     var encoding = 'UTF-8', bom = false, text;
     try {
@@ -201,6 +272,10 @@
       encoding = 'Windows-1252'; bom = false;
       text = decodeCp1252(bytes);
     }
+    return decoded(text, encoding, bom);
+  }
+
+  function decoded(text, encoding, bom) {
     // The textarea knows only \n: remember the (most frequent) line ending.
     var crlf = (text.match(/\r\n/g) || []).length;
     var cr = (text.match(/\r/g) || []).length - crlf;
@@ -252,6 +327,7 @@
     if (eol === 'CRLF') text = text.replace(/\n/g, '\r\n');
     else if (eol === 'CR') text = text.replace(/\n/g, '\r');
     if (encoding === 'Windows-1252') return encodeCp1252(text);
+    if (CODE_PAGES[encoding]) return encodeCodePage(text, encoding);
     if (encoding === 'UTF-16 LE') {
       var body = encodeUtf16(text, true);
       return bom ? concatBytes(new Uint8Array([0xFF, 0xFE]), body) : body;
@@ -1878,7 +1954,7 @@
         } else if (e.key === 'Tab') {
           // keep focus inside the dialog
           e.preventDefault();
-          var focusables = Array.prototype.slice.call(box.querySelectorAll('input:not([type=radio]), input:checked, button'));
+          var focusables = Array.prototype.slice.call(box.querySelectorAll('input:not([type=radio]), input:checked, select, button:not(:disabled)'));
           var idx = focusables.indexOf(document.activeElement);
           var next = focusables[(idx + (e.shiftKey ? focusables.length - 1 : 1)) % focusables.length];
           if (next) next.focus();
@@ -2326,7 +2402,7 @@
     if (stamp === '') return { tab: tab, was: was, stamp: stamp, dec: null };
     var f = await Bridge.openByPath(tab.path);
     if (!f || tab.stamp !== was) return null; // unreadable just now: next time
-    var dec = decodeBytes(f.bytes);
+    var dec = decodeAgain(f.bytes, tab.savedFormat);
     if (dec.text === tab.savedText && fileFormat(dec) === tab.savedFormat) {
       tab.stamp = f.stamp; // written again, but with the same content
       return null;
@@ -2564,6 +2640,83 @@
     return -1;
   }
 
+  // The file of a tab as it is now: { bytes, stamp }, or null if unreadable
+  async function readTabFile(tab) {
+    try {
+      if (tab.path) return await Bridge.openByPath(tab.path);
+      return { bytes: new Uint8Array(await (await tab.handle.getFile()).arrayBuffer()), stamp: null };
+    } catch (e) { return null; }
+  }
+
+  // Lines that show whether the encoding is right: those with characters
+  // other than ASCII, if there are any
+  function encodingSample(text) {
+    var telling = /[^\n]*[^\x00-\x7F][^\n]*/g, lines = [], m;
+    while (lines.length < 8 && (m = telling.exec(text))) {
+      var at = Math.max(0, m[0].search(/[^\x00-\x7F]/) - 30);
+      lines.push((at ? '…' : '') + m[0].slice(at, at + 200));
+    }
+    return lines.length ? lines.join('\n') : text.slice(0, 2000).split('\n').slice(0, 8).join('\n');
+  }
+
+  // File > Reopen with Encoding: reads the file of the tab again
+  async function reopenWithEncoding(tab) {
+    if (!tab.path && !tab.handle) { tell('This tab has no file yet'); return; }
+    var hold = !diskCheck.running; // as in revertTab
+    if (hold) diskCheck.running = true;
+    try {
+      var f = await readTabFile(tab);
+      if (tabs.indexOf(tab) === -1 || modalOpen()) return;
+      if (!f) { tell('Could not read ' + (tab.path || tab.title) + ' — nothing was changed'); return; }
+      var content = document.createElement('div');
+      content.className = 'encodings';
+      var list = content.appendChild(document.createElement('select'));
+      list.size = 8;
+      list.setAttribute('aria-label', 'Encoding');
+      var add = function (name, use) {
+        var o = list.appendChild(document.createElement('option'));
+        o.value = name;
+        o.textContent = name + (use ? ' (' + use + ')' : '');
+        o.selected = name === tab.encoding;
+      };
+      ['UTF-8', 'UTF-16 LE', 'UTF-16 BE'].forEach(function (name) { add(name); });
+      add('Windows-1252', 'Western European');
+      Object.keys(CODE_PAGES).forEach(function (name) { add(name, CODE_PAGES[name][1]); });
+      var sample = content.appendChild(document.createElement('pre'));
+      var answer = skedDialog({
+        title: 'Reopen with Encoding',
+        message: 'Which encoding is "' + tabLabel(tab) + '" in?\n\n' +
+                 (tab.dirty ? 'The unsaved changes will be lost, and the Undo history will be cleared.'
+                            : 'The Undo history will be cleared.'),
+        content: content,
+        buttons: [{ label: 'Cancel', value: null, primary: tab.dirty }, { label: 'Reopen', value: true, primary: !tab.dirty }]
+      });
+      var reopen = Array.from(content.parentNode.querySelectorAll('.sked-dialog-buttons button')).pop();
+      var preview = function () {
+        var dec = decodeAs(f.bytes, list.value);
+        sample.textContent = dec ? encodingSample(dec.text) : 'The file is not valid ' + list.value + '.';
+        reopen.disabled = !dec;
+      };
+      list.addEventListener('change', preview);
+      preview();
+      list.focus();
+      if (!await answer) return;
+      f = await readTabFile(tab); // it may have changed while the dialog was open
+      if (tabs.indexOf(tab) === -1) return;
+      var dec = f && decodeAs(f.bytes, list.value);
+      if (!dec) { tell('Could not read ' + (tab.path || tab.title) + ' as ' + list.value + ' — nothing was changed'); return; }
+      tab.stamp = f.stamp === undefined ? null : f.stamp;
+      reloadTab(tab, dec);
+      initUndo(tab);
+      setMessage('Reopened as ' + encodingName(tab) + (dec.mixedEol ? openNote(dec) : ''));
+    } finally {
+      if (hold) {
+        diskCheck.running = false;
+        if (diskCheck.again) setTimeout(checkDisk, 0);
+      }
+    }
+  }
+
   // File > Revert Tab to Saved: the text as it is in the file now. There is
   // nothing to undo then; but if the undo history went through that text, the
   // steps after it can be redone.
@@ -2573,14 +2726,10 @@
     if (hold) diskCheck.running = true;
     try {
       for (;;) {
-        var f = null;
-        try {
-          if (tab.path) f = await Bridge.openByPath(tab.path);
-          else f = { bytes: new Uint8Array(await (await tab.handle.getFile()).arrayBuffer()), stamp: null };
-        } catch (e) { /* unreadable */ }
+        var f = await readTabFile(tab);
         if (tabs.indexOf(tab) === -1 || modalOpen()) return; // closed or asked about meanwhile
         if (!f) { tell('Could not read ' + (tab.path || tab.title) + ' — nothing was changed'); return; }
-        var dec = decodeBytes(f.bytes), step = undoStepWith(tab, dec.text);
+        var dec = decodeAgain(f.bytes, tab.savedFormat), step = undoStepWith(tab, dec.text);
         var redoable = step !== -1 && step < tab.undoStack.length - 1;
         if (!await skedDialog({
           title: 'Revert Tab to Saved',
@@ -3636,7 +3785,8 @@
       menu.querySelector('[data-cmd=print]').disabled = !activeTab || !activeTab.textarea.value;
       menu.querySelector('[data-cmd=printselection]').disabled =
         !activeTab || activeTab.textarea.selectionStart === activeTab.textarea.selectionEnd;
-      menu.querySelector('[data-cmd=revert]').disabled = !activeTab || !activeTab.path && !activeTab.handle;
+      menu.querySelector('[data-cmd=reopenencoding]').disabled =
+        menu.querySelector('[data-cmd=revert]').disabled = !activeTab || !activeTab.path && !activeTab.handle;
       menu.querySelector('[data-cmd=saveall]').disabled = !tabs.some(function (t) { return t.dirty; });
     },
     selection: function (menu) {
@@ -3914,9 +4064,18 @@
   function buildEncodingMenu(menu) {
     var dd = menu.querySelector('.menu-dropdown');
     dd.innerHTML = '';
-    ENCODINGS.forEach(function (name) {
-      addRadio(dd, 'enc:' + name, name, !!activeTab && encodingName(activeTab) === name);
+    var names = ENCODINGS.slice(), now = activeTab ? encodingName(activeTab) : '';
+    // the one the file has, if it was chosen when it was reopened
+    [activeTab && activeTab.savedText !== null && String(activeTab.savedFormat).split('|')[0], now].forEach(function (name) {
+      if (name && names.indexOf(name) === -1) names.push(name);
     });
+    names.forEach(function (name) { addRadio(dd, 'enc:' + name, name, now === name); });
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    var b = dd.appendChild(document.createElement('button'));
+    b.type = 'button';
+    b.dataset.cmd = 'reopenencoding';
+    b.textContent = 'Reopen with Encoding…';
+    b.disabled = !activeTab || !activeTab.path && !activeTab.handle;
   }
 
   function buildEolMenu(menu) {
@@ -3934,8 +4093,8 @@
     updateStatus();
     scheduleRecoverySync();
     if (fileFormat(tab) === before) return;
-    var lossy = tab.encoding === 'Windows-1252' && encodeCp1252(tab.textarea.value) === null;
-    setMessage(lossy ? 'Windows-1252 cannot store some of these characters — saving will offer UTF-8 instead'
+    var lossy = encodeText(tab.textarea.value, tab.encoding, tab.eol, tab.bom) === null;
+    setMessage(lossy ? tab.encoding + ' cannot store some of these characters — saving will offer UTF-8 instead'
                      : 'Will be saved as ' + encodingName(tab) + ', ' + eolName(tab.eol));
   }
 
@@ -4060,7 +4219,7 @@
     for (var i = 0; i < tabs.length; i++) {
       var t = tabs[i];
       if (!t.dirty) {
-        if (t.path) out.push({ window: windowId, open: true, front: t === activeTab, title: t.title, path: t.path,
+        if (t.path) out.push({ window: windowId, open: true, front: t === activeTab, title: t.title, path: t.path, format: t.savedFormat,
                                grammarOverride: t.grammarOverride, view: packView(t) });
         continue;
       }
@@ -4158,7 +4317,7 @@
 
   // A file that was open without changes. Returns its tab.
   function reopenFile(d) {
-    var dec = decodeBytes(d.file.bytes);
+    var dec = decodeAgain(d.file.bytes, d.format);
     var tab = createTab({ title: d.file.name, path: d.file.path, text: dec.text, encoding: dec.encoding, eol: dec.eol,
                           bom: dec.bom, mixedEol: dec.mixedEol, stamp: d.file.stamp, grammarOverride: d.grammarOverride || null });
     try { restoreView(tab, d.view); } catch (e) { /* only the caret */ }
@@ -4600,6 +4759,7 @@
       case 'printselection': printTab(tab, true); break;
       case 'close': closeTab(tab); break;
       case 'revert': revertTab(tab); break;
+      case 'reopenencoding': reopenWithEncoding(tab); break;
       case 'undo': tab.textarea.focus(); undo(tab); break;
       case 'redo': tab.textarea.focus(); redo(tab); break;
       case 'selectmatch': selectToMatchingBracket(tab); break;
