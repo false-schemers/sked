@@ -1312,6 +1312,62 @@
     await activate();
     ok(disk['a.txt'].text === 'mine' && !unsaved('a.txt') && !dialogs(), 'saving is no change by another program');
 
+    // --- saving a file that another program has changed ---
+    const saveIt = async () => { ctrl('s'); ctrl('s'); await sleep(60); };
+    type('mine 2');
+    put('a.txt', 'theirs 2');
+    await saveIt();
+    ok(dialogs() === 1 && /changed on disk by another program/.test(q('.sked-dialog').textContent) && d.activeElement === button('Cancel') &&
+       disk['a.txt'].text === 'theirs 2', 'saving asks before it replaces the changes of another program');
+    key(d.activeElement, 'Escape');
+    await sleep(60);
+    ok(disk['a.txt'].text === 'theirs 2' && ta().value === 'mine 2' && unsaved('a.txt'), 'Cancel saves nothing');
+    await saveIt();
+    await answer('Reload');
+    const theirs = ta().value;
+    ctrl('z');
+    ok(theirs === 'theirs 2' && ta().value === 'mine 2' && unsaved('a.txt') && disk['a.txt'].text === 'theirs 2', 'Reload shows them, undo brings the own text back');
+    await saveIt();
+    ok(!dialogs() && disk['a.txt'].text === 'mine 2', 'once seen, they can be replaced');
+    type('mine 3');
+    put('a.txt', 'theirs 3');
+    await saveIt();
+    await answer('Replace');
+    ok(!dialogs() && disk['a.txt'].text === 'mine 3' && !unsaved('a.txt'), 'Replace saves');
+    type('mine 4');
+    put('a.txt', 'mine 3');
+    await saveIt();
+    ok(!dialogs() && disk['a.txt'].text === 'mine 4', 'the same content written again is no change');
+    type('mine 5');
+    put('a.txt', 'theirs 5');
+    w.nextSave = 'other.txt';
+    await saveIt();
+    await answer('Save As…');
+    ok(disk['a.txt'].text === 'theirs 5' && disk['other.txt'].text === 'mine 5' && tabNamed('other.txt') && !tabNamed('a.txt'), 'Save As keeps both');
+    w.nextSave = 'a.txt'; // back to its name, in the same place
+    key(w, 'S', { ctrlKey: true, shiftKey: true });
+    await sleep(60);
+    delete disk['other.txt'];
+    type('mine');
+    delete disk['a.txt'];
+    await saveIt();
+    ok(!dialogs() && disk['a.txt'].text === 'mine' && /created again/.test(q('#st-msg').textContent), 'a deleted file is written again');
+    await activate();
+    ok(!dialogs(), 'and nothing asks about it afterwards');
+    // --- dropped files ---
+    const dropFiles = async files => {
+      const e = new w.Event('drop', { bubbles: true, cancelable: true });
+      e.dataTransfer = { files: files };
+      d.body.dispatchEvent(e);
+      await sleep(80);
+    };
+    const wereOpen = qa('.tab').length;
+    await dropFiles([new w.File(['one'], 'drop1.txt'), new w.File(['two'], 'drop2.txt'), { name: 'folder', arrayBuffer: async () => { throw new Error('no file'); } }]);
+    ok(qa('.tab').length === wereOpen + 2 && ta().value === 'two' && !unsaved('drop1.txt') && /Opened 2 files|Could not open/.test(q('#st-msg').textContent) &&
+       /Could not open folder/.test(q('#popup').textContent), 'all dropped files open, and it tells what does not');
+    ctrl('w'); await sleep(30); ctrl('w'); await sleep(30);
+    await show('a.txt');
+
     // --- File > Revert Tab to Saved ---
     const revert = () => menu('file', 'revert');
     ok(qa('.menu[data-menu=file] [data-cmd]').map(b => b.dataset.cmd).join().indexOf('close,revert,') > 0, 'Revert Tab to Saved follows Close Tab');

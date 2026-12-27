@@ -2180,6 +2180,13 @@
   }
 
   async function doSave(tab, saveAs) {
+    if (tab.saving) return false; // Ctrl+S held down
+    tab.saving = true;
+    try { return await saveTab(tab, saveAs); }
+    finally { tab.saving = false; }
+  }
+
+  async function saveTab(tab, saveAs) {
     var others = saveAs ? [] : sameFileTabs(tab).filter(function (t) {
       return t.textarea.value !== tab.textarea.value;
     });
@@ -2212,6 +2219,29 @@
     if (!/\.[a-zA-Z0-9]+$/.test(suggested) && grammarForTab(tab)) {
       suggested += '.' + (grammarForTab(tab).extensions[0] || 'txt');
     }
+    var again = false;
+    if (!saveAs && tab.path) { // did another program write to the file?
+      var change = await diskChange(tab);
+      if (change && (modalOpen() || tabs.indexOf(tab) === -1)) return false;
+      if (change && change.dec) {
+        if (tab !== activeTab) activateTab(tab);
+        var way = await skedDialog({
+          title: 'File Changed',
+          message: '"' + tabLabel(tab) + '" was changed on disk by another program.\n\n' + tab.path +
+                   '\n\nSaving would replace those changes. Reload shows them, and Undo then brings your text back.',
+          buttons: [{ label: 'Cancel', value: null, primary: true }, { label: 'Reload', value: 'reload' },
+                    { label: 'Save As…', value: 'as' }, { label: 'Replace', value: 'replace' }]
+        });
+        if (!way) return false;
+        if (way === 'reload') {
+          tab.stamp = change.stamp;
+          reloadTab(tab, change.dec);
+          return false;
+        }
+        saveAs = way === 'as';
+      }
+      again = !!change && !change.dec;
+    }
     var usePath = saveAs ? null : tab.path;
     var useHandle = saveAs ? null : tab.handle;
     var res = null;
@@ -2233,7 +2263,7 @@
     });
     rehighlight(tab, true);
     if (tab.path) Bridge.recentTouch(tab.path);
-    setMessage('Saved ' + tab.title);
+    setMessage('Saved ' + tab.title + (again ? ' — its file was gone and has been created again' : ''));
     return true;
   }
 
@@ -4722,14 +4752,22 @@
     window.addEventListener('dragover', function (e) { e.preventDefault(); });
     window.addEventListener('drop', async function (e) {
       e.preventDefault();
-      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-        var file = e.dataTransfer.files[0];
-        var buf = await file.arrayBuffer();
+      if (modalOpen() || !e.dataTransfer) return;
+      var files = Array.from(e.dataTransfer.files || []), opened = 0, failed = [], note = '';
+      // all are read first: the list is gone after the first wait
+      var read = await Promise.all(files.map(function (file) {
+        return file.arrayBuffer().catch(function () { return null; }); // a folder, for one
+      }));
+      read.forEach(function (buf, i) {
+        if (!buf) { failed.push(files[i].name); return; }
         var dec = decodeBytes(new Uint8Array(buf));
-        createTab({ title: file.name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom,
+        createTab({ title: files[i].name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom,
                     mixedEol: dec.mixedEol });
-        setMessage('Opened ' + file.name + openNote(dec));
-      }
+        opened++;
+        note = files[i].name + openNote(dec);
+      });
+      if (opened) setMessage('Opened ' + (opened === 1 ? note : opened + ' files'));
+      if (failed.length) tell('Could not open ' + failed.join(', '));
     });
   }
 
