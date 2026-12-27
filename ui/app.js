@@ -444,6 +444,9 @@
     var marksRows = document.createElement('div');
     marksRows.className = 'marks-rows';
     marks.appendChild(marksRows);
+    var overview = document.createElement('div');
+    overview.className = 'overview';
+    overview.innerHTML = '<div class="view"></div><div class="hits"></div>';
     var margin = document.createElement('div'); // clips the right margin line
     margin.className = 'margin-layer';
     var marginLine = document.createElement('div');
@@ -464,6 +467,7 @@
     signsRows.className = 'marks-rows';
     signs.appendChild(signsRows);
     wrapEl.appendChild(signs);
+    wrapEl.appendChild(overview);
     surface.appendChild(gutter);
     surface.appendChild(wrapEl);
     document.getElementById('editors').appendChild(surface);
@@ -476,6 +480,7 @@
     tab.codeEl = code;
     tab.marks = marks;
     tab.marksRows = marksRows;
+    tab.overview = { el: overview, view: overview.firstChild, hits: overview.lastChild, drawn: '' };
     tab.marginLine = marginLine;
     tab.signs = signs;
     tab.signsRows = signsRows;
@@ -1751,6 +1756,7 @@
     tab.codeEl.style.transform = tab.marksRows.style.transform = tab.signsRows.style.transform = 'translate(' + x + 'px,' + y + 'px)';
     tab.gutterRows.style.transform = 'translate(0,' + y + 'px)';
     tab.marginLine.style.transform = 'translate(' + x + 'px,0)';
+    placeView(tab);
   }
 
   /* ================= the reference pane ================= */
@@ -3533,6 +3539,7 @@
   // around them are drawn, however long the text is.
   function drawMarks(tab) {
     var r = findState.results, ta = tab.textarea;
+    drawOverview(tab);
     tab.marksDrawn = null;
     if (!findState.visible || tab !== activeTab || !r || !r.starts.length) {
       if (tab.marksRows.firstChild) tab.marksRows.textContent = '';
@@ -3564,6 +3571,95 @@
       if (row) html += '<div style="top:' + top(line) + 'px">' + row + (rows ? Highlight.escapeHtml(r.text.slice(pos, end)) : '') + '</div>';
     }
     tab.marksRows.innerHTML = html;
+  }
+
+  /* Where in the text the matches are: a transparent strip along the scroll
+     bar, with a line for each match and a shaded area for the part in view.
+     Matches close to each other share a line, the longer the more there are;
+     a darker piece of it stands for the current one, the first at the left.
+     The shaded area lies beside the thumb of the scroll bar and has its size.
+     Browsers do not tell where that is; these are the measures of Edge: */
+  function scrollTrack(ta) {
+    var bar = Math.max(0, ta.offsetWidth - ta.clientWidth);
+    var end = bar >= 17 ? bar : Math.round(bar * 1.25); // arrow button; 17: before Windows 11
+    var size = Math.max(1, ta.clientHeight - 2 * end);
+    var thumb = Math.min(size, Math.max(bar >= 17 ? 17 : 16, size * ta.clientHeight / ta.scrollHeight));
+    return { bar: bar, start: end, size: size, thumb: thumb, range: ta.scrollHeight - ta.clientHeight };
+  }
+
+  var OVERVIEW_ROW = 2; // pixels, see .overview in style.css
+  var OVERVIEW_WIDTH = 16;
+
+  function drawOverview(tab) {
+    var o = tab.overview, r = findState.results, ta = tab.textarea;
+    var shown = findState.visible && tab === activeTab && settings.findMarkAll && r && r.starts.length;
+    if (shown && r.text !== ta.value) return; // the next search is on its way
+    var track = shown ? scrollTrack(ta) : null;
+    var starts = shown ? lineStarts(r.text) : null;
+    var view = shown && track.range > 1 ? linesInView(tab, starts.length) : null;
+    o.el.classList.toggle('visible', !!view);
+    if (!view) { o.results = null; o.hits.textContent = ''; return; }
+    var cur = currentMatch(tab);
+    var key = [ta.clientWidth, ta.clientHeight, ta.scrollHeight, settings.fontSize, settings.wordWrap].join();
+    var same = o.results === r && o.drawn === key;
+    if (same && o.current === cur) return;
+    o.results = r;
+    o.drawn = key;
+    o.current = cur;
+    o.track = track;
+    o.el.style.right = track.bar + 'px';
+    o.el.style.height = ta.clientHeight + 'px';
+    o.view.style.top = track.start + 'px';
+    o.view.style.height = track.thumb + 'px';
+    o.el.style.setProperty('--view-travel', (track.size - track.thumb) + 'px');
+
+    // a match in the middle of the window is in the middle of the shaded area
+    var lh = lineHeightPx(), perPixel = (track.size - track.thumb) / track.range;
+    var rowOf = function (i, line) { // match i, which starts in that line
+      var y = view.top(line) + lh / 2 + 4; // 4: padding
+      if (view.rows) { // about where in a wrapped line
+        var end = line + 1 < starts.length ? starts[line + 1] : r.text.length + 1;
+        y += (r.starts[i] - starts[line]) / (end - starts[line]) * (view.rows[line].offsetHeight - lh);
+      }
+      y = track.thumb / 2 + (y - ta.clientHeight / 2) * perPixel;
+      return Math.floor(Math.max(0, Math.min(track.size - 1, y)) / OVERVIEW_ROW);
+    };
+    if (!same) { // there may be very many: count them only once
+      o.counts = [];
+      o.first = []; // number of the first match in each row
+      for (var i = 0, line = 0; i < r.starts.length; i++) {
+        if (r.starts[i] === r.ends[i]) continue; // not marked in the text either
+        while (line + 1 < starts.length && starts[line + 1] <= r.starts[i]) line++;
+        var row = rowOf(i, line);
+        if (!o.counts[row]) { o.counts[row] = 0; o.first[row] = i; }
+        o.counts[row]++;
+      }
+    }
+    var counts = o.counts.slice(), most = 5, html = '';
+    var curRow = cur === -1 ? -1 : rowOf(cur, firstMatch(starts, r.starts[cur] + 1) - 1);
+    if (curRow !== -1 && !counts[curRow]) counts[curRow] = 1; // an empty match
+    counts.forEach(function (n) { most = Math.max(most, n); });
+    counts.forEach(function (n, at) {
+      var width = Math.round(5 + (OVERVIEW_WIDTH - 5) * Math.sqrt((n - 1) / (most - 1)));
+      var piece = '';
+      if (at === curRow) {
+        var before = 0, long = n === 1 ? width : Math.max(4, width / n);
+        for (var j = o.first[at]; j < cur; j++) if (r.starts[j] !== r.ends[j]) before++;
+        piece = '<b style="left:' + (n === 1 ? 0 : (width - long) * Math.min(1, before / (n - 1))).toFixed(1) +
+                'px;width:' + long.toFixed(1) + 'px"></b>';
+      }
+      html += '<div style="top:' + (track.start + at * OVERVIEW_ROW) + 'px;width:' + width + 'px">' + piece + '</div>';
+    });
+    o.hits.innerHTML = html;
+    placeView(tab);
+  }
+
+  // Without CSS_SCROLL_SYNC, move the shaded area along.
+  function placeView(tab) {
+    var o = tab.overview;
+    if (CSS_SCROLL_SYNC || !o.results) return;
+    o.view.style.transform = 'translateY(' +
+      tab.textarea.scrollTop / o.track.range * (o.track.size - o.track.thumb) + 'px)';
   }
 
   // The lines on the screen and a screenful around them, of the n lines of a

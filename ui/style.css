@@ -330,6 +330,16 @@ body.show-margin .margin-layer { display: block; }
 .marks mark { color: transparent; background: #ffdca8; border-radius: 2px; }
 .marks mark.current { background: #ffa940; }
 .marks mark.empty { box-shadow: 0 0 0 1px #ffa940; }
+/* where the matches are in the whole text: a strip along the scroll bar, above
+   the text but not in the way of the mouse (drawOverview() in app.js) */
+.overview {
+  position: absolute; top: 0; width: 16px; z-index: 4; overflow: hidden;
+  pointer-events: none; user-select: none; display: none;
+}
+.overview.visible { display: block; }
+.overview .view { position: absolute; left: 0; right: 0; background: rgba(128, 128, 128, .28); }
+.overview .hits div { position: absolute; right: 0; height: 2px; background: #ff9a1f; }
+.overview .hits b { position: absolute; top: 0; bottom: 0; background: #a01c00; } /* the current one */
 /* white space and non-ASCII characters: invisible copies of the lines, above
    the text (drawSigns() in app.js); dots and arrows take no room. Drawn in the
    text color at one third opacity, that is (2 * background + text) / 3 in any
@@ -386,6 +396,7 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
     animation-timeline: --sked-y, --sked-x;
     animation-range: 0px 10000000px;
   }
+  .overview .view { animation: sked-view linear both; animation-timeline: --sked-y; }
   .margin-line {
     animation: sked-scroll-x linear both;
     animation-timeline: --sked-x;
@@ -397,6 +408,7 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
     animation-range: 0px 10000000px;
   }
 }
+@keyframes sked-view { from { transform: translateY(0); } to { transform: translateY(var(--view-travel)); } }
 /* two different properties, so that both apply to one element */
 @keyframes sked-scroll-y { from { transform: translateY(0); } to { transform: translateY(-10000000px); } }
 @keyframes sked-scroll-x { from { translate: 0; } to { translate: -10000000px; } }
@@ -504,6 +516,8 @@ body.dark #newtab:hover { background: #4a4a4a; }
 body.dark .find-field.nomatch { background: #5a2a2a; border-color: #a55; }
 body.dark .marks mark { background: #6b4a1c; }
 body.dark .marks mark.current { background: #a86a12; }
+body.dark .overview .hits div { background: #c07f24; }
+body.dark .overview .hits b { background: #ffe9c4; }
 body.dark .code-wrap textarea { caret-color: #fff; }
 
 /* simple modal-ish prompt replacement is not needed; we use native prompt() */

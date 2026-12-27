@@ -154,7 +154,8 @@ Sked is a portable text editor prototype:
   time above the editor, to look at one part while editing another. It is for
   reading only and scrolls by itself, without word wrap; edits below appear in it,
   and the lines it shows stay in place when others are added or removed above
-  them. Text can be selected and copied there (`Ctrl+C`, right-click menu). A
+  them. Text can be selected and copied there (`Ctrl+C`, right-click menu): drag,
+  double-click a word, triple-click a line, `Shift`+click extends the selection. A
   double-click on a line number, or Go to This Line in the right-click menu, takes
   the editor to that line. Drag the border below the pane to resize it; × or the
   same command closes it. Each tab has its own pane, until the tab is closed.
@@ -223,6 +224,13 @@ Sked is a portable text editor prototype:
   (`atomScopes`) counts. `Ctrl+Left` and `Ctrl+Right` (with `Shift`: selecting)
   move by the same words, `Ctrl+Backspace` and `Ctrl+Delete` delete them; in
   Plain Text all of these work as in any browser.
+- **Where the matches are**: while the find bar is open, a transparent strip
+  beside the scroll bar shows how the matches are spread over the whole text.
+  Matches close to each other share a line, the longer the more there are; the
+  dark piece (pale in dark themes) is the current match, further right the later
+  it comes among those of its line. The shaded area is the part in view. The strip
+  takes no room, and the mouse works through it. Mark All (`Alt+A`) switches it
+  together with the marks in the text; there is none if the whole text is in view.
 - **Syntax coloring** via a small TextMate-subset engine (`ui/highlight.js`)
   driven by **data-only grammar files** — Scheme (R7RS) was just the first
   grammar; nothing language-specific is hard-wired in the editor.
@@ -244,7 +252,7 @@ Sked is a portable text editor prototype:
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
 | `ui/logo.png` | The logo: About dialog and window icon. |
-| `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, encodings, status bar. |
+| `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, reference pane, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
@@ -335,7 +343,7 @@ statusBar = true           # true | false
 findCase = false           # options of the find bar: match case,
 findWord = false           # whole word,
 findRegexp = false         # regular expression,
-findMarkAll = true         # mark all matches
+findMarkAll = true         # mark all matches, in the text and beside the scroll bar
 selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
@@ -434,7 +442,7 @@ number forms, character literals, and pipe-quoted symbols).
 ## Tests
 
 ```sh
-node test/run-tests.js     # 84 tokenizer/grammar checks, exits non-zero on failure
+node test/run-tests.js     # 184 tokenizer/grammar checks, exits non-zero on failure
 node test/search-test.js   # 38 checks of the search engine
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
@@ -466,10 +474,11 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 
 - Coloring disables itself above 1 MB.
 - No drag-a-tab-to-reorder.
+- The reference pane does not show the matches of the find bar.
 - Bracket highlighting is invisible in Plain Text mode (the highlight layer
   is off there); the matching and Ctrl+Shift+] still work.
 - In files above 1 MB with word wrap on, the find bar counts and selects
-  matches but cannot mark them.
+  matches but cannot mark them, neither in the text nor beside the scroll bar.
 - `<script src="webui.js">` 404s harmlessly when running in a plain browser.
 
 ## License

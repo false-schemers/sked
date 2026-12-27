@@ -2489,6 +2489,79 @@
       ok(gaps.every(g => g === 0 || g === 1), 'marks lie behind the found text, also with word wrap (' + gaps + ')');
       key(q('#find-text'), 'Escape');
 
+      // the strip beside the scroll bar: where the matches are
+      const strip = s => q('.editor-surface.active .overview' + (s || ''));
+      const stripOn = () => w.getComputedStyle(strip()).display === 'block';
+      const rowHeight = () => parseFloat(w.getComputedStyle(ta()).lineHeight);
+      const spotLine = n => ta().value.split('\n').slice(0, n).join('\n').length + (n ? 1 : 0);
+      const bars = () => qa('.editor-surface.active .overview .hits div').map(b => ({
+        y: parseFloat(b.style.top), w: parseFloat(b.style.width), now: !!b.firstChild }));
+      const viewGap = () => { // from the middle of the shaded area to the current match
+        const a = strip(' .view').getBoundingClientRect(), b = strip(' .hits b').getBoundingClientRect();
+        return Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2);
+      };
+      const spots = [100, 500, 501, 502, 503, 504, 505, 506, 507, 900];
+      type(Array.from({ length: 1000 }, (_, i) => spots.includes(i) ? 'a spot' : 'line ' + i).join('\n'));
+      await sleep(200);
+      ok(!stripOn(), 'no strip beside the scroll bar without the find bar');
+      ta().setSelectionRange(0, 0);
+      ctrl('f');
+      field('#find-text', 'spot');
+      await frames();
+      const plainBars = bars(), stripBox = strip().getBoundingClientRect(), textBox = ta().getBoundingClientRect();
+      ok(stripOn() && Math.abs(stripBox.right - (textBox.left + ta().clientWidth)) <= 1 && Math.abs(stripBox.height - ta().clientHeight) < 1,
+         'with it, a strip lies along the scroll bar');
+      ok(plainBars.length >= 3 && plainBars.length < 10 && plainBars[0].now && plainBars.filter(b => b.now).length === 1,
+         'it has lines for the matches, close ones together (' + plainBars.map(b => b.y + ':' + b.w) + ')');
+      ok(Math.max(...plainBars.slice(1, -1).map(b => b.w)) > plainBars[plainBars.length - 1].w, 'longer ones where there are more');
+      ok(d.elementFromPoint(stripBox.left + 5, stripBox.top + 60) === ta(), 'the mouse goes through it');
+      const piece = () => { // of the current match, on its line
+        const a = strip(' .hits b').getBoundingClientRect(), b = strip(' .hits b').parentNode.getBoundingClientRect();
+        return { left: a.left - b.left, right: b.right - a.right, thin: a.height === b.height && b.height < 2.5, line: b.top };
+      };
+      const lone = piece();
+      ok(lone.thin && Math.abs(lone.left) < .1 && Math.abs(lone.right) < .1, 'the line of a single match is dark when it is the current one, and not thicker');
+      const steps = [];
+      for (let i = 0; i < 8; i++) { key(q('#find-text'), 'Enter'); steps.push(piece()); }
+      const shared = steps.filter(s => steps.filter(t => t.line === s.line).length > 1);
+      ok(shared.length > 1 && steps.every((s, i) => s.thin && (!i || steps[i - 1].line !== s.line || steps[i - 1].left < s.left)),
+         'among others a piece of the line is, further right with each match (' + steps.map(s => s.left.toFixed(1)) + ')');
+      const viewGaps = [];
+      for (const n of [100, 503, 900]) {
+        while (ta().selectionStart !== spotLine(n) + 2) key(q('#find-text'), 'Enter');
+        ta().scrollTop = (n + .5) * rowHeight() + 4 - ta().clientHeight / 2;
+        await frames();
+        await sleep(60);
+        viewGaps.push(viewGap());
+      }
+      ok(viewGaps.every(g => g <= 2), 'a match in the middle of the window is in the middle of the shaded area (' + viewGaps.map(g => g.toFixed(1)) + ')');
+      const viewEnds = [];
+      for (const y of [0, 1e6]) {
+        ta().scrollTop = y;
+        await frames();
+        await sleep(60);
+        const a = strip(' .view').getBoundingClientRect();
+        viewEnds.push(y ? textBox.top + ta().clientHeight - a.bottom : a.top - textBox.top);
+      }
+      ok(Math.abs(viewEnds[0] - viewEnds[1]) < 1, 'which goes from end to end (' + viewEnds.map(v => v.toFixed(1)) + ')');
+      await menu('format', 'wrap');
+      ok(stripOn() && Math.abs(bars()[0].y - plainBars[0].y) <= 2, 'the same with word wrap');
+      await menu('format', 'wrap');
+      alt('a');
+      ok(!stripOn(), 'Mark All off hides the strip');
+      alt('a');
+      ok(stripOn(), 'and on shows it');
+      field('#find-text', 'nowhere');
+      ok(!stripOn(), 'no matches, no strip');
+      type('a spot');
+      field('#find-text', 'spot');
+      ok(!stripOn() && marks() === 1, 'nor when the whole text is in view');
+      type(('a spot\n').repeat(500));
+      await sleep(200);
+      ok(stripOn(), 'it comes with the text growing');
+      key(q('#find-text'), 'Escape');
+      ok(!stripOn(), 'and goes with the find bar');
+
       // pinch gesture
       const wheel = (dy, o) => {
         const box = ta().getBoundingClientRect();

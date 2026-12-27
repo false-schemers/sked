@@ -55,6 +55,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Go > Go to Definition (Ctrl+.): the nearest definition shown in bold, up from the caret,
   then the others, then back to the start
 - [x] Messages about what could not be done pop up for a moment
+- [x] Find: a strip beside the scroll bar shows where in the text the matches are and which
+  part is in view (instead of a minimap)
 
 ## 3. Larger
 
