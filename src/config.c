@@ -148,6 +148,7 @@ static void save(void) {
           "#                (scheme-light.css, scheme-dark.css, ...)\n"
           "#   fontSize     editor font size in pixels (8..40)\n"
           "#   indentSize   spaces per indent for Tab/Shift-Tab (1, 2, 4 or 8)\n"
+          "#   autoIndent   true | false (indent new lines of Scheme and C)\n"
           "#   tabSize      tab stops for displaying tabs that are in the\n"
           "#                text (1, 2, 4 or 8, default 8)\n"
           "#   rightMargin  right margin column (1..1000, default 80)\n"

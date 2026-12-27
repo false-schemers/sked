@@ -84,6 +84,20 @@ Sked is a portable text editor prototype:
   as there are columns before the first pasted character. This does not depend
   on the language. Empty lines stay empty; tabs in the block become spaces
   where the shift would change their width.
+- **Auto Indent** for Scheme and C: a new line gets the least indentation that
+  makes sense, so that there is rarely any to delete. It starts where the line
+  before it in the same bracket does. The first line in a bracket: in Scheme two
+  columns after `(` and a name, else one, but `if`, `and`, `or`, `cond` and `begin`
+  align with their first operand (`indentAlign` in the grammar file), and after `[`,
+  which usually starts a clause or a binding and not a call, lines align with what
+  follows it; in C one indent more than the statement.
+  Outside of all brackets it starts at column 0. After `if (x)` in C nothing is added,
+  and after a finished statement the next line goes back to where that one started.
+  `Backspace` in this indentation goes back a whole level; blanks typed on top of it
+  go one by one. A `}` typed at the start of a line moves back below its statement.
+  `Shift+Enter` starts a line without indentation. Only the line of the caret
+  changes, never other lines or pasted text. Switch it off (or on) with Auto
+  Indent under `Spaces` in the status bar. Not in files above 1 MB.
 - **Line comments** (Edit menu, right-click menu), for languages that have them:
   Insert Line Comment (`Ctrl+;`) puts a marker and a space in front of the
   current line or all selected lines, at their smallest indentation; where a
@@ -170,7 +184,7 @@ Sked is a portable text editor prototype:
 - **Clickable status bar** (as in VS Code): `Ln, Col` opens Go to Line;
   the character count, language, font size, theme and gear icons open the
   Selection, Language, Format, Theme and View menus; `Spaces` sets the
-  indentation, `Tabs` how wide actual tabs in the text are displayed (tab stops
+  indentation and Auto Indent, `Tabs` how wide actual tabs in the text are displayed (tab stops
   every 1, 2, 4 or 8 columns, 8 at first). The two are independent, and neither
   changes tabs already in the text. Language, Format and Theme are found only here: if the status
   bar is hidden, View → Status Bar brings it back. The encoding and line ending indicators choose how the file
@@ -255,6 +269,7 @@ Sked is a portable text editor prototype:
 | `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, reference pane, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
+| `ui/indent.js` | The rules of Auto Indent. |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
@@ -332,6 +347,7 @@ but unknown keys are preserved). Help → About shows the exact path.
 theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
 fontSize = 14              # editor font size in pixels (8..40)
 indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
+autoIndent = true          # indent new lines of Scheme and C
 tabSize = 8                # tab stops for tabs in the text: 1, 2, 4 or 8
 rightMargin = 80           # right margin column (1..1000)
 showRightMargin = false    # true shows a dotted line there
@@ -412,6 +428,8 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "definitionScopes": ["entity.name"],  // optional: names that Go to Definition finds
   "globalDefinitions": true,          // optional: ... wherever they are, as in C
   "quotes": "\"'",                    // optional: literals in these end with the line, as in C
+  "indent": "braces",                 // optional: Auto Indent as in C; "lisp": as in Scheme
+  "indentAlign": ["if", "or"],         // optional, with "lisp": what aligns with the first operand
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
   "repository": {
@@ -444,6 +462,7 @@ number forms, character literals, and pipe-quoted symbols).
 ```sh
 node test/run-tests.js     # 184 tokenizer/grammar checks, exits non-zero on failure
 node test/search-test.js   # 38 checks of the search engine
+node test/indent-test.js   # 51 checks of Auto Indent
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -468,6 +487,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·
 `Ctrl+Alt+T` white space · `Ctrl+Alt+A` non-ASCII characters · `Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
 indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status bar);
+`Shift+Enter` new line without indentation;
 `Tab` without a selection inserts the same number of spaces.
 
 ## Known prototype limits (honest list)

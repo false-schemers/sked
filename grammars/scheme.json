@@ -13,6 +13,14 @@
   ],
   "lineComment": ";",
   "expressionComment": "#;",
+  "indent": "lisp",
+  "indentAlign": [
+    "if",
+    "and",
+    "or",
+    "cond",
+    "begin"
+  ],
   "wordChars": "!$%&*+-./:<=>?@^_~",
   "atomScopes": [
     "variable.other",

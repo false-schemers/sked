@@ -1455,6 +1455,76 @@
     await sleep(60);
     if (dialogs()) await answer("Don't Save");
 
+    // --- Auto Indent
+    const enterKey = o => key(ta(), 'Enter', o).defaultPrevented;
+    const typed = (s, o) => { // like the keyboard: what no handler takes, the browser inserts
+      const e = new w.InputEvent('beforeinput', Object.assign({ data: s, inputType: 'insertText', bubbles: true, cancelable: true }, o));
+      if (ta().dispatchEvent(e)) {
+        ta().setRangeText(s, ta().selectionStart, ta().selectionEnd, 'end');
+        ta().dispatchEvent(new w.InputEvent('input', { data: s, inputType: 'insertText', bubbles: true }));
+      }
+    };
+    const inLang = async (id, text, pos) => {
+      newTab(text);
+      await pick('language', 'lang:' + id);
+      const at = pos === undefined ? text.length : pos;
+      ta().setSelectionRange(at, at);
+    };
+    await pick('indent', 'indent:2');
+    await inLang('scheme', '(define (f x)');
+    ok(enterKey() && ta().value === '(define (f x)\n  ', 'Enter indents in Scheme');
+    typed('(if x');
+    enterKey();
+    typed('y');
+    enterKey();
+    ok(ta().value === '(define (f x)\n  (if x\n      y\n      ', 'and aligns the operands of if');
+    enterKey();
+    ok(ta().value.endsWith('y\n\n      '), 'an empty line keeps no blanks');
+    typed(' ');
+    ok(!key(ta(), 'Backspace').defaultPrevented, 'blanks typed on top are deleted one by one, by the browser');
+    ctrl('z');
+    ok(key(ta(), 'Backspace').defaultPrevented && ta().value.endsWith('y\n\n  '), 'Backspace goes back one level');
+    ctrl('z');
+    ok(ta().value.endsWith('y\n\n      '), 'undo brings the level back');
+    ok(!enterKey({ shiftKey: true }) && !enterKey({ isComposing: true }), 'Shift+Enter and input methods are left alone');
+    await inLang('scheme', '(a\n   (b))', 5);
+    enterKey();
+    ok(ta().value === '(a\n\n   (b))' && ta().selectionStart === 6, 'Enter before the text of a line moves it down as it is');
+    await inLang('scheme', '(a b   c)', 4);
+    enterKey();
+    ok(ta().value === '(a b\n  c)' && ta().selectionStart === 7, 'in the middle no blanks are left in front of the rest');
+    ta().setSelectionRange(1, 4);
+    enterKey();
+    ok(ta().value === '(\n \n  c)', 'a selection is replaced');
+    await inLang('c', 'int f(int x) {');
+    enterKey();
+    typed('if (x) {');
+    enterKey();
+    typed('g();');
+    enterKey();
+    typed('}');
+    enterKey();
+    typed('return x;');
+    enterKey();
+    typed('}');
+    ok(ta().value === 'int f(int x) {\n  if (x) {\n    g();\n  }\n  return x;\n}', 'a C function comes out right without any blanks typed');
+    await inLang('plain', '  (a');
+    ok(!enterKey(), 'nothing changes in Plain Text');
+    await pick('indent', 'autoindent');
+    await inLang('c', 'f() {\n    ');
+    typed('}');
+    ok(!enterKey() && !key(ta(), 'Backspace').defaultPrevented && ta().value === 'f() {\n    }', 'switched off, the keys work as in any text field');
+    await sleep(100);
+    const indentOff = (await api('config')).settings.autoIndent;
+    q('#st-indent').click();
+    await sleep(50);
+    const indentItem = q('.menu.open [data-cmd=autoindent]') || q('[data-cmd=autoindent]');
+    ok(indentOff === 'false' && indentItem && !indentItem.classList.contains('check'), 'the switch is saved and shown');
+    key(w, 'Escape');
+    await pick('indent', 'autoindent');
+    await inLang('c', 'f() {');
+    ok(enterKey() && ta().value === 'f() {\n  ', 'and on again');
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();

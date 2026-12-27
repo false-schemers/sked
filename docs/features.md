@@ -26,7 +26,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Copy Indented (Ctrl+Shift+C): takes the column of the selection off the lines after the
   first, for Paste and Indent
 - [x] Paste and Indent (Ctrl+Shift+V): the pasted block keeps its shape, starting at the caret
-  (instead of auto-indent)
+  (instead of auto-indent, which came later)
 - [x] Right-click a tab: Show in Folder
 - [x] Tab stops for tabs in the text (`Tabs` in the status bar), separate from indentation
 - [x] Ctrl+Left, Ctrl+Right, Ctrl+Backspace, Ctrl+Delete use the words of the language, as the
@@ -70,6 +70,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] C99 grammar for .c and .h, with the easy parts of C11, C17 and C23
 - [x] View > Reference Pane: a read-only view of the same text above the editor, with its
   own scrolling (instead of a split view with editing in both parts)
+- [x] Auto Indent for Scheme and C: the least indentation that makes sense, and easy to switch
+  off (`Spaces` in the status bar); which rules a language follows is in its grammar file
 
 ## Set aside
 
@@ -78,7 +80,6 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - Auto-close brackets and quotes
 - Right-click a tab: Close to the Right
 - Languages other than Scheme and C
-- Scheme-aware indentation, with rules in the grammar file
 - Code folding and multiple cursors: the browser's text field supports neither, so they
   would need a new editing core
 

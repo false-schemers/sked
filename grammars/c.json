@@ -7,6 +7,7 @@
   ],
   "lineComment": "//",
   "quotes": "\"'",
+  "indent": "braces",
   "wordChars": "",
   "atomScopes": [
     "variable.other",

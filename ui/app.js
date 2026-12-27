@@ -34,6 +34,7 @@
     selectionTimeout: 20,
     selectionOutputLimit: 1048576,
     indentSize: 2, // spaces the Tab key inserts
+    autoIndent: true, // see autoIndentDoc()
     tabSize: 8,    // tab stops, where actual tabs in the text are displayed
     rightMargin: 80,        // column; what external commands get as ${MARGIN}
     showRightMargin: false, // the dotted line there
@@ -118,7 +119,7 @@
     if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
         key === 'selectionEmbellishment' || key === 'findCase' || key === 'findWord' ||
         key === 'findRegexp' || key === 'findMarkAll' || key === 'showRightMargin' ||
-        key === 'showWhiteSpace' || key === 'showNonAscii') {
+        key === 'showWhiteSpace' || key === 'showNonAscii' || key === 'autoIndent') {
       if (raw === 'true' || raw === '1') return true;
       if (raw === 'false' || raw === '0') return false;
       return undefined;
@@ -500,6 +501,7 @@
     });
     ta.addEventListener('focus', function () { if (tab.ref) clearReferenceSelection(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
+    ta.addEventListener('beforeinput', function (e) { if (e.data === '}') typeClosingBrace(tab, e); });
     ta.addEventListener('paste', function (e) { onPaste(tab, e); });
     ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
@@ -3802,7 +3804,68 @@
       moveByWord(tab, e);
     } else if ((e.key === 'Backspace' || e.key === 'Delete') && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
       deleteWord(tab, e);
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+      startNewLine(tab, e);
+    } else if (e.key === 'Backspace' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      deleteIndent(tab, e);
     }
+  }
+
+  /* Auto Indent (status bar > Spaces): Enter, Backspace in the indentation and
+     a } at the start of a line follow the rules in indent.js. Only the line of
+     the caret ever changes. Null, and all three do what the browser does: if it
+     is switched off, in languages without such a rule ("indent" in the grammar
+     file) and in texts too large for colors. */
+  function autoIndentDoc(tab) {
+    var g = grammarForTab(tab), text = tab.textarea.value;
+    if (!settings.autoIndent || !g || !g.json.indent || text.length > MAX_HIGHLIGHT_CHARS) return null;
+    if (tab.hlText !== text || tab.hlGrammar !== g) rehighlight(tab, false);
+    return { text: text, starts: lineStarts(text), real: realBrackets(text, g.comments()), grammar: g,
+             state: function (line) { return tab.lineCache[line].stateIn; },
+             size: settings.indentSize, tabSize: settings.tabSize };
+  }
+
+  // The blanks before the caret if there is nothing else in the line, or null.
+  function blanksBefore(ta) {
+    var a = ta.selectionStart, before = ta.value.slice(a ? ta.value.lastIndexOf('\n', a - 1) + 1 : 0, a);
+    return /\S/.test(before) ? null : before;
+  }
+
+  // Enter; Shift+Enter is left to the browser: a new line without indentation.
+  function startNewLine(tab, e) {
+    var doc = autoIndentDoc(tab), ta = tab.textarea;
+    if (!doc) return;
+    var a = ta.selectionStart, b = ta.selectionEnd, text = doc.text, blanks = blanksBefore(ta);
+    var eol = text.indexOf('\n', b), rest = text.slice(b, eol === -1 ? text.length : eol);
+    var above = blanks !== null && /\S/.test(rest); // an empty line above this one, which stays as it is
+    var indent = above ? blanks : Indent.newLine(doc, a, rest);
+    e.preventDefault();
+    // no blanks stay in an empty line, nor in front of what moves down
+    ta.setRangeText('\n' + indent, a - (blanks || '').length, above ? b : b + /^[ \t]*/.exec(rest)[0].length, 'end');
+    onTabInput(tab);
+    scrollCaretIntoView(tab);
+  }
+
+  function deleteIndent(tab, e) {
+    var ta = tab.textarea, a = ta.selectionStart;
+    var doc = a === ta.selectionEnd && blanksBefore(ta) && autoIndentDoc(tab);
+    var indent = doc ? Indent.back(doc, a) : null;
+    if (indent === null) return;
+    e.preventDefault();
+    ta.setRangeText(indent, a - blanksBefore(ta).length, a, 'end');
+    onTabInput(tab);
+    scrollCaretIntoView(tab);
+  }
+
+  function typeClosingBrace(tab, e) {
+    var ta = tab.textarea, a = ta.selectionStart;
+    var doc = a === ta.selectionEnd && blanksBefore(ta) && !e.isComposing && autoIndentDoc(tab);
+    var indent = doc ? Indent.closing(doc, a) : null;
+    if (indent === null) return;
+    e.preventDefault();
+    ta.setRangeText(indent + '}', a - blanksBefore(ta).length, a, 'end');
+    onTabInput(tab);
+    scrollCaretIntoView(tab);
   }
 
   // Ctrl+Backspace and Ctrl+Delete delete as far as Ctrl+Left and Ctrl+Right
@@ -4571,6 +4634,9 @@
     INDENT_SIZES.forEach(function (n) {
       addRadio(dd, 'indent:' + n, 'Indent: ' + n + (n === 1 ? ' space' : ' spaces'), settings.indentSize === n);
     });
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    addRadio(dd, 'autoindent', 'Auto Indent', false);
+    dd.lastChild.className = settings.autoIndent ? 'check' : '';
   }
 
   function buildIndentMenu(menu) {
@@ -5234,7 +5300,7 @@
     var tab = activeTab;
     if (!tab && ['new', 'open', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
                  'linenumbers', 'statusbar', 'margin', 'margincolumn',
-                 'whitespace', 'nonascii'].indexOf(cmd) === -1 &&
+                 'whitespace', 'nonascii', 'autoindent'].indexOf(cmd) === -1 &&
         cmd.indexOf('theme:') !== 0 && cmd.indexOf('indent:') !== 0 && cmd.indexOf('tabsize:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
     if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
@@ -5318,6 +5384,11 @@
       case 'uncomment': commentLines(tab, false); break;
       case 'blockcomment': commentBlock(tab, true); break;
       case 'unblockcomment': commentBlock(tab, false); break;
+      case 'autoindent':
+        settings.autoIndent = !settings.autoIndent;
+        saveSettings();
+        setMessage('Auto Indent is ' + (settings.autoIndent ? 'on' : 'off'));
+        break;
       case 'wrap': settings.wordWrap = !settings.wordWrap; applySettings(); break;
       case 'fontbigger': setFontSize(settings.fontSize + 1); saveSettings(); break;
       case 'fontsmaller': setFontSize(settings.fontSize - 1); saveSettings(); break;
