@@ -583,7 +583,7 @@
     };
     await api('config/reset');
     ctrl('n');
-    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Time/Date|Select All-|Go to Line…',
+    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Paste and Indent,Time/Date|Select All-|Go to Line…',
        'right-click in an empty text (' + parts().join('|') + ')');
     key(w, 'Escape');
     type('one two');
@@ -591,7 +591,7 @@
     ta().setSelectionRange(0, 3);
     context(ta());
     await sleep(150);
-    ok(parts().length === 2 && parts()[0] === 'Undo,Redo-,Cut,Copy,Paste,Find…,Replace…' &&
+    ok(parts().length === 2 && parts()[0] === 'Undo,Redo-,Cut,Copy,Paste,Copy Indented,Paste and Indent,Find…,Replace…' &&
        parts()[1] === 'Select All,Convert to lowercase,Convert to UPPERCASE', 'and on a selection (' + parts().join('|') + ')');
     key(w, 'Escape');
     type('a  b\tc d');
@@ -1073,7 +1073,7 @@
     ok(stays && !popup(), 'typing leaves the popup, the next command removes it');
     key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
     const shows = !!popup();
-    await sleep(3600);
+    await sleep(1800);
     ok(shows && !popup(), 'it goes away by itself');
     type('(define f 1) f');
     ta().setSelectionRange(14, 14);
@@ -1082,9 +1082,9 @@
     ok(!f12.defaultPrevented && unmoved && yu.defaultPrevented && ta().selectionStart === 8,
        'Ctrl+. works by the place of the key in another alphabet, and F12 is not used');
     toDef();
-    await sleep(1500);
+    await sleep(700);
     const readable = /back where you started/.test(popup());
-    await sleep(800);
+    await sleep(700);
     ok(readable && !popup(), 'the message about being back goes away sooner');
     await sleep(150);
     ta().setSelectionRange(14, 14);
@@ -1098,6 +1098,109 @@
     await sleep(100);
     ok(q('#menubar [data-cmd=definition]').disabled, 'but not in Plain Text');
     key(ta(), 'Escape');
+
+    // --- Paste and Indent ---
+    ctrl('n');
+    await pick('tabs', 'tabsize:8');
+    ta().focus();
+    const pasteEvent = s => {
+      const data = new w.DataTransfer();
+      if (s) data.setData('text/plain', s);
+      const e = new w.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      ta().dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const pasteKey = o => key(ta(), 'V', Object.assign({ ctrlKey: true, shiftKey: true, code: 'KeyV' }, o));
+    const bent = [];
+    // the text with the selection in <>, the clipboard, and the result with the caret at ^
+    const pastes = (before, clip, after) => {
+      const a = before.indexOf('<'), b = before.indexOf('>') - 1;
+      type(before.replace(/[<>]/g, ''));
+      ta().setSelectionRange(a, b);
+      const left = pasteKey().defaultPrevented, taken = pasteEvent(clip);
+      const v = ta().value, c = ta().selectionEnd, got = v.slice(0, c) + '^' + v.slice(c);
+      if (left || !taken || got !== after) bent.push(JSON.stringify([before, clip, got]));
+    };
+    pastes('ab<>cd', 'x\n  y\nz', 'abx\n    y\n  z^cd');
+    pastes('<>', 'x\n  y', 'x\n  y^');
+    pastes('  <old\ntext>!', 'x\ny', '  x\n  y^!');
+    pastes('one\n    <>', '(a\r\n  b)\r\n\r\nc\r\n', 'one\n    (a\n      b)\n\n    c\n    ^');
+    pastes('\t<>', 'x\n\ty', '\tx\n        \ty^');
+    pastes('ab\t<>', 'x\ny', 'ab\tx\n        y^');
+    pastes('   <>', 'a\tb\n\tc\n', '   a       b\n           c\n   ^');
+    pastes('   <>', 'a\tb', '   a\tb^');
+    pastes('; <>', '"(\n if', '; "(\n   if^');
+    ok(!bent.length, 'Ctrl+Shift+V keeps the shape of the pasted block ' + bent.join('; '));
+    type('  ');
+    ta().setSelectionRange(2, 2);
+    pasteKey();
+    pasteEvent('a\nb');
+    ctrl('z');
+    ok(ta().value === '  ', 'one undo takes it all back');
+    ok(!pasteEvent('a\nb'), 'an ordinary paste after it is left to the browser');
+    pasteKey({ key: '\u041c' });
+    const russian = pasteEvent('a\nb') && ta().value === '  a\n  b';
+    ta().setSelectionRange(0, 3);
+    pasteKey();
+    pasteEvent('');
+    ok(russian && ta().value === '  a\n  b' && /No text to paste/.test(popup()), 'without text in the clipboard nothing is replaced');
+    // the page is a new one by now; never touch the real clipboard
+    Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: {
+      writeText: async s => { copied = s; }, readText: async () => 'a\n b' } });
+    type('  ');
+    ta().setSelectionRange(2, 2);
+    await menu('edit', 'pasteindent');
+    await sleep(50);
+    const fromMenu = ta().value;
+    type('  ');
+    ta().setSelectionRange(2, 2);
+    await menu('edit', 'paste');
+    await sleep(50);
+    ok(fromMenu === '  a\n   b' && ta().value === '  a\n b', 'the Edit menu has both ways to paste');
+
+    // --- Copy Indented ---
+    const copyKey = o => key(ta(), 'C', Object.assign({ ctrlKey: true, shiftKey: true, code: 'KeyC' }, o));
+    const skewed = [];
+    // the text with the selection in <>, and what is in the clipboard
+    const copies = async (s, clip) => {
+      const a = s.indexOf('<'), b = s.indexOf('>') - 1, plain = s.replace(/[<>]/g, '');
+      type(plain);
+      ta().setSelectionRange(a, b);
+      copied = '';
+      const caught = copyKey().defaultPrevented;
+      await sleep(10);
+      if (!caught || copied !== clip || ta().value !== plain || ta().selectionStart !== a || ta().selectionEnd !== b) skewed.push(JSON.stringify([s, copied]));
+      // and pasted where it came from, it is the same roundTrip
+      return () => { pasteKey(); return pasteEvent(copied) && copied !== '' && ta().value === plain; };
+    };
+    const back = [];
+    const roundTrip = async (s, clip) => { if (!(await copies(s, clip))()) back.push(JSON.stringify([s, ta().value])); };
+    await roundTrip('  (let <((x 1)\n        (y 2))\n       (+ x y)>)', '((x 1)\n (y 2))\n(+ x y)');
+    await roundTrip('    <(a\n      b)\n\n    c\n    >d', '(a\n  b)\n\nc\n');
+    await roundTrip('<a\n  b>', 'a\n  b');
+    await roundTrip('ab <c d> e', 'c d');
+    await copies('\t<x\n\t\ty\n\t  z>', 'x\n\ty\n  z');
+    await copies('   <a\tb\n\tc\n   d\te>', 'a    b\n     c\nd    e');
+    await copies('ab <c\n d\ne>', 'c\nd\ne');
+    await copies('x <a\n   \n b>', 'a\n \nb');
+    ok(!skewed.length, 'Ctrl+Shift+C copies the block as if it started in the first column ' + skewed.join('; '));
+    ok(!back.length, 'and Paste and Indent gives it its shape back ' + back.join('; '));
+    type('  a\n   b');
+    ta().setSelectionRange(2, 8);
+    copied = '';
+    copyKey({ key: '\u0421' });
+    await sleep(10);
+    const cyrillic = copied;
+    copied = '';
+    await menu('edit', 'copyindent');
+    ok(cyrillic === 'a\n b' && copied === 'a\n b' &&
+       qa('.menu[data-menu=edit] [data-cmd]').map(b => b.dataset.cmd).join().indexOf('paste,copyindent,pasteindent') > 0,
+       'it works in another alphabet and in the Edit menu, before Paste and Indent');
+    copied = 'kept';
+    ta().setSelectionRange(2, 2);
+    copyKey();
+    await sleep(10);
+    ok(copied === 'kept' && /Nothing is selected/.test(popup()), 'without a selection the clipboard is left alone');
 
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');

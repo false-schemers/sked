@@ -20,7 +20,10 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Dialog buttons that say what they do: Save / Discard / Cancel instead of OK / Cancel
 - [x] Go menu: Go to Line, Matching Bracket and Matching Quote moved there from Edit
 - [ ] Open all dropped files (now only the first one)
-- [ ] Auto-indent: Enter keeps the indentation of the line above
+- [x] Copy Indented (Ctrl+Shift+C): takes the column of the selection off the lines after the
+  first, for Paste and Indent
+- [x] Paste and Indent (Ctrl+Shift+V): the pasted block keeps its shape, starting at the caret
+  (instead of auto-indent)
 - [ ] Right-click a tab: Close to the Right, Show in Explorer
 - [x] Tab stops for tabs in the text (`Tabs` in the status bar), separate from indentation
 - [x] Ctrl+Left, Ctrl+Right, Ctrl+Backspace, Ctrl+Delete use the words of the language, as the
@@ -50,7 +53,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
   screen; also from the status bar
 - [x] Go > Go to Definition (Ctrl+.): the nearest definition shown in bold, up from the caret,
   then the others, then back to the start
-- [x] Messages about what could not be done pop up for a few seconds
+- [x] Messages about what could not be done pop up for a moment
 - [ ] Reorder tabs by dragging
 - [ ] Auto-close brackets and quotes, optional
 
@@ -77,5 +80,5 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Suggested order
 
-1. Auto-indent, line commands
+1. Line commands
 2. Split with a read-only upper part

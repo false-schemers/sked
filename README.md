@@ -54,6 +54,16 @@ Sked is a portable text editor prototype:
   all open files are compared with the disk. If some were changed or deleted,
   one dialog lists them: reload or keep each of them, or all at once. A reload
   can be undone (`Ctrl+Z`); a kept text counts as unsaved work.
+- **Copy Indented** (`Ctrl+Shift+C`, Edit menu, right-click menu) copies the
+  selection with the lines after the first moved left by the column where the
+  selection starts, so that Paste and Indent gives the block the same shape at
+  any other column. A line that starts further left than the selection just
+  loses its indentation.
+- **Paste and Indent** (`Ctrl+Shift+V`, Edit menu, right-click menu) pastes a
+  block with its shape: every line after the first gets as many spaces in front
+  as there are columns before the first pasted character. This does not depend
+  on the language. Empty lines stay empty; tabs in the block become spaces
+  where the shift would change their width.
 - **Line comments** (Edit menu, right-click menu), for languages that have them:
   Insert Line Comment (`Ctrl+;`) puts a marker and a space in front of the
   current line or all selected lines, at their smallest indentation; where a
@@ -79,7 +89,7 @@ Sked is a portable text editor prototype:
   and after the last one back to where you started. It knows the current file
   only, and no parameters or `let` variables.
 - **Messages** about something that could not be done pop up over the text for a
-  few seconds, or until the next click or command, and never get in the way of typing.
+  moment, or until the next click or command, and never get in the way of typing.
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
   Matching Bracket, Select String, `|Symbol|` or Comment; Convert Spaces to Tabs and
   Convert Tabs to Spaces, which change only the selection and, with the current
@@ -398,6 +408,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+Z/Y` undo/redo ·
 `Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev (in the find bar also
 `Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line or line:column ·
+`Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
 `Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·

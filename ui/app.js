@@ -415,6 +415,7 @@
       if (scrolledAway(tab, tab.signsDrawn)) drawSigns(tab);
     });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
+    ta.addEventListener('paste', function (e) { onPaste(tab, e); });
     ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
     ta.addEventListener('click', updateStatus);
@@ -502,7 +503,7 @@
     updateStatus();
   }
 
-  async function copyText(text) {
+  async function copyText(text, message) {
     try {
       await navigator.clipboard.writeText(text);
     } catch (e) { // not available or not allowed
@@ -516,7 +517,7 @@
       if (activeTab) activeTab.textarea.focus();
       if (!done) { tell('Could not copy to the clipboard'); return; }
     }
-    setMessage('Copied: ' + text);
+    setMessage(message || 'Copied: ' + text);
   }
 
   function activateTab(tab) {
@@ -972,7 +973,7 @@
       ta.scrollTop = tour.top;
       ta.scrollLeft = tour.left;
       updateStatus();
-      tell('No other definition of ' + tour.name + ' — back where you started', 2000);
+      tell('No other definition of ' + tour.name + ' — back where you started', 1200);
       return;
     }
     tab.definitions = null;
@@ -1909,7 +1910,7 @@
     var area = document.getElementById('editors').getBoundingClientRect();
     box.style.left = Math.round(area.left + (area.width - box.offsetWidth) / 2) + 'px';
     box.style.top = Math.round(area.top + area.height / 4) + 'px';
-    tell._t = setTimeout(function () { box.hidden = true; }, ms || Math.min(8000, 2500 + 30 * msg.length));
+    tell._t = setTimeout(function () { box.hidden = true; }, ms || Math.min(5000, 1000 + 25 * msg.length));
   }
 
   function setMessage(msg) {
@@ -3077,6 +3078,100 @@
     setMessage(toTabs ? 'Spaces converted to tabs' : 'Tabs converted to spaces');
   }
 
+  // The column behind text that starts at column col
+  function columnAfter(text, col) {
+    var size = settings.tabSize;
+    return text.split('\t').reduce(function (at, part, i) {
+      return (i ? (Math.floor(at / size) + 1) * size : at) + columnsOf(part);
+    }, col);
+  }
+
+  // The same line, starting at column col, with spaces instead of tabs
+  function withoutTabs(line, col) {
+    var out = '';
+    line.split('\t').forEach(function (part, i) {
+      if (i) {
+        var next = (Math.floor(col / settings.tabSize) + 1) * settings.tabSize;
+        out += ' '.repeat(Math.max(1, Math.round(next - col)));
+        col = next;
+      }
+      out += part;
+      col += columnsOf(part);
+    });
+    return out;
+  }
+
+  function columnOfOffset(text, pos) {
+    return Math.round(columnAfter(text.slice(pos ? text.lastIndexOf('\n', pos - 1) + 1 : 0, pos), 0));
+  }
+
+  // Edit > Copy Indented: the selection, with the lines after the first moved
+  // left by its column, so that the copy keeps its shape on its own. A line
+  // that starts further left than the selection loses all its indentation.
+  // Tabs become spaces where the shift would change their width.
+  function copyIndented(tab) {
+    var ta = tab.textarea, text = ta.value, start = ta.selectionStart, end = ta.selectionEnd;
+    if (start === end) { tell('Nothing is selected'); return; }
+    var col = columnOfOffset(text, start), lines = text.slice(start, end).split('\n');
+    if (lines.length > 1 && col) {
+      lines = lines.map(function (line, i) {
+        if (col % settings.tabSize) line = withoutTabs(line, i ? 0 : col);
+        if (!i) return line;
+        for (var n = 0, at = 0; at < col && /[ \t]/.test(line.charAt(n)); n++) at = columnAfter(line.charAt(n), at);
+        return line.slice(n);
+      });
+    }
+    ta.focus();
+    copyText(lines.join('\n'), 'Copied with its indentation');
+  }
+
+  // Edit > Paste and Indent: the lines after the first start below the first
+  // pasted character, so that the block keeps its shape. Lines that are empty
+  // stay so. Where the shift would change the width of tabs, they become spaces.
+  function pasteIndented(tab, pasted) {
+    var ta = tab.textarea, start = ta.selectionStart, col = columnOfOffset(ta.value, start);
+    var lines = pasted.replace(/\r\n?/g, '\n').split('\n');
+    if (lines.length > 1 && col % settings.tabSize) lines = lines.map(function (line) { return withoutTabs(line, 0); });
+    var out = lines.map(function (line, i) {
+      return (i && (line || i === lines.length - 1) ? ' '.repeat(col) : '') + line;
+    }).join('\n');
+    ta.setRangeText(out, start, ta.selectionEnd, 'end'); // one undo step
+    onTabInput(tab);
+    scrollCaretIntoView(tab);
+  }
+
+  // Ctrl+Shift+V makes the browser paste, without asking for permission to read
+  // the clipboard; the paste event that follows is then ours. Until when:
+  var indentPasteUntil = 0;
+
+  function onPaste(tab, e) {
+    var ours = Date.now() < indentPasteUntil;
+    indentPasteUntil = 0;
+    if (!ours || !e.clipboardData) return;
+    e.preventDefault();
+    var pasted = e.clipboardData.getData('text/plain');
+    if (pasted) pasteIndented(tab, pasted);
+    else tell('No text to paste');
+  }
+
+  // Paste and Paste and Indent from the menus
+  function pasteCommand(tab, indented) {
+    var ta = tab.textarea;
+    var byBrowser = function () {
+      indentPasteUntil = indented ? Date.now() + 1000 : 0;
+      if (!document.execCommand('paste')) tell('Could not read the clipboard. ' + (indented ? 'Ctrl+Shift+V' : 'Ctrl+V') + ' works without permission.');
+      indentPasteUntil = 0;
+    };
+    ta.focus();
+    if (!navigator.clipboard || !navigator.clipboard.readText) { byBrowser(); return; }
+    navigator.clipboard.readText().then(function (t) {
+      if (!t) { tell('No text to paste'); return; }
+      if (indented) { pasteIndented(tab, t); return; }
+      ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
+      onTabInput(tab);
+    }, byBrowser);
+  }
+
   // The mouse button goes down on the line numbers: select whole lines, with
   // their line ends. Dragging adds lines, and scrolls when it leaves the text
   // at the top or bottom; with Shift, the lines selected before are extended.
@@ -3546,7 +3641,7 @@
     }
     var named = g && g.json.definitionScopes && nameAtCaret(tab, g);
     if (hasSel) {
-      items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'));
+      items.push(item('cut'), item('copy'), item('paste'), item('copyindent'), item('pasteindent'), item('find'), item('replace'));
       items = items.concat(comments, null, item('selectall'));
       var sel = ta.value.slice(pos, ta.selectionEnd);
       if (/ [ \t]|\t /.test(sel)) items.push(item('tabify'));
@@ -3561,7 +3656,7 @@
     var quote = findEnclosing(tab, pos);
     bracket = bracket && !bracket.unmatched && bracket.b != null;
     quote = quote && !quote.unmatched;
-    items.push(item('paste'), item('datetime'));
+    items.push(item('paste'), item('pasteindent'), item('datetime'));
     items = items.concat(comments, null, item('selectall', !ta.value));
     if (bracket) items.push(item('selectmatch'));
     if (quote) items.push(item('selectstring'));
@@ -4281,15 +4376,9 @@
       case 'jumpstring': jumpToMatchingQuote(tab); break;
       case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
       case 'copy': tab.textarea.focus(); document.execCommand('copy'); break;
-      case 'paste':
-        tab.textarea.focus();
-        if (navigator.clipboard && navigator.clipboard.readText) {
-          navigator.clipboard.readText().then(function (t) {
-            tab.textarea.setRangeText(t, tab.textarea.selectionStart, tab.textarea.selectionEnd, 'end');
-            onTabInput(tab);
-          }, function () { document.execCommand('paste'); });
-        } else { document.execCommand('paste'); }
-        break;
+      case 'paste': pasteCommand(tab, false); break;
+      case 'copyindent': copyIndented(tab); break;
+      case 'pasteindent': pasteCommand(tab, true); break;
       case 'find': openFind(false); break;
       case 'replace': openFind(true); break;
       case 'goto': gotoLine(); break;
@@ -4348,12 +4437,13 @@
       // Ctrl+Alt combinations are for the [selection] shortcuts first (and
       // typed with AltGr on many keyboards); only a few are built-in.
       var mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      indentPasteUntil = 0;
       if (modalOpen()) {
         // A dialog is waiting: no command may run behind it, and the
         // browser must not act on the combination either. Text editing keys
         // keep working in the dialog's input field.
         if (e.key === 'F3' || e.key === 'F5' ||
-            (mod && /^[^acvxyz]$/i.test(e.key))) e.preventDefault();
+            (mod && (/^[^acvxyz]$/i.test(e.key) || e.shiftKey && e.code === 'KeyC'))) e.preventDefault();
         return;
       }
       if (e.key === 'Escape' && document.querySelector('.menu.open')) { e.preventDefault(); closeMenus(); return; }
@@ -4386,6 +4476,15 @@
       else if (mod && (e.key === '.' || e.code === 'Period' && /[^\x00-\x7F]/.test(e.key))) {
         e.preventDefault();
         if (!e.repeat) runCommand('definition');
+      }
+      else if (mod && e.shiftKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC' && /[^\x00-\x7F]/.test(e.key))) {
+        e.preventDefault(); // the browser would open its developer tools
+        if (!e.repeat && !/^INPUT$/.test(document.activeElement.tagName)) runCommand('copyindent');
+      }
+      else if (mod && e.shiftKey && (e.key.toLowerCase() === 'v' || e.code === 'KeyV' && /[^\x00-\x7F]/.test(e.key))) {
+        // in the text the browser pastes, see onPaste; in the Find bar as usual
+        if (activeTab && document.activeElement === activeTab.textarea) indentPasteUntil = Date.now() + 1000;
+        else if (!/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); runCommand('pasteindent'); }
       }
       else if (mod && e.key === 'Tab') {
         e.preventDefault();
