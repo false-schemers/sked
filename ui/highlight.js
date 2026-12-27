@@ -26,6 +26,9 @@
  * injections, no (?x) extended mode, no external includes. Regexes are
  * JavaScript RegExp. Lookbehind (?<=...) works in modern browsers.
  *
+ * An "end" that matches the empty end of a line, like (\")|$, ends the rule
+ * there, as for a string that cannot go on in the next line.
+ *
  * Tokenizing is line-by-line with a rule stack carried across lines
  * (for multi-line strings / block comments / lists), exactly like
  * TextMate's tokenizeLine(line, ruleStack).
@@ -58,17 +61,25 @@
     return { source: source, flags: flags, cacheKey: cacheKey };
   }
 
+  // Where a rule keeps its compiled patterns and last search. (Names put
+  // together at every search would take most of the time.)
+  var RE = { match: '_re_match', begin: '_re_begin', end: '_re_end' };
+  var GLOBAL_RE = { match: '_gre_match', begin: '_gre_begin', end: '_gre_end' };
+  var CAPTURES = { match: 'captures', begin: 'beginCaptures', end: 'endCaptures' };
+  var LAST = { match: '_last_match', begin: '_last_begin', end: '_last_end' };
+
   function getRegex(rule, kind) {
     // kind: 'match' | 'begin' | 'end'
-    var holderKey = '_re_' + kind;
+    var holderKey = RE[kind];
     if (rule[holderKey]) return rule[holderKey];
     var source = rule[kind];
     if (source == null) return null;
     var compiled = compileRegex(String(source), rule.flags || '');
     var re = null;
-    // Try with the "d" (indices) flag first so capture groups can be
-    // located precisely; fall back without it on older engines.
-    try { re = new RegExp(compiled.source, compiled.flags + 'd'); }
+    // If there are captures, try with the "d" (indices) flag first, so that
+    // they can be located precisely; fall back without it on older engines.
+    // (It is slow, so the other rules do without.)
+    try { re = new RegExp(compiled.source, compiled.flags + (rule[CAPTURES[kind]] ? 'd' : '')); }
     catch (e) { re = new RegExp(compiled.source, compiled.flags); }
     rule[holderKey] = re;
     return re;
@@ -78,11 +89,11 @@
     // Return the first match of the rule's regex at or after pos, or null.
     // Global regexes are cached on the rule object (lastIndex is set
     // before every exec, so sharing is safe in a single thread).
-    var re = getRegex(rule, kind);
-    if (!re) return null;
-    var gkey = '_gre_' + kind;
+    var gkey = GLOBAL_RE[kind];
     var gre = rule[gkey];
     if (!gre) {
+      var re = getRegex(rule, kind);
+      if (!re) return null;
       var flags = re.flags;
       if (flags.indexOf('g') === -1) flags += 'g';
       gre = new RegExp(re.source, flags);
@@ -90,11 +101,11 @@
     }
     // The last search in this line still holds if it began before pos and
     // found something from pos on, or nothing: else long lines take forever.
-    var last = rule['_last_' + kind];
+    var last = rule[LAST[kind]];
     if (last && last.line === line && last.from <= pos && (!last.found || last.found.index >= pos)) return last.found;
     gre.lastIndex = pos;
     var found = gre.exec(line);
-    rule['_last_' + kind] = { line: line, from: pos, found: found };
+    rule[LAST[kind]] = { line: line, from: pos, found: found };
     return found;
   }
 
@@ -161,7 +172,8 @@
     return this._blockComments;
   };
 
-  // Both kinds of comments, as {line, blocks}, the marker of expression
+  // Both kinds of comments, as {line, blocks}, the quotes of literals that end
+  // with the line at the latest (quotes in the grammar file), the marker of expression
   // comments, which is none of these although #; has a ; and what else can hide a
   // bracket: bars, if | starts something like |a symbol|, and chars, if #\( is
   // a character. Always the same object.
@@ -170,7 +182,7 @@
       var marks = [], tokens = this.tokenizeLine('#\\(', null).tokens;
       this.tokenizeLine('|', null, marks);
       this._comments = { line: this.lineComment(), blocks: this.blockComments(), expression: this.json.expressionComment,
-                         bars: marks.length === 1, chars: tokens.length === 1 && /^constant/.test(tokens[0].scope || '') };
+                         quotes: this.json.quotes || '', bars: marks.length === 1, chars: tokens.length === 1 && /^constant/.test(tokens[0].scope || '') };
     }
     return this._comments;
   };
@@ -314,20 +326,24 @@
       return rule.name || rule.scope || '';
     }
     var self = this;
+    var nexts = new Map(); // for each list of patterns, where in this line they match next
 
     while (pos < line.length) {
       var patterns = currentPatterns.call(self);
       var best = null, bestPattern = null, bestIdx = Infinity;
+      var next = nexts.get(patterns);
+      if (!next) nexts.set(patterns, next = []);
       for (var i = 0; i < patterns.length; i++) {
-        var pat = patterns[i];
-        var kind = pat.begin != null ? 'begin' : 'match';
-        if (!getRegex(pat, kind)) continue;
-        var m = searchFrom(pat, kind, line, pos);
-        if (m && m.index < bestIdx) {
-          best = m; bestPattern = pat; bestIdx = m.index;
+        if (i === next.length || next[i] < pos) {
+          var m = searchFrom(patterns[i], patterns[i].begin != null ? 'begin' : 'match', line, pos);
+          next[i] = m ? m.index : Infinity;
+        }
+        if (next[i] < bestIdx) {
+          bestPattern = patterns[i]; bestIdx = next[i];
           if (bestIdx === pos) break; // earliest possible, order wins
         }
       }
+      if (bestPattern) best = searchFrom(bestPattern, bestPattern.begin != null ? 'begin' : 'match', line, pos);
 
       var endMatch = null, endIdx = Infinity;
       if (stack.length > 0) {
@@ -346,7 +362,8 @@
           if (marks) marks.push({ rule: bestPattern, open: true, start: best.index, end: pos });
           stack.push({
             rule: bestPattern,
-            patterns: bestPattern.patterns || []
+            patterns: bestPattern.patterns || [],
+            empty: best[0].length === 0
           });
         } else {
           emitWithCaptures(tokens, best, bestPattern.captures, bestPattern.name || bestPattern.scope || '', line);
@@ -360,11 +377,18 @@
         emitWithCaptures(tokens, endMatch, popped.rule.endCaptures, popped.rule.name || popped.rule.scope || '', line);
         pos = endIdx + endMatch[0].length;
         if (marks) marks.push({ rule: popped.rule, open: false, start: endIdx, end: pos });
-        if (endMatch[0].length === 0) pos++;
+        if (endMatch[0].length === 0 && popped.empty) pos++; // it could start here again
       } else {
         pushToken(tokens, pos, line.length, currentScope.call(self), line);
         pos = line.length;
       }
+    }
+    // what ends with the line
+    while (stack.length) {
+      var last = stack[stack.length - 1].rule;
+      if (!getRegex(last, 'end') || !searchFrom(last, 'end', line, line.length)) break;
+      stack.pop();
+      if (marks) marks.push({ rule: last, open: false, start: line.length, end: line.length });
     }
     return { tokens: tokens, state: { stack: stack } };
   };

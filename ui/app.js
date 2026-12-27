@@ -804,14 +804,18 @@
 
   function realBrackets(text, comments) {
     if (realCache.text === text && realCache.comments === comments) return realCache.real;
-    var lineComment = comments.line, blocks = comments.blocks;
+    var lineComment = comments.line, blocks = comments.blocks, quotes = comments.quotes || '';
     var n = text.length;
     var real = new Uint8Array(n);
     var j = 0, inStr = false, inPipe = false, inLineCom = false;
     var block = null, depth = 0; // the kind of block comment it is in
     while (j < n) {
       var c = text[j];
-      if (inLineCom) { if (c === '\n') inLineCom = false; j++; continue; }
+      if (inLineCom) {
+        if (quotes && c === '\\' && text[j + 1] === '\n') j++; // goes on, as in C
+        else if (c === '\n') inLineCom = false;
+        j++; continue;
+      }
       if (block) {
         if (block.nested && c === block.begin.charAt(0) && text.startsWith(block.begin, j)) {
           depth++; j += block.begin.length;
@@ -835,6 +839,11 @@
         if (c === blocks[b].begin.charAt(0) && text.startsWith(blocks[b].begin, j)) block = blocks[b];
       }
       if (block) { depth = 1; j += block.begin.length; continue; }
+      if (quotes && quotes.indexOf(c) !== -1) { // ends with the line, unless a \ is there
+        if (c === '\'' && inNumber(text, j)) { j++; continue; }
+        for (j++; j < n && text[j] !== c && text[j] !== '\n'; j++) if (text[j] === '\\') j++;
+        j++; continue;
+      }
       if (c === '"') { inStr = true; j++; continue; }
       if (comments.bars && c === '|') { inPipe = true; j++; continue; }
       if (comments.expression && c === comments.expression.charAt(0) && text.startsWith(comments.expression, j)) {
@@ -854,6 +863,13 @@
     }
     realCache = { text: text, comments: comments, real: real };
     return real;
+  }
+
+  // Is the ' at offset pos inside a number, as in 1'000'000?
+  function inNumber(text, pos) {
+    var from = pos;
+    while (from > 0 && /[\w']/.test(text.charAt(from - 1))) from--;
+    return from < pos && /\d/.test(text.charAt(from));
   }
 
   // Offsets at which the lines of text start; kept for the last text, too.
@@ -1003,7 +1019,8 @@
 
   // Where name is defined, in the order to go there: up from offset pos, the
   // nearest first, then those below. The one at pos itself is left out, and so
-  // are those inside another function, which counts them in hidden.
+  // are those inside another function, which counts them in hidden. (With
+  // globalDefinitions in the grammar, none is: in C, { A, B } defines B, too.)
   function findDefinitions(tab, g, name, pos) {
     var text = tab.textarea.value, word = new RegExp(Search.wordClass(g.wordChars(), true), 'u');
     var places = [], hidden = 0, at, starts = lineStarts(text);
@@ -1023,7 +1040,7 @@
       else if (open.length && OPEN[text[open[open.length - 1]]] === text[i]) ends.set(open.pop(), i);
     }
     var visible = places.filter(function (p) {
-      var out = p.inside.some(function (o) {
+      var out = !g.json.globalDefinitions && p.inside.some(function (o) {
         if (o < pos && (!ends.has(o) || ends.get(o) >= pos)) return false; // pos is in there, too
         // does it define something else, as in (define (f or (define f?
         var line = text.slice(o, (text.indexOf('\n', o) + 1 || text.length + 1) - 1);
@@ -1286,10 +1303,13 @@
     if (!kind) {
       // Not a delimiter token: inside the literal if the colorizer's tokenizer
       // state at pos is a string or a pipe symbol (covers content and escapes).
-      var pre = g.tokenizeLine(lines[lineIdx].slice(0, col), stateInCur);
-      var stk = pre.state && pre.state.stack;
-      var top = stk && stk.length ? stk[stk.length - 1] : null;
-      var rn = top && top.rule && typeof top.rule.name === 'string' ? top.rule.name : '';
+      var marks = [], rules = stateInCur.stack.map(function (f) { return f.rule; });
+      g.tokenizeLine(lines[lineIdx], stateInCur, marks);
+      marks.forEach(function (m) {
+        if (m.end > col) return;
+        if (m.open) rules.push(m.rule); else rules.pop();
+      });
+      var rn = rules.length && rules[rules.length - 1].name || '';
       if (rn.indexOf('string.') === 0 || rn.indexOf('variable.other.pipequoted') === 0) kind = 'content';
     }
     if (!kind) return null;
@@ -1327,6 +1347,8 @@
           var r2 = g.tokenizeLine(lines[i], fwState);
           fwState = r2.state;
           for (t = 0; t < r2.tokens.length; t++) {
+            // another one starts: this one had no end in its line
+            if (anyScopeIs(r2.tokens[t].scope || '', [STR_BEGIN, PIPE_BEGIN])) return { a: a, unmatched: true };
             if (anyScopeIs(r2.tokens[t].scope || '', [STR_END, PIPE_END])) {
               bTok = r2.tokens[t]; bLine = i; infos[i] = { off: fwOff, tokens: r2.tokens }; break;
             }

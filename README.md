@@ -4,7 +4,7 @@
 Sked is a portable text editor prototype:
 
 - **Notepad-style editing**: a **New File** submenu (File → New File) that
-  lists Text plus every loaded grammar — Scheme (R7RS) out of the box — and
+  lists Text plus every loaded grammar — C and Scheme (R7RS) out of the box — and
   opens the new buffer with that language preselected and its extension in
   the untitled name; open/save/save-as; Sked can also run with **no tabs at
   all** (it starts that way when no file is given: the empty editor area shows
@@ -106,7 +106,9 @@ Sked is a portable text editor prototype:
   bold: the nearest one above, or else below. Those inside other functions are
   left out. Pressed again, it goes on to the next definition of the same name,
   and after the last one back to where you started. It knows the current file
-  only, and no parameters or `let` variables.
+  only, and no parameters or `let` variables. In C, it finds functions, macros,
+  global variables, `typedef` names, `struct`, `union` and `enum` tags and `enum`
+  constants; prototypes, local variables and members are left out.
 - **Messages** about something that could not be done pop up over the text for a
   moment, or until the next click or command, and never get in the way of typing.
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
@@ -198,6 +200,10 @@ Sked is a portable text editor prototype:
   Expression comments, too: double-clicking `#;`, or the bracket that ends the
   expression after it, selects both; `Ctrl+Shift+]` and `Ctrl+]` treat them as
   a pair. From the opening bracket it is the expression alone.
+- **C** (`grammars/c.json`, for `.c` and `.h`): C99, and most of what C11, C17 and
+  C23 have added (`_Generic`, `constexpr`, `0b1010`, `1'000`...). Misspelt numbers and
+  unknown escapes in strings are flagged. The grammar goes line by line and knows a
+  function definition by its start in the first column.
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
@@ -209,7 +215,7 @@ Sked is a portable text editor prototype:
   move by the same words, `Ctrl+Backspace` and `Ctrl+Delete` delete them; in
   Plain Text all of these work as in any browser.
 - **Syntax coloring** via a small TextMate-subset engine (`ui/highlight.js`)
-  driven by **data-only grammar files** — Scheme (R7RS) is just the first
+  driven by **data-only grammar files** — Scheme (R7RS) was just the first
   grammar; nothing language-specific is hard-wired in the editor.
   In Scheme, quoted data is colored as a constant from the quote through its
   matching `)`/`]`/`}`, across lines; quasiquoted (`` ` ``) data is colored the
@@ -385,6 +391,8 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "lineComment": "//",                // optional: else taken from the rule comment.line
   "expressionComment": "#;",          // optional: comments out the expression after it
   "definitionScopes": ["entity.name"],  // optional: names that Go to Definition finds
+  "globalDefinitions": true,          // optional: ... wherever they are, as in C
+  "quotes": "\"'",                    // optional: literals in these end with the line, as in C
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
   "repository": {
@@ -397,7 +405,8 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
 
 Rule forms: `match` (single regex + optional `captures`), `begin`/`end`
 (regexes + nested `patterns`, multi-line state carried across lines), and
-`include: "#name"` into the `repository`. Scopes are dotted strings; the engine
+`include: "#name"` into the `repository`. An `end` like `(")|$` ends the rule at the
+end of a line at the latest. Scopes are dotted strings; the engine
 turns `constant.language.boolean.true.scheme` into cumulative CSS classes
 (`tok-constant tok-constant-language tok-constant-language-boolean
 tok-constant-language-boolean-true tok-constant-language-boolean-true-scheme`),

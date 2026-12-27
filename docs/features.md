@@ -65,7 +65,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Reopen with Encoding (File menu, status bar), with a preview; saving keeps the encoding
 - [x] Reopen the files of the last session if it ended suddenly: by the close button of the
   window or a reboot, not by File > Exit
-- [ ] C99
+- [x] C99 grammar for .c and .h, with the easy parts of C11, C17 and C23
 
 ## Set aside
 
@@ -75,11 +75,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - Auto-close brackets and quotes
 - Right-click a tab: Close to the Right
 - Split view: the upper part for reading only, editing in both parts, or two documents
-- Languages other than Scheme and C99
+- Languages other than Scheme and C
 - Scheme-aware indentation, with rules in the grammar file
 - Code folding and multiple cursors: the browser's text field supports neither, so they
   would need a new editing core
 
-## Order
-
-1. C99

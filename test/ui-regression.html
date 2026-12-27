@@ -33,8 +33,20 @@
       var frame = document.createElement('iframe');
       frame.src = '/ui/index.html' + (query || '');
       document.getElementById('stage').replaceChildren(frame);
+      // The editor calls Bridge.uiReady when it has started, which can take
+      // longer than usual on a busy computer.
+      var started = new Promise(function (r) {
+        var look = setInterval(function () {
+          var bridge = frame.contentWindow && frame.contentWindow.Bridge;
+          if (!bridge) return;
+          clearInterval(look);
+          var report = bridge.uiReady;
+          bridge.uiReady = function () { r(); return report.apply(this, arguments); };
+        }, 5);
+        setTimeout(function () { clearInterval(look); r(); }, 10000);
+      });
       await new Promise(function (r) { frame.onload = r; });
-      await new Promise(function (r) { setTimeout(r, 1000); });
+      await Promise.all([started, new Promise(function (r) { setTimeout(r, 1000); })]);
       return frame.contentWindow;
     } });
   } catch (e) { ok(false, 'crashed: ' + (e && e.stack || e)); }

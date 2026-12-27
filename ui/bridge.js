@@ -434,8 +434,23 @@
 
   // Persist one setting (key, value-as-string) in the backend config.
   // Resolves true when it was stored, false otherwise (the caller then
-  // still has localStorage as a fallback).
-  async function setSetting(key, value) {
+  // still has localStorage as a fallback). One after the other: sent at the
+  // same time, an old value could arrive after a newer one and win. What was
+  // sent last is not sent again, so there is no queue to wait for.
+  var settingsSent = Promise.resolve(true), lastSent = {};
+
+  function setSetting(key, value) {
+    value = String(value);
+    if (lastSent[key] === value) return settingsSent.then(function () { return true; });
+    lastSent[key] = value;
+    settingsSent = settingsSent.then(function () { return sendSetting(key, value); }).then(function (good) {
+      if (!good && lastSent[key] === value) delete lastSent[key]; // try again next time
+      return good;
+    });
+    return settingsSent;
+  }
+
+  async function sendSetting(key, value) {
     try {
       if (mode === 'webui') {
         var res = await callNative('set_setting', String(key), String(value));

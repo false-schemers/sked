@@ -1252,6 +1252,40 @@
     pressP();
     ok(!printed.length && /Nothing to print/.test(popup()), 'an empty text is not printed');
 
+    // --- the C grammar in the editor ---
+    q('button[data-cmd="new:c"]').click();
+    await sleep(60);
+    ok(/^untitled-\d+\.c$/.test(q('.tab.active').textContent.replace(/[\u00d7\u25cf\s]/g, '')) && q('#st-lang').textContent === 'C', 'New File offers C (' + q('.tab.active').textContent + ')');
+    amiss.length = 0;
+    type('');
+    matches("^(a '(' ')' '\"' b)", 16);
+    matches("^(a 1'000 (b) '\\'' )", 18);
+    matches('^(a "b\n) c', 6);
+    matches('^(a // ) \\\n) \n)', 13);
+    matches("^(a 'b\n) c", 6);
+    verdict('brackets of C are matched without its characters and strings, which end with the line');
+    const grab = (s, want) => { place(s); key(ta(), '[', { ctrlKey: true, shiftKey: true, code: 'BracketLeft' }); const have = ta().value.slice(ta().selectionStart, ta().selectionEnd); if (have !== want) amiss.push(s + ' -> ' + have); };
+    grab('x = "a\\t^b (c" "d"', '"a\\t^b (c"'.replace('^', ''));
+    grab('x = L"a^b"', 'L"ab"');
+    grab('x = "a^b\ny = "c"', '');
+    grab('x = "a\\\nb^c" "d"', '"a\\\nbc"');
+    grab('/* a "^b */ c', '/* a "b */');
+    verdict('strings and comments of C are selected');
+    const leads = (s, line) => { place(s); key(ta(), '.', { ctrlKey: true, code: 'Period' }); const at = ta().value.slice(0, ta().selectionStart).split('\n').length; if (at !== line) amiss.push(s + ' -> line ' + at); };
+    leads('int f(int a);\nenum { RED, GREEN };\nint f(int a) {\n  return a;\n}\nint g(void) { return ^f(GREEN); }', 3);
+    leads('int f(int a);\nenum { RED, GREEN };\nint f(int a) {\n  return a;\n}\nint g(void) { return f(^GREEN); }', 2);
+    leads('#define N 3\nstruct s {\n  int a;\n};\nint g(struct ^s *p) { return N; }', 2);
+    leads('int g(void) {\n  return ^h();\n}\nstatic int h(void)\n{\n}', 4);
+    verdict('Go to Definition finds functions, constants and types of C');
+    goes(comment, 'a\n  <b>', 'a\n  // <b>');
+    goes(wrap, 'a <b> c', 'a /* <b> */ c');
+    verdict('comments of C are inserted');
+    ta().value = '';
+    type('');
+    ctrl('w');
+    await sleep(60);
+    if (dialogs()) await answer("Don't Save");
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();
@@ -1961,9 +1995,13 @@
     ok(/of 3/.test(count()), 'whole words in Plain Text (' + count() + ')');
     await pick('language', 'lang:scheme');
     ok(await until(() => /2/.test(count()), 2000), 'in Scheme only whole symbols (' + count() + ')');
-    await sleep(100);
-    const conf = (await api('config')).settings;
-    ok(conf.findWord === 'true' && conf.findCase === 'false' && conf.findMarkAll === 'true', 'the options are remembered');
+    let conf, optsKept = false;
+    for (let i = 0; i < 30 && !optsKept; i++) {
+      await sleep(100);
+      conf = (await api('config')).settings;
+      optsKept = conf.findWord === 'true' && conf.findCase === 'false' && conf.findMarkAll === 'true';
+    }
+    ok(optsKept, 'the options are remembered (' + [conf.findWord, conf.findCase, conf.findMarkAll] + ')');
     alt('w');
     ctrl('n');
     await sleep(150);

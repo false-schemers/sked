@@ -235,6 +235,60 @@ for (const [text, names] of [['(define ((curry a) b) a)', 'curry'], ['(define-va
   if (!good) failures++;
   console.log((good ? 'ok   ' : 'FAIL ') + 'definitions in ' + text);
 }
+// --- grammars/c.json ---
+const cGrammar = new Grammar(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'grammars', 'c.json'), 'utf8')));
+function checkC(desc, good, details) {
+  checks++;
+  if (!good) failures++;
+  console.log((good ? 'ok   ' : 'FAIL ') + 'C: ' + desc + (good ? '' : ': ' + JSON.stringify(details)));
+}
+const cScope = (text, part) => (cGrammar.tokenizeFlat(text).find(t => t.text === part) || {}).scope;
+for (const [scope, list] of Object.entries({
+  'constant.numeric.integer.c': '0 7 42 1u 1UL 1ull 1LLU 017 0xFFul 0b1010 1\'000\'000 0xAB\'CDu 5i64 0x4UI64 3wb',
+  'constant.numeric.float.c': '1. .5 1.5f 1e10 1.e-3L .5E+2 0x1p3 0x1.8p-2f 0x.8P1 1.0f16 1.5dd',
+  'invalid.illegal.number.c': '08 0xG 1.2.3 0b12 12ab 1..2 0x1.8 1e',
+  'constant.character.c': "'a' '\\n' '\\'' '\"' '(' L'x' u8'a' '\\x41' 'ab'",
+  'keyword.control.c': 'if else for while do switch case default break continue goto return',
+  'keyword.other.c': 'static inline restrict struct union enum typedef volatile sizeof _Generic _Static_assert constexpr typeof',
+  'keyword.type.c': 'int unsigned _Bool _Complex double void bool _BitInt',
+  'keyword.type.library.c': 'size_t uint8_t int_fast16_t FILE va_list',
+  'constant.language.c': 'NULL __func__ __LINE__ __VA_ARGS__ nullptr',
+  'variable.other.c': 'x _y a1 L u8 ifx int8 caf\u00e9'
+})) {
+  const wrong = list.split(' ').filter(s => cScope('  = ' + s + ' ;', s) !== scope);
+  checkC(scope, !wrong.length, wrong.map(s => [s, cGrammar.tokenizeFlat('  = ' + s + ' ;')]));
+}
+for (const [text, names] of [
+    ['int main(void) {', 'main'], ['static const char *in_dir(const char *name)', 'in_dir'], ['int f(int a);', ''],
+    ['int f(int /* x */ a);', ''], ['static int f(int a, // more;', 'f'], ['int f(void) { return 1; }', 'f'],
+    ['main (int argc, char **argv)', 'main'], ['main(argc, argv)', 'main'], ['foo(1);', ''], ['ASSERT(x)', ''],
+    ['return f(x)', ''], ['else if (x) {', ''], ['  int g(int a) {', ''], ['static int (*table[2])(void) = {', ''],
+    ['__declspec(dllexport) int f(int a) {', 'f'], ['struct node *find(struct node *n) {', 'find'],
+    ['#define MAX(a, b) ((a) > (b))', 'MAX'], ['#  define X', 'X'], ['  #define bool int', 'bool'], ['#undef X', ''],
+    ['struct point {', 'point'], ['typedef struct point', 'point'], ['struct point;', ''], ['  struct point p;', ''],
+    ['typedef unsigned int uint;', 'uint'], ['typedef int (*cmp_fn)(int, int);', 'cmp_fn'], ['typedef int fn(int);', 'fn'],
+    ['typedef BOOL (WINAPI *set_fn)(HANDLE);', 'set_fn'], ['typedef int vec[3];', 'vec'], ['} node_t, *node_p;', 'node_t node_p'],
+    ['static int count = 0;', 'count'], ['int a, b[2];', 'a'], ['extern int count;', ''], ['static const char *const names[] = {', 'names'],
+    ['enum color { RED, GREEN = 2, BLUE };', 'color RED GREEN BLUE'], ['enum color\n{\n  RED, /* r */\n  GREEN = 1 << 2\n};\nint x;', 'color RED GREEN x'],
+    ['typedef enum { A, B } ab;', 'A B ab'], ['enum color c = RED;', 'c'], ['enum color\nf(void)\n{', 'color f'],
+    ['// int f(void) {', ''], ['/*\nint f(void) {\n*/', ''], ['"\\\nint f(void) {"', '']]) {
+  const got = cGrammar.tokenizeFlat(text).filter(t => /newdef/.test(t.scope)).map(t => t.text).join(' ');
+  checkC('definitions in ' + JSON.stringify(text), got === names, got);
+}
+const cOpen = text => cGrammar.tokenizeLine(text, null).state.stack.length;
+checkC('a string without an end ends with its line', !cOpen('"abc') && cOpen('"abc\\') === 1 && !cOpen('"'), 0);
+checkC('and one that goes on, in the next', cGrammar.tokenizeFlat('"a\\\nb" c').some(t => t.line === 2 && t.text === 'b' && /^string/.test(t.scope)) &&
+       cScope('"a\\\n\nc', 'c') === 'variable.other.c', cGrammar.tokenizeFlat('"a\\\nb" c'));
+checkC('line comments, too', !cOpen('//') && !cOpen('// a') && cOpen('// a \\') === 1, 0);
+checkC('/* */ is not nested', cScope('/* /* */ x', 'x') === 'variable.other.c', 0);
+checkC('no comments in strings', cScope('"/*" x "//" y', 'y') === 'variable.other.c', 0);
+checkC('escapes and formats', cScope('"a\\tb"', '\\t') === 'constant.character.escape.c' && cScope('"a%-5.2fb"', '%-5.2f') === 'constant.character.escape.format.c' &&
+       cScope('"a\\qb"', '\\q') === 'invalid.illegal.escape.c' && !cScope('"100% sure"', '% s'), 0);
+checkC('directives', cScope('#include <a/*b.h>', '<a/*b.h>') === 'string.quoted.other.include.c' && cScope(' # ifdef X', '# ifdef') === 'keyword.control.directive.c' &&
+       cScope('#if defined(X)', 'defined') === 'keyword.control.directive.c' && cScope("#error don't \"x", " don't \"x") === 'string.unquoted.c', 0);
+checkC('files', cGrammar.matchesExtension('A.C') && cGrammar.matchesExtension('x.h') && !cGrammar.matchesExtension('x.cc') && !cGrammar.matchesExtension('x.scm'), 0);
+checkC('comment markers and words', cGrammar.lineComment() === '//' && cGrammar.wordChars() === '' && cGrammar.comments().quotes === '"\'' && !cGrammar.comments().bars, cGrammar.comments());
+
 checkBlocks('none in a language without them', { patterns: [{ begin: '"', end: '"', name: 'string.x' }] }, '');
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
