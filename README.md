@@ -281,8 +281,9 @@ Sked and pack it into `sked-<version>.tar.gz` or `sked-<version>.zip`. The
 version number comes from the file `VERSION`; change it there for a new
 release.
 
-A package needs no installation: unpack it anywhere, and start `sked` or
-`sked.exe` inside the `sked-<version>` folder. It contains the program, `ui/`,
+A package needs no installation: unpack it anywhere, and start the
+`sked` or `sked.exe` in the `sked-<version>` folder. Keep the folder together: the
+program needs the files next to it. It contains the program, `ui/`,
 `grammars/`, `themes/`, the documentation and the licenses. Settings stay in
 your home directory (see below), so a newer version unpacked next to an older
 one uses the same settings. A web browser must be present. A package runs on
@@ -291,8 +292,9 @@ C library at least as new.
 
 ### Running
 
-Run from the repository root (the app serves `ui/index.html` and discovers
-`grammars/` and `themes/` from the working directory):
+Sked can be started from any directory, also by "Open with", a shortcut or a
+link: it finds `ui/`, `grammars/` and `themes/` next to its program. Names of files
+to open may be relative to the current directory:
 
 ```sh
 ./sked                  # starts without a document

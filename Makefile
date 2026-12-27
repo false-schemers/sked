@@ -68,7 +68,7 @@ all: $(TARGET)
 
 $(TARGET): src/main.c src/config.c src/config.h src/utf8file.h $(WEBUI_LIB) | check-webui
 	$(CC) $(CFLAGS) -I$(WEBUI_INC) -o $@ src/main.c src/config.c $(WEBUI_LIB) $(LDFLAGS)
-	@echo "Built ./$(TARGET) — run it from the repository root: ./$(TARGET) [files...]"
+	@echo "Built ./$(TARGET) — run it: ./$(TARGET) [files...]"
 
 check-webui:
 	@if [ ! -f "$(WEBUI_INC)/webui.h" ]; then \
@@ -89,7 +89,7 @@ test:
 	$(CC) $(CFLAGS) -I$(WEBUI_SRC)/include -o $(BUILDDIR)/native-test test/native-test.c src/config.c
 	./$(BUILDDIR)/native-test $(BUILDDIR)
 
-# A folder that runs from anywhere: unpack, cd into it, ./sked
+# A folder that runs from anywhere: unpack it and start the sked in it
 # (tr: the working copy may have Windows line endings)
 VERSION := $(shell tr -d ' \r\n' < VERSION)
 PACKAGE := sked-$(VERSION)

@@ -266,6 +266,38 @@ int main(int argc, char **argv) {
         free(full);
     }
 
+    /* --- started in another directory --- */
+    {
+        char *args[] = { "sked", "a b.txt", NULL };
+        char *before = absolute_path("a b.txt"), *here, dir[PATH_MAX * 3], want[PATH_MAX * 3 + 8];
+#ifdef _WIN32
+        wchar_t was[PATH_MAX];
+        const char *sep = "\\";
+        GetCurrentDirectoryW(PATH_MAX, was);
+#else
+        char was[PATH_MAX];
+        const char *sep = "/";
+        if (!getcwd(was, sizeof was)) was[0] = '\0';
+#endif
+        g_argc = 2;
+        g_argv = args;
+        ok(enter_own_folder(), "Sked goes to the folder of its program");
+        here = absolute_path("x");
+        exe_dir_utf8(dir, sizeof dir);
+        snprintf(want, sizeof want, "%s%sx", dir, sep);
+        ok(here && dir[0] && strcmp(here, want) == 0, "and is there");
+        ok(before && strcmp(before, args[1]) == 0 && strcmp(before, want) != 0, "files to open are still those where it was started");
+        free(args[1]);
+        free(before);
+        free(here);
+        g_argc = 0;
+#ifdef _WIN32
+        SetCurrentDirectoryW(was);
+#else
+        ok(chdir(was) == 0, "(back again)");
+#endif
+    }
+
     /* --- noticing that a file changed --- */
     {
         char before[STAMP_MAX];

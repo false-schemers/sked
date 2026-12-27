@@ -39,10 +39,10 @@
  * (vendor/webui/, a slightly patched snapshot of WebUI 2.4.2, MIT), so
  * both builds work fully offline.
  *
- * Sked is served from the repository root: the UI lives in ui/, and the
- * grammars/ and themes/ extension folders sit at the top level. Run
- * `./sked [files...]` from the repository root (the directory that
- * contains ui/, grammars/ and themes/).
+ * Sked is served from the folder its program is in, wherever it is started
+ * from: the UI lives in ui/ there, next to the grammars/ and themes/ extension
+ * folders. In the repository, that is the root. The current directory matters
+ * only for relative names among the files to open: sked [files...]
  */
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS /* fopen/sprintf/... are fine C99 here */
@@ -80,6 +80,9 @@
 #include <fcntl.h> /* open: /dev/null as stdin of run commands */
 #include <time.h> /* clock_gettime/nanosleep: run command timeout */
 #include <limits.h> /* PATH_MAX, for realpath */
+#ifdef __APPLE__
+#include <mach-o/dyld.h> /* _NSGetExecutablePath */
+#endif
 #endif
 
 #ifndef PATH_MAX
@@ -639,7 +642,7 @@ static void cb_list_dir(webui_event_t *e) {
 
 /* The config file lives in the user's home directory: ~/.skedrc, or
  * %USERPROFILE%\.skedrc on Windows. If the home directory cannot be
- * determined, fall back to the working directory. */
+ * determined, fall back to the folder of the program. */
 static void config_store_path(char *buf, size_t size) {
 #ifdef _WIN32
     /* The profile path may contain non-ASCII characters: fetch it wide
@@ -666,6 +669,22 @@ static void config_store_path(char *buf, size_t size) {
 #endif
     snprintf(buf, size, ".skedrc");
 }
+
+#ifndef _WIN32
+/* The full path of our own program; 0 if that cannot be found out. */
+static int own_path(char out[PATH_MAX]) {
+#ifdef __APPLE__
+    char raw[PATH_MAX];
+    uint32_t size = sizeof raw;
+    return _NSGetExecutablePath(raw, &size) == 0 && realpath(raw, out) != NULL;
+#else
+    ssize_t n = readlink("/proc/self/exe", out, PATH_MAX - 1);
+    if (n <= 0) return 0;
+    out[n] = '\0';
+    return 1;
+#endif
+}
+#endif
 
 /* Path of a legacy sked-recent.txt next to the executable (previous
  * releases kept the MRU list there); "" when it cannot be determined. */
@@ -1122,9 +1141,7 @@ static int move_start(const char *file) {
     int fd[2], status;
     long child = 0;
     pid_t pid;
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n > 0) exe[n] = '\0';
-    else snprintf(exe, sizeof exe, "%s", g_argv && g_argv[0] ? g_argv[0] : "");
+    if (!own_path(exe)) snprintf(exe, sizeof exe, "%s", g_argv && g_argv[0] ? g_argv[0] : "");
     if (pipe(fd) != 0) return 0;
     pid = fork();
     if (pid == 0) {
@@ -1254,11 +1271,11 @@ static void exe_dir_utf8(char *buf, size_t size) {
             if (u > 0) buf[u] = '\0'; else buf[0] = '\0';
         }
     }
-#elif defined(__linux__)
+#else
     {
         char exe[PATH_MAX];
-        ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-        if (n > 0 && (size_t)n < sizeof exe) {
+        if (own_path(exe)) {
+            size_t n = strlen(exe);
             while (n > 0 && exe[n - 1] != '/') n--;
             while (n > 0 && exe[n - 1] == '/') n--;
             exe[n] = '\0';
@@ -1837,8 +1854,6 @@ static void cb_startup_files(webui_event_t *e) {
     free(out);
 }
 
-/* ---------------- main ---------------- */
-
 /* ---------------- show a file in the file manager ---------------- */
 
 #ifdef _WIN32
@@ -2051,6 +2066,32 @@ static void cb_show_in_folder(webui_event_t *e) {
     else webui_return_string(e, show_in_folder(path) ? "ok" : "failed");
 }
 
+/* ---------------- main ---------------- */
+
+/* Sked's own files are next to its program, whatever the current directory
+ * is, so go there: WebUI serves the UI from the current directory. The files
+ * to open are meant relative to where Sked was started, so they get their full
+ * paths first. Returns 0 if the folder cannot be found or entered. */
+static int enter_own_folder(void) {
+    char dir[PATH_MAX * 3 + 2];
+    int i;
+    for (i = 1; i < g_argc; i++) {
+        char *full = g_argv[i] ? absolute_path(g_argv[i]) : NULL;
+        if (full) g_argv[i] = full;
+    }
+    exe_dir_utf8(dir, sizeof dir - 2);
+    if (!dir[0]) return 0;
+#ifdef _WIN32
+    {
+        wchar_t wdir[PATH_MAX];
+        strcat(dir, "\\"); /* C: alone is not the root of the drive */
+        return utf8_to_wide(dir, wdir, PATH_MAX) && SetCurrentDirectoryW(wdir);
+    }
+#else
+    return chdir(dir) == 0;
+#endif
+}
+
 int main(int argc, char **argv) {
     size_t win;
     g_argc = argc;
@@ -2064,6 +2105,7 @@ int main(int argc, char **argv) {
 #endif
 
     moved_args();
+    if (!enter_own_folder()) fprintf(stderr, "sked: cannot enter the folder of the program\n");
     win = webui_new_window();
     webui_set_size(win, 900, 650);
     /* (webui_set_minimum_size exists only in WebUI >= 2.5; skipped so this
@@ -2117,7 +2159,7 @@ int main(int argc, char **argv) {
     webui_bind(win, "ui_ready", cb_ui_ready);
     webui_bind(win, "show_in_folder", cb_show_in_folder);
 
-    /* Served from the current working directory (the repository root):
+    /* Served from the current directory, which is that of the program now:
        the UI page is ui/index.html; grammars/ and themes/ (the extension
        mechanism) are one level up, reachable via relative URLs. */
 #ifdef _WIN32

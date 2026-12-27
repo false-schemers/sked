@@ -69,7 +69,6 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Set aside
 
-- Line commands: move up/down, duplicate, delete, join
 - Current line highlight
 - Reorder tabs by dragging; move a tab to a separate window by dragging it out
 - Auto-close brackets and quotes
