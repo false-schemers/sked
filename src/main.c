@@ -24,6 +24,7 @@
  *   moved_claim()              -> what move_out got, "" (normal start), "null" (gone)
  *   moved_done()               -> "true"/"false": the tab is ours now / not any more
  *   ui_ready(title)            -> ""  (the page is complete: show the window)
+ *   show_in_folder(path)       -> "ok", "gone" (no such file) or "failed"
  *
  * Settings and the recent-files list are kept by config.c in a single
  * human-editable file, ~/.skedrc (on Windows %USERPROFILE%\.skedrc):
@@ -46,8 +47,8 @@
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS /* fopen/sprintf/... are fine C99 here */
 #endif
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L /* popen/pclose/dirent under -std=c99 */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700 /* POSIX 2008 and realpath under -std=c99 */
 #endif
 
 #include <stdio.h>
@@ -65,6 +66,8 @@
 #include <commdlg.h>
 #include <shellapi.h> /* CommandLineToArgvW */
 #include <shlobj.h> /* ITaskbarList */
+#include <exdisp.h> /* IShellWindows: the open folder windows */
+#include <servprov.h>
 #include <wchar.h>
 #include <process.h> /* _getpid: per-instance recovery file names */
 #else
@@ -76,6 +79,7 @@
 #include <errno.h>
 #include <fcntl.h> /* open: /dev/null as stdin of run commands */
 #include <time.h> /* clock_gettime/nanosleep: run command timeout */
+#include <limits.h> /* PATH_MAX, for realpath */
 #endif
 
 #ifndef PATH_MAX
@@ -1835,6 +1839,218 @@ static void cb_startup_files(webui_event_t *e) {
 
 /* ---------------- main ---------------- */
 
+/* ---------------- show a file in the file manager ---------------- */
+
+#ifdef _WIN32
+/* The shell's name for a file, or NULL. Free it with ILFree(). */
+static LPITEMIDLIST folder_item(const char *path) {
+    wchar_t wpath[PATH_MAX], full[PATH_MAX];
+    LPITEMIDLIST item = NULL;
+    DWORD n;
+    if (!utf8_to_wide(path, wpath, PATH_MAX)) return NULL;
+    n = GetFullPathNameW(wpath, PATH_MAX, full, NULL); /* the shell wants backslashes */
+    if (n == 0 || n >= PATH_MAX) return NULL;
+    return SUCCEEDED(SHParseDisplayName(full, NULL, &item, 0, NULL)) ? item : NULL;
+}
+
+/* The folder a window (or tab) of Explorer shows, or NULL; and the item in it
+ * that has the focus, or NULL. Free both with ILFree(). */
+static LPITEMIDLIST folder_shown(IDispatch *window, LPITEMIDLIST *focused) {
+    IServiceProvider *services = NULL;
+    IShellBrowser *browser = NULL;
+    IShellView *view = NULL;
+    IFolderView *folder_view = NULL;
+    IPersistFolder2 *folder = NULL;
+    LPITEMIDLIST shown = NULL, child = NULL;
+    int index = -1;
+    *focused = NULL;
+    if (SUCCEEDED(window->lpVtbl->QueryInterface(window, &IID_IServiceProvider, (void **)&services))) {
+        if (SUCCEEDED(services->lpVtbl->QueryService(services, &SID_STopLevelBrowser, &IID_IShellBrowser, (void **)&browser))) {
+            if (SUCCEEDED(browser->lpVtbl->QueryActiveShellView(browser, &view)) && view) {
+                if (SUCCEEDED(view->lpVtbl->QueryInterface(view, &IID_IFolderView, (void **)&folder_view))) {
+                    if (SUCCEEDED(folder_view->lpVtbl->GetFolder(folder_view, &IID_IPersistFolder2, (void **)&folder))) {
+                        if (FAILED(folder->lpVtbl->GetCurFolder(folder, &shown))) shown = NULL;
+                        folder->lpVtbl->Release(folder);
+                    }
+                    if (shown && folder_view->lpVtbl->GetFocusedItem(folder_view, &index) == S_OK && index >= 0 &&
+                        SUCCEEDED(folder_view->lpVtbl->Item(folder_view, index, &child)) && child) {
+                        *focused = ILCombine(shown, child);
+                        CoTaskMemFree(child);
+                    }
+                    folder_view->lpVtbl->Release(folder_view);
+                }
+                view->lpVtbl->Release(view);
+            }
+            browser->lpVtbl->Release(browser);
+        }
+        services->lpVtbl->Release(services);
+    }
+    return shown;
+}
+
+/* The shell can have several names for one folder (by way of "Documents", or
+ * of the drive), so the paths are compared, too. */
+static int same_item(LPCITEMIDLIST a, LPCITEMIDLIST b) {
+    wchar_t pa[PATH_MAX], pb[PATH_MAX];
+    if (ILIsEqual(a, b)) return 1;
+    return SHGetPathFromIDListEx(a, pa, PATH_MAX, GPFIDL_DEFAULT) &&
+           SHGetPathFromIDListEx(b, pb, PATH_MAX, GPFIDL_DEFAULT) && pa[0] && _wcsicmp(pa, pb) == 0;
+}
+
+/* The window of Explorer that shows a folder, or NULL. There can be several:
+ * with a file, only one where this file has the focus will do. */
+static HWND folder_window(LPCITEMIDLIST folder, LPCITEMIDLIST file) {
+    IShellWindows *all = NULL;
+    HWND found = NULL;
+    long i, count = 0;
+    if (FAILED(CoCreateInstance(&CLSID_ShellWindows, NULL, CLSCTX_ALL, &IID_IShellWindows, (void **)&all))) return NULL;
+    all->lpVtbl->get_Count(all, &count);
+    for (i = 0; i < count && !found; i++) {
+        VARIANT index;
+        IDispatch *window = NULL;
+        IWebBrowser2 *web = NULL;
+        LPITEMIDLIST shown, focused;
+        memset(&index, 0, sizeof index);
+        index.vt = VT_I4;
+        index.lVal = i;
+        if (all->lpVtbl->Item(all, index, &window) != S_OK || !window) continue;
+        shown = folder_shown(window, &focused);
+        if (shown) {
+            if (same_item(shown, folder) && (!file || (focused && same_item(focused, file))) &&
+                SUCCEEDED(window->lpVtbl->QueryInterface(window, &IID_IWebBrowser2, (void **)&web))) {
+                SHANDLE_PTR handle = 0;
+                if (SUCCEEDED(web->lpVtbl->get_HWND(web, &handle))) found = (HWND)handle;
+                web->lpVtbl->Release(web);
+            }
+            ILFree(shown);
+            if (focused) ILFree(focused);
+        }
+        window->lpVtbl->Release(window);
+    }
+    all->lpVtbl->Release(all);
+    return found;
+}
+
+/* Put a window of another program in front of all others. Windows allows that
+ * only to the program the user works with, which is the browser, not us: so we
+ * join its input for a moment. If even that is refused, the window is at least
+ * lifted above the others, without the keyboard focus. */
+static int window_to_front(HWND hwnd) {
+    HWND front = GetForegroundWindow();
+    DWORD us = GetCurrentThreadId(), them = front ? GetWindowThreadProcessId(front, NULL) : 0;
+    int joined;
+    if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
+    if (front == hwnd) return 1;
+    joined = them && them != us && !IsHungAppWindow(front) && AttachThreadInput(us, them, TRUE);
+    BringWindowToTop(hwnd);
+    SetForegroundWindow(hwnd);
+    if (joined) AttachThreadInput(us, them, FALSE);
+    if (GetForegroundWindow() == hwnd) return 1;
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    return 0;
+}
+
+/* Explorer opens the folder, or takes the window that shows it already, and
+ * selects the file. It leaves the window behind all others, though. */
+static int show_in_folder(const char *path) {
+    int com = SUCCEEDED(CoInitialize(NULL)), good = 0;
+    LPITEMIDLIST item = folder_item(path);
+    if (item) {
+        good = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, NULL, 0));
+        if (good) {
+            LPITEMIDLIST folder = ILClone(item);
+            HWND hwnd = NULL;
+            int i;
+            if (folder) ILRemoveLastID(folder);
+            /* the window comes a little later, and the selection after that; a
+             * hidden file never gets selected */
+            for (i = 0; folder && i < 80 && !hwnd; i++) {
+                if (i) wait_pumping(NULL, 50);
+                hwnd = folder_window(folder, i < 40 ? item : NULL);
+            }
+            if (hwnd) window_to_front(hwnd);
+            if (folder) ILFree(folder);
+        }
+        ILFree(item);
+    }
+    if (com) CoUninitialize();
+    return good;
+}
+#else
+/* path as a file: URI. Everything but the plainest characters is escaped;
+ * dbus-send, for one, takes a comma for the end of an array element. */
+static int file_uri(const char *path, char *out, size_t size) {
+    size_t n = (size_t)snprintf(out, size, "file://");
+    for (; *path; path++) {
+        unsigned char c = (unsigned char)*path;
+        if (n + 4 > size) return 0;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("/-._~", c)) out[n++] = (char)c;
+        else n += (size_t)snprintf(out + n, size - n, "%%%02X", c);
+    }
+    out[n] = '\0';
+    return 1;
+}
+
+/* Run a program without a shell, its output thrown away. With detach it is
+ * left running; the result tells only whether it was started. */
+static int run_quiet(char *const argv[], int detach) {
+    int status = 0;
+    pid_t pid = fork();
+    if (pid < 0) return 0;
+    if (pid == 0) {
+        int i, null = open("/dev/null", O_RDWR);
+        setsid();
+        for (i = 0; i < 3; i++) if (null >= 0) dup2(null, i);
+        for (i = 3; i < 4096; i++) close(i); /* our sockets */
+        if (detach) {
+            pid = fork();
+            if (pid != 0) _exit(pid < 0);
+        }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) return 0;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static int show_in_folder(const char *path) {
+    char full[PATH_MAX];
+    if (!realpath(path, full)) return 0;
+#ifdef __APPLE__
+    {
+        char *argv[] = { "open", "-R", full, NULL };
+        return run_quiet(argv, 0);
+    }
+#else
+    {
+        /* the file manager of the desktop selects the file; if there is none
+         * that can, at least the folder opens */
+        char uri[PATH_MAX * 3 + 16], item[PATH_MAX * 3 + 32], *slash;
+        char *select[] = { "dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.FileManager1",
+                           "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems", item, "string:", NULL };
+        char *find[] = { "sh", "-c", "command -v xdg-open", NULL };
+        char *folder[] = { "xdg-open", uri, NULL };
+        if (!file_uri(full, uri, sizeof uri)) return 0;
+        snprintf(item, sizeof item, "array:string:%s", uri);
+        if (run_quiet(select, 0)) return 1;
+        slash = strrchr(uri, '/');
+        if (slash) slash[slash == uri + 7] = '\0'; /* "/" itself stays */
+        return run_quiet(find, 0) && run_quiet(folder, 1);
+    }
+#endif
+}
+#endif
+
+static void cb_show_in_folder(webui_event_t *e) {
+    const char *path = webui_get_string_at(e, 0);
+    char stamp[STAMP_MAX];
+    file_stamp(path, stamp);
+    if (!path || !*path) webui_return_string(e, "failed");
+    else if (!stamp[0]) webui_return_string(e, "gone");
+    else webui_return_string(e, show_in_folder(path) ? "ok" : "failed");
+}
+
 int main(int argc, char **argv) {
     size_t win;
     g_argc = argc;
@@ -1899,6 +2115,7 @@ int main(int argc, char **argv) {
     webui_bind(win, "moved_claim", cb_moved_claim);
     webui_bind(win, "moved_done", cb_moved_done);
     webui_bind(win, "ui_ready", cb_ui_ready);
+    webui_bind(win, "show_in_folder", cb_show_in_folder);
 
     /* Served from the current working directory (the repository root):
        the UI page is ui/index.html; grammars/ and themes/ (the extension

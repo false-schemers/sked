@@ -51,6 +51,8 @@ Sked is a portable text editor prototype:
   next start is empty.
 - **File → Save All** saves every document with unsaved changes and asks for a
   file name where there is none yet.
+- **Show in Folder** (right-click a tab) opens the folder of the file in Explorer
+  or the file manager of the desktop, with the file selected.
 - **Move Tab to Separate Window** (right-click a tab) opens another Sked window
   with this tab as it is: unsaved text, undo history, selection, language and
   encoding included. The old window lets go of it only after the new one has it.

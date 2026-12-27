@@ -581,6 +581,12 @@
     updateStatus();
   }
 
+  async function showInFolder(tab) {
+    var result = await Bridge.showInFolder(tab.path);
+    if (result === 'gone') tell(tab.path + ' does not exist any more');
+    else if (result !== 'ok') tell('Could not open the folder of ' + tab.path);
+  }
+
   async function copyText(text, message) {
     try {
       await navigator.clipboard.writeText(text);
@@ -673,7 +679,8 @@
             { label: 'Move Tab to Separate Window', disabled: tabs.length < 2, run: function () { moveTabOut(tab); } },
             null,
             { label: 'Copy Full Path', disabled: !tab.path, run: function () { copyText(tab.path); } },
-            { label: 'Copy File Name', run: function () { copyText(tab.title); } }
+            { label: 'Copy File Name', run: function () { copyText(tab.title); } },
+            { label: 'Show in Folder', disabled: !tab.path || !Bridge.isNative(), run: function () { showInFolder(tab); } }
           ]);
         });
         bar.insertBefore(el, newBtn);

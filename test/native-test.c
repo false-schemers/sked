@@ -285,6 +285,44 @@ int main(int argc, char **argv) {
         ok(strcmp(call(cb_file_stamp, "", NULL, NULL, NULL), "?") == 0, "without a path nothing is claimed");
     }
 
+    /* --- show in folder (without opening one on Windows) --- */
+    ok(strcmp(call(cb_show_in_folder, in_dir("nowhere.txt"), NULL, NULL, NULL), "gone") == 0, "a missing file is not shown in its folder");
+    ok(strcmp(call(cb_show_in_folder, "", NULL, NULL, NULL), "failed") == 0, "nor nothing at all");
+    put(in_dir("a, b.txt"), "one");
+#ifdef _WIN32
+    {
+        LPITEMIDLIST item;
+        wchar_t back[MAX_PATH], want[PATH_MAX], full[PATH_MAX];
+        int com = SUCCEEDED(CoInitialize(NULL));
+        item = folder_item(in_dir("a, b.txt"));
+        utf8_to_wide(in_dir("a, b.txt"), want, PATH_MAX);
+        GetFullPathNameW(want, PATH_MAX, full, NULL);
+        ok(item && SHGetPathFromIDListW(item, back) && _wcsicmp(back, full) == 0, "the shell finds a file with a comma, a space and non-ASCII in its path");
+        if (item) ILFree(item);
+        ok(!folder_item(in_dir("nowhere.txt")), "but not a missing one");
+        if (com) CoUninitialize();
+    }
+#elif !defined(__APPLE__)
+    {
+        char uri[PATH_MAX * 3], path[PATH_MAX * 4];
+        const char *old = getenv("PATH");
+        ok(file_uri("/a b,c/\xC3\xA9%.txt", uri, sizeof uri) && strcmp(uri, "file:///a%20b%2Cc/%C3%A9%25.txt") == 0, "a path becomes a URI");
+        /* a dbus-send of our own notes what it gets */
+        put(in_dir("dbus-send"), "#!/bin/sh\necho \"$6\" > \"$HOME/asked\"\n");
+        chmod(in_dir("dbus-send"), 0700);
+        snprintf(path, sizeof path, "%s:%s", g_dir, old ? old : "");
+        setenv("PATH", path, 1);
+        r = call(cb_show_in_folder, in_dir("a, b.txt"), NULL, NULL, NULL);
+        ok(strcmp(r, "ok") == 0 && exists(in_dir("asked")), "the file manager is asked to show the file");
+        file_uri(in_dir("a, b.txt"), uri, sizeof uri);
+        snprintf(path, sizeof path, "array:string:%s\n", uri);
+        ok(holds(in_dir("asked"), path), "by its URI");
+        remove_utf8(in_dir("dbus-send"));
+        remove_utf8(in_dir("asked"));
+    }
+#endif
+    remove_utf8(in_dir("a, b.txt"));
+
     /* --- run commands (the temp path contains a space) --- */
     r = call(cb_run_filter, COPY_CMD, "abc", "0", "20");
     ok(strstr(r, "\"code\":0") && strstr(r, "\"YWJj\""), "a run command works with a space in the temp path");

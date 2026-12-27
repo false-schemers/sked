@@ -27,7 +27,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
   first, for Paste and Indent
 - [x] Paste and Indent (Ctrl+Shift+V): the pasted block keeps its shape, starting at the caret
   (instead of auto-indent)
-- [ ] Right-click a tab: Show in Folder
+- [x] Right-click a tab: Show in Folder
 - [x] Tab stops for tabs in the text (`Tabs` in the status bar), separate from indentation
 - [x] Ctrl+Left, Ctrl+Right, Ctrl+Backspace, Ctrl+Delete use the words of the language, as the
   search does
@@ -82,5 +82,4 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Order
 
-1. Show in Folder
-2. C99
+1. C99

@@ -195,7 +195,7 @@
     let copied = '';
     Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async s => { copied = s; } } });
     ok(q('.tab.active').title === 'test/latin1.txt', 'the tooltip of a tab shows the full path');
-    ok(!context(q('.tab.active')) && items().join() === 'CloseCtrl+W,Close Others-,Move Tab to Separate Window-,Copy Full Path,Copy File Name',
+    ok(!context(q('.tab.active')) && items().join() === 'CloseCtrl+W,Close Others-,Move Tab to Separate Window-,Copy Full Path,Copy File Name,Show in Folder-',
        'a tab has its own right-click menu');
     await choose('Copy Full Path');
     const full = copied;
@@ -1311,6 +1311,27 @@
     await sleep(60);
     await activate();
     ok(disk['a.txt'].text === 'mine' && !unsaved('a.txt') && !dialogs(), 'saving is no change by another program');
+
+    // --- right-click a tab: Show in Folder ---
+    const shownIn = [], isNative = w.Bridge.isNative;
+    let folderSays = 'ok';
+    w.Bridge.isNative = () => true;
+    w.Bridge.showInFolder = async p => { shownIn.push(p); return folderSays; };
+    context(tabNamed('b.txt'));
+    await choose('Show in Folder');
+    ok(shownIn.join() === 'b.txt' && q('#popup').hidden, 'Show in Folder is for the tab that was clicked');
+    folderSays = 'gone';
+    context(tabNamed('b.txt'));
+    await choose('Show in Folder');
+    ok(/b.txt does not exist any more/.test(q('#popup').textContent) && !q('#popup').hidden, 'and tells if the file is gone');
+    ctrl('n');
+    context(q('.tab.active'));
+    ok(items().pop() === 'Show in Folder-', 'it is disabled in a tab without a file');
+    key(w, 'Escape');
+    ctrl('w');
+    await sleep(40);
+    w.Bridge.isNative = isNative;
+    await show('a.txt');
 
     // --- File > Reopen with Encoding ---
     const putRaw = (name, list) => { put(name, ''); disk[name].raw = new w.Uint8Array(list); };

@@ -508,6 +508,13 @@
     return btoa(bin);
   }
 
+  // The file manager opens the folder of a file. Resolves to 'ok', 'gone' (there
+  // is no such file any more) or 'failed'. Only the app can do this.
+  async function showInFolder(path) {
+    if (mode !== 'webui') return 'failed';
+    try { return await callNative('show_in_folder', path) || 'failed'; } catch (e) { return 'failed'; }
+  }
+
   global.Bridge = {
     init: init,
     mode: function () { return mode; },
@@ -516,6 +523,7 @@
     openFile: openFile,
     saveFile: saveFile,
     fileStamp: fileStamp,
+    showInFolder: showInFolder,
     startupFiles: startupFiles,
     uiReady: uiReady,
     recentFiles: recentFiles,
