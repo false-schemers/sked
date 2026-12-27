@@ -20,6 +20,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Dialog buttons that say what they do: Save / Discard / Cancel instead of OK / Cancel
 - [x] Go menu: Go to Line, Matching Bracket and Matching Quote moved there from Edit
 - [ ] Open all dropped files (now only the first one)
+- [x] File > Revert Tab to Saved: back to the text in the file, after asking; clears Undo, and
+  keeps Redo if that text is among the undo steps
 - [x] Copy Indented (Ctrl+Shift+C): takes the column of the selection off the lines after the
   first, for Paste and Indent
 - [x] Paste and Indent (Ctrl+Shift+V): the pasted block keeps its shape, starting at the caret

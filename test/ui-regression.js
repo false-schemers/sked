@@ -1262,6 +1262,77 @@
     await activate();
     ok(disk['a.txt'].text === 'mine' && !unsaved('a.txt') && !dialogs(), 'saving is no change by another program');
 
+    // --- File > Revert Tab to Saved ---
+    const revert = () => menu('file', 'revert');
+    ok(qa('.menu[data-menu=file] [data-cmd]').map(b => b.dataset.cmd).join().indexOf('close,revert,') > 0, 'Revert Tab to Saved follows Close Tab');
+    const says = () => { const m = /Redo will (not )?be available/.exec(q('.sked-dialog').textContent); return m ? (m[1] ? 'no redo' : 'redo') : '?'; };
+    const popupSays = s => !q('#popup').hidden && q('#popup').textContent.indexOf(s) === 0;
+    // two steps after the saved text
+    type('mine, unsaved'); // at once after saving
+    await sleep(650); // typing without a pause is one step
+    type('mine, unsaved words');
+    ta().setSelectionRange(2, 2);
+    await revert();
+    ok(dialogs() === 1 && says() === 'redo' && d.activeElement === button('Cancel'), 'it asks first, says that Redo will be available, and suggests to cancel');
+    key(d.activeElement, 'Escape');
+    await sleep(60);
+    ok(!dialogs() && ta().value === 'mine, unsaved words' && unsaved('a.txt'), 'cancelled, it changes nothing');
+    await revert();
+    await answer('Revert');
+    ok(ta().value === 'mine' && !unsaved('a.txt') && ta().selectionStart === 2, 'reverted, the saved text is back');
+    ctrl('z');
+    ok(ta().value === 'mine' && popupSays('Nothing to undo'), 'there is nothing to undo');
+    ctrl('y');
+    const redone = ta().value;
+    ctrl('y');
+    ok(redone === 'mine, unsaved' && ta().value === 'mine, unsaved words' && unsaved('a.txt'), 'Redo brings the changes back one by one');
+    ctrl('z'); ctrl('z');
+    ok(ta().value === 'mine' && !unsaved('a.txt'), 'and undo goes back to the saved text');
+    await revert();
+    ok(says() === 'redo', 'without unsaved changes it looks at the steps ahead');
+    await answer('Cancel');
+    type('mine!');
+    put('a.txt', 'mine from disk');
+    await revert();
+    ok(says() === 'no redo' && /unsaved changes will be lost/.test(q('.sked-dialog').textContent),
+       'it says that Redo will not be available if another program has changed the file');
+    w.dispatchEvent(new w.Event('focus')); // the window is activated while it asks
+    await answer('Revert');
+    await sleep(60);
+    ok(ta().value === 'mine from disk' && !unsaved('a.txt') && !dialogs(), 'it reads the file again, and nothing else asks about that change');
+    ctrl('y');
+    const noRedo = popupSays('Nothing to redo');
+    ctrl('z');
+    ok(noRedo && popupSays('Nothing to undo') && ta().value === 'mine from disk', 'then the whole history is cleared');
+    await revert();
+    ok(says() === 'no redo' && !/unsaved/.test(q('.sked-dialog').textContent), 'with nothing changed there is no Redo either');
+    await answer('Cancel');
+    type('typed');
+    await revert();
+    const first1 = says();
+    put('a.txt', 'written while it asks');
+    await answer('Revert');
+    ok(first1 === 'redo' && dialogs() === 1 && says() === 'no redo' && ta().value === 'typed', 'if the file changes while it asks, it asks again');
+    await answer('Revert');
+    ok(ta().value === 'written while it asks' && !dialogs(), 'and shows the latest text');
+    type('typed');
+    const itsFile = disk['a.txt'];
+    delete disk['a.txt'];
+    await revert();
+    ok(!dialogs() && ta().value === 'typed' && popupSays('Could not read a.txt'), 'a file that cannot be read changes nothing');
+    disk['a.txt'] = itsFile;
+    ctrl('n');
+    q('.menu[data-menu=file] > button').click();
+    await sleep(100);
+    ok(q('[data-cmd=revert]').disabled, 'it is disabled in a tab without a file');
+    key(w, 'Escape');
+    ctrl('w');
+    await sleep(60);
+    await show('a.txt');
+    type('mine');
+    ctrl('s');
+    await sleep(60);
+
     // --- File > Save All ---
     const saveAll = async () => { await menu('file', 'saveall'); await sleep(60); };
     await saveAll();

@@ -2196,6 +2196,7 @@
       saveAs = choice === 'as';
     }
     var text = tab.textarea.value;
+    tab.undoLastType = null; // the saved text stays an undo step of its own, see revertTab
     var bytes = encodeText(text, tab.encoding, tab.eol, tab.bom);
     if (!bytes) {
       var utf8 = await showConfirm('"' + tab.title + '" contains characters that ' + tab.encoding +
@@ -2430,6 +2431,61 @@
     updateStatus();
     ta.scrollTop = top;
     ta.scrollLeft = left;
+  }
+
+  // The undo step nearest to the current one with this text, those before it
+  // first; or -1
+  function undoStepWith(tab, text) {
+    var steps = tab.undoStack, i;
+    for (i = tab.undoPos; i >= 0; i--) if (steps[i].text === text) return i;
+    for (i = tab.undoPos + 1; i < steps.length; i++) if (steps[i].text === text) return i;
+    return -1;
+  }
+
+  // File > Revert Tab to Saved: the text as it is in the file now. There is
+  // nothing to undo then; but if the undo history went through that text, the
+  // steps after it can be redone.
+  async function revertTab(tab) {
+    if (!tab.path && !tab.handle) { tell('This tab has no file yet'); return; }
+    var hold = !diskCheck.running; // no question about a file that is just being read
+    if (hold) diskCheck.running = true;
+    try {
+      for (;;) {
+        var f = null;
+        try {
+          if (tab.path) f = await Bridge.openByPath(tab.path);
+          else f = { bytes: new Uint8Array(await (await tab.handle.getFile()).arrayBuffer()), stamp: null };
+        } catch (e) { /* unreadable */ }
+        if (tabs.indexOf(tab) === -1 || modalOpen()) return; // closed or asked about meanwhile
+        if (!f) { tell('Could not read ' + (tab.path || tab.title) + ' — nothing was changed'); return; }
+        var dec = decodeBytes(f.bytes), step = undoStepWith(tab, dec.text);
+        var redoable = step !== -1 && step < tab.undoStack.length - 1;
+        if (!await skedDialog({
+          title: 'Revert Tab to Saved',
+          message: 'Go back to the text of "' + tabLabel(tab) + '" in its file?\n\n' +
+                   (redoable ? 'Redo will be available afterwards, for the changes made after that text.'
+                             : 'Redo will not be available afterwards' + (tab.dirty ? ': the unsaved changes will be lost.' : '.')) +
+                   '\nThe Undo history will be cleared.',
+          buttons: [{ label: 'Cancel', value: false, primary: true }, { label: 'Revert', value: true }]
+        })) return;
+        // written while it asked: what it said may be wrong by now
+        if (!tab.path || !f.stamp) break;
+        var now = await Bridge.fileStamp(tab.path);
+        if (now === null || now === f.stamp) break;
+      }
+      if (tabs.indexOf(tab) === -1) return;
+      var steps = redoable ? tab.undoStack.slice(step) : null;
+      tab.stamp = f.stamp === undefined ? null : f.stamp;
+      reloadTab(tab, dec);
+      initUndo(tab);
+      if (steps) tab.undoStack = tab.undoStack.concat(steps.slice(1));
+      setMessage('Reverted to the saved file' + openNote(dec));
+    } finally {
+      if (hold) {
+        diskCheck.running = false;
+        if (diskCheck.again) setTimeout(checkDisk, 0);
+      }
+    }
   }
 
   /* ================= moving a tab to a separate window ================= */
@@ -3455,6 +3511,7 @@
     file: function (menu) {
       buildNewMenu();
       buildRecentMenu();
+      menu.querySelector('[data-cmd=revert]').disabled = !activeTab || !activeTab.path && !activeTab.handle;
       menu.querySelector('[data-cmd=saveall]').disabled = !tabs.some(function (t) { return t.dirty; });
     },
     selection: function (menu) {
@@ -4366,6 +4423,7 @@
       case 'saveas': doSave(tab, true); break;
       case 'saveall': cmdSaveAll(); break;
       case 'close': closeTab(tab); break;
+      case 'revert': revertTab(tab); break;
       case 'undo': tab.textarea.focus(); undo(tab); break;
       case 'redo': tab.textarea.focus(); redo(tab); break;
       case 'selectmatch': selectToMatchingBracket(tab); break;

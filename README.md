@@ -54,6 +54,10 @@ Sked is a portable text editor prototype:
   all open files are compared with the disk. If some were changed or deleted,
   one dialog lists them: reload or keep each of them, or all at once. A reload
   can be undone (`Ctrl+Z`); a kept text counts as unsaved work.
+- **Revert Tab to Saved** (File menu) goes back to the text in the file and
+  clears the Undo history. If that text is one of the undo steps, the changes
+  made after it stay in Redo. It always asks first, and says whether Redo will
+  be available.
 - **Copy Indented** (`Ctrl+Shift+C`, Edit menu, right-click menu) copies the
   selection with the lines after the first moved left by the column where the
   selection starts, so that Paste and Indent gives the block the same shape at
