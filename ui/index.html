@@ -25,7 +25,8 @@
 })();
 </script>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="../themes/scheme-light.css" id="theme-link">
+<link rel="stylesheet" href="../themes/scheme-light.css" id="theme-link" media="screen">
+<link rel="stylesheet" href="../themes/scheme-light.css" id="print-theme-link" media="print">
 <link rel="icon" type="image/png" href="logo.png">
 </head>
 <body>
@@ -46,6 +47,9 @@
         <button data-cmd="save">Save <span class="shortcut">Ctrl+S</span></button>
         <button data-cmd="saveas">Save As… <span class="shortcut">Ctrl+Shift+S</span></button>
         <button data-cmd="saveall">Save All</button>
+        <div class="sep"></div>
+        <button data-cmd="print">Print… <span class="shortcut">Ctrl+P</span></button>
+        <button data-cmd="printselection">Print Selection… <span class="shortcut">Ctrl+Shift+P</span></button>
         <div class="sep"></div>
         <button data-cmd="close">Close Tab <span class="shortcut">Ctrl+W</span></button>
         <button data-cmd="revert">Revert Tab to Saved</button>

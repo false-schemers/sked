@@ -305,8 +305,10 @@
   }
 
   function applyTheme() {
+    var dark = /dark/i.test(settings.theme);
     document.getElementById('theme-link').href = rootUrl('themes/' + settings.theme);
-    document.body.classList.toggle('dark', /dark/i.test(settings.theme));
+    document.getElementById('print-theme-link').href = rootUrl('themes/' + (dark ? 'scheme-light.css' : settings.theme));
+    document.body.classList.toggle('dark', dark);
     document.body.classList.toggle('show-margin', settings.showRightMargin);
     document.documentElement.style.setProperty('--right-margin', settings.rightMargin);
   }
@@ -2433,6 +2435,94 @@
     ta.scrollLeft = left;
   }
 
+  /* ================= printing ================= */
+
+  // The browser prints #paper instead of the page (see @media print in
+  // style.css): a copy of the text that exists only while printing. There is
+  // one, too, if the printing was started from the browser's own menu.
+
+  function removePaper() {
+    ['paper', 'paper-style'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.remove();
+    });
+  }
+
+  // The part [from, to) of the text, with the numbers of its lines if the
+  // editor shows them. What precedes it in its first line leaves a gap.
+  function makePaper(tab, from, to) {
+    removePaper();
+    var text = tab.textarea.value, g = grammarForTab(tab), starts = lineStarts(text);
+    if (text.charAt(to - 1) === '\n' && to > from) to--; // not another, empty line
+    if (g && tab.hlText !== text) rehighlight(tab, false);
+    var colored = g && tab.hlText === text;
+    var first = lineAt(starts, from), last = lineAt(starts, to), html = '';
+    for (var i = first; i <= last; i++) {
+      var end = i + 1 < starts.length ? starts[i + 1] - 1 : text.length;
+      var line = text.slice(starts[i], end), cached = tab.lineCache[i];
+      var a = i === first ? from - starts[i] : 0, b = i === last ? to - starts[i] : line.length;
+      var part;
+      if (!colored) part = Highlight.escapeHtml(line.slice(a, b));
+      else if (a === 0 && b === line.length) part = cached.html;
+      else {
+        part = renderTokensHtml(line.slice(a, b), g.tokenizeLine(line, cached.stateIn).tokens.filter(function (t) {
+          return t.end > a && t.start < b;
+        }).map(function (t) {
+          return { start: Math.max(t.start, a) - a, end: Math.min(t.end, b) - a, scope: t.scope };
+        }));
+      }
+      html += '<div class="pl" data-n="' + (i + 1) + '">' +
+              (a ? '<span class="before">' + Highlight.escapeHtml(line.slice(0, a)) + '</span>' : '') + (part || ' ') + '</div>';
+    }
+    var paper = document.createElement('div');
+    paper.id = 'paper';
+    paper.className = settings.lineNumbers ? 'numbered' : '';
+    paper.style.setProperty('--number-width', String(last + 1).length + 'ch');
+    paper.innerHTML = html;
+    document.body.appendChild(paper);
+
+    var quoted = function (s) { // a CSS string
+      return '"' + s.replace(/["\\<\x00-\x1f]/g, function (c) { return '\\' + c.charCodeAt(0).toString(16) + ' '; }) + '"';
+    };
+    var whole = from === 0 && last === lineAt(starts, text.length - (text.slice(-1) === '\n' ? 1 : 0)) && to >= text.length - 1;
+    var style = document.createElement('style');
+    style.id = 'paper-style';
+    style.textContent = '@page { @top-left { content: ' + quoted(tab.title) + '; font: 9pt sans-serif; }' +
+      (whole ? '' : ' @top-right { content: ' + quoted(first === last ? 'line ' + (first + 1) : 'lines ' + (first + 1) + '–' + (last + 1)) +
+                    '; font: 9pt sans-serif; }') +
+      ' @bottom-center { content: "Page " counter(page) " of " counter(pages); font: 9pt sans-serif; } }';
+    document.head.appendChild(style);
+    document.title = tab.title; // the name offered for a PDF file
+  }
+
+  // File > Print, File > Print Selection
+  async function printTab(tab, selected) {
+    var ta = tab.textarea, text = ta.value;
+    var from = selected ? ta.selectionStart : 0, to = selected ? ta.selectionEnd : text.length;
+    if (from === to) { tell(selected ? 'Nothing is selected' : 'Nothing to print'); return; }
+    // about 60 lines of 90 characters fit on a page
+    var rows = text.slice(from, to).split('\n').reduce(function (n, line) { return n + Math.max(1, Math.ceil(line.length / 90)); }, 0);
+    if (rows > 6000 && !await skedDialog({
+      title: 'Print',
+      message: 'This will take about ' + Math.ceil(rows / 60) + ' pages, and preparing them can take a while.\nPrint them?',
+      buttons: [{ label: 'Cancel', value: false }, { label: 'Print…', value: true, primary: true }]
+    })) return;
+    if (tab !== activeTab || ta.value !== text) return;
+    makePaper(tab, from, to);
+    window.print(); // most browsers come back when their dialog is closed
+    ta.focus();
+  }
+
+  function initPrinting() {
+    window.addEventListener('beforeprint', function () {
+      if (activeTab && !document.getElementById('paper')) makePaper(activeTab, 0, activeTab.textarea.value.length);
+    });
+    window.addEventListener('afterprint', function () {
+      removePaper();
+      updateTitle();
+    });
+  }
+
   // The undo step nearest to the current one with this text, those before it
   // first; or -1
   function undoStepWith(tab, text) {
@@ -3511,6 +3601,9 @@
     file: function (menu) {
       buildNewMenu();
       buildRecentMenu();
+      menu.querySelector('[data-cmd=print]').disabled = !activeTab || !activeTab.textarea.value;
+      menu.querySelector('[data-cmd=printselection]').disabled =
+        !activeTab || activeTab.textarea.selectionStart === activeTab.textarea.selectionEnd;
       menu.querySelector('[data-cmd=revert]').disabled = !activeTab || !activeTab.path && !activeTab.handle;
       menu.querySelector('[data-cmd=saveall]').disabled = !tabs.some(function (t) { return t.dirty; });
     },
@@ -3554,6 +3647,7 @@
 
   function initMenus() {
     initPopup();
+    initPrinting();
     var bars = [document.getElementById('menubar'), document.getElementById('statusbar')];
     // Clicking menu buttons and items must NOT move focus out of the
     // editor: Chromium stops painting a textarea's ::selection the moment
@@ -4422,6 +4516,8 @@
       case 'save': doSave(tab, false); break;
       case 'saveas': doSave(tab, true); break;
       case 'saveall': cmdSaveAll(); break;
+      case 'print': printTab(tab, false); break;
+      case 'printselection': printTab(tab, true); break;
       case 'close': closeTab(tab); break;
       case 'revert': revertTab(tab); break;
       case 'undo': tab.textarea.focus(); undo(tab); break;
@@ -4534,6 +4630,10 @@
       else if (mod && (e.key === '.' || e.code === 'Period' && /[^\x00-\x7F]/.test(e.key))) {
         e.preventDefault();
         if (!e.repeat) runCommand('definition');
+      }
+      else if (mod && (e.key.toLowerCase() === 'p' || e.code === 'KeyP' && /[^\x00-\x7F]/.test(e.key))) {
+        e.preventDefault();
+        if (!e.repeat) runCommand(e.shiftKey ? 'printselection' : 'print');
       }
       else if (mod && e.shiftKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC' && /[^\x00-\x7F]/.test(e.key))) {
         e.preventDefault(); // the browser would open its developer tools

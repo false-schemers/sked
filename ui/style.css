@@ -457,3 +457,23 @@ body.dark .code-wrap textarea { caret-color: #fff; }
 .bracket-unmatched { background: #ffb9b9; outline: 1px solid #dc6f6f; border-radius: 2px; }
 body.dark .bracket-match { background: #264f78; outline-color: #3e7ab5; }
 body.dark .bracket-unmatched { background: #6e2f2f; outline-color: #b53e3e; }
+
+/* --- printing: only the copy of the text that makePaper() in app.js has made,
+   in the colors of a light theme (#print-theme-link) --- */
+#paper { display: none; }
+@page { margin: 18mm 14mm; }
+@media print {
+  html, body { display: block; height: auto; overflow: visible; background: none; color: #000; }
+  body > *:not(#paper) { display: none !important; }
+  #paper {
+    display: block; font: 10pt/1.25 var(--editor-font); tab-size: var(--tab-size, 8);
+    font-variant-ligatures: none; font-kerning: none;
+  }
+  #paper .pl { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #paper .before { visibility: hidden; }
+  #paper.numbered .pl { position: relative; padding-left: calc(var(--number-width) + 2ch); }
+  #paper.numbered .pl::before {
+    content: attr(data-n); position: absolute; left: 0; width: var(--number-width);
+    text-align: right; color: #888;
+  }
+}

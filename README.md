@@ -54,6 +54,12 @@ Sked is a portable text editor prototype:
   all open files are compared with the disk. If some were changed or deleted,
   one dialog lists them: reload or keep each of them, or all at once. A reload
   can be undone (`Ctrl+Z`); a kept text counts as unsaved work.
+- **Print** (`Ctrl+P`, File menu) opens the print dialog of the browser, which can
+  also make a PDF file. It prints the whole text as it is in the tab, in the
+  colors of the light theme, with line numbers if the editor shows them; long
+  lines are wrapped. **Print Selection** (`Ctrl+Shift+P`) prints only the
+  selected part, with its original line numbers. The file name and page numbers
+  need a recent browser; in others turn on headers and footers in the dialog.
 - **Revert Tab to Saved** (File menu) goes back to the text in the file and
   clears the Undo history. If that text is one of the undo steps, the changes
   made after it stay in Redo. It always asks first, and says whether Redo will
@@ -409,7 +415,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 
 ## Keyboard shortcuts
 
-`Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+Z/Y` undo/redo ·
+`Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+P` print · `Ctrl+Shift+P` print selection · `Ctrl+Z/Y` undo/redo ·
 `Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev (in the find bar also
 `Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line or line:column ·
 `Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
@@ -428,7 +434,7 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
   ~15 ms for 170 KB); coloring disables itself above 1 MB.
 - No incremental "tokenize only changed lines" cache in the UI yet, though the
   engine is line-based and ready for it (`tokenizeLine(line, state)`).
-- No print, no zoom, no drag-a-tab-to-reorder, no session restore.
+- No zoom, no drag-a-tab-to-reorder, no session restore.
 - Bracket highlighting is invisible in Plain Text mode (the highlight layer
   is off there); the matching and Ctrl+Shift+] still work.
 - In files above 1 MB with word wrap on, the find bar counts and selects

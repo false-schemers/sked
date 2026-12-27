@@ -1202,6 +1202,56 @@
     await sleep(10);
     ok(copied === 'kept' && /Nothing is selected/.test(popup()), 'without a selection the clipboard is left alone');
 
+    // --- Print, Print Selection ---
+    ctrl('n');
+    await pick('language', 'lang:scheme');
+    const printed = [];
+    w.print = () => {
+      w.dispatchEvent(new w.Event('beforeprint'));
+      printed.push({ lines: qa('#paper .pl').map(l => l.dataset.n + ' ' + l.textContent), html: q('#paper').innerHTML,
+                     numbered: q('#paper').className, style: q('#paper-style').textContent, title: d.title });
+      w.dispatchEvent(new w.Event('afterprint'));
+    };
+    type('(define (f x) ; <b>\n  "a\nb" x)\n');
+    const pressP = o => key(ta(), 'p', Object.assign({ ctrlKey: true, code: 'KeyP' }, o)).defaultPrevented;
+    ta().setSelectionRange(3, 3);
+    const keptP = pressP();
+    const page1 = printed.pop();
+    ok(keptP && page1.lines.join('|') === '1 (define (f x) ; <b>|2   "a|3 b" x)' && page1.numbered === 'numbered' && /tok-comment/.test(page1.html),
+       'Ctrl+P prints the whole text in color, with line numbers');
+    ok(/^untitled-/.test(page1.title) && !/Sked/.test(page1.title) && page1.style.indexOf('"' + page1.title + '"') > 0 && !/top-right/.test(page1.style),
+       'the file name is on the pages');
+    ok(!q('#paper') && !q('#paper-style') && /Sked$/.test(d.title) && d.activeElement === ta(), 'nothing of it is left afterwards');
+    ta().setSelectionRange(9, 27);
+    pressP({ key: 'P', shiftKey: true });
+    const page2 = printed.pop();
+    ok(page2.lines.join('|') === '1 (define (f x) ; <b>|2   "a|3 b"' && page2.html.indexOf('<span class="before">(define (</span>') > 0 &&
+       /tok-string[^>]*>b/.test(page2.html) && /lines 1–3/.test(page2.style), 'Ctrl+Shift+P prints the selection, in its place and colors ' + page2.lines.join('|'));
+    ta().setSelectionRange(20, 25);
+    await menu('file', 'printselection');
+    const page3 = printed.pop();
+    ok(page3.lines.join('|') === '2   "a' && /line 2"/.test(page3.style), 'a whole line selected with its end is one line (' + page3.lines.join('|') + ')');
+    ta().setSelectionRange(3, 3);
+    pressP({ key: 'P', shiftKey: true });
+    const noneSel = !printed.length && /Nothing is selected/.test(popup());
+    q('.menu[data-menu=file] > button').click();
+    await sleep(100);
+    ok(noneSel && q('[data-cmd=printselection]').disabled && !q('[data-cmd=print]').disabled &&
+       qa('.menu[data-menu=file] [data-cmd]').map(b => b.dataset.cmd).join().indexOf('saveall,print,printselection,close') > 0,
+       'without a selection only Print is enabled, after the Save commands');
+    key(w, 'Escape');
+    await pick('language', 'lang:plain');
+    type('a <b>\n'.repeat(6001));
+    pressP({ key: '\u0437' });
+    await sleep(50);
+    const askedP = !printed.length && /about 101 pages/.test(q('.sked-dialog').textContent);
+    button('Print…').click();
+    await sleep(100);
+    ok(askedP && printed.length === 1 && printed.pop().lines[6000] === '6001 a <b>', 'more than 100 pages are printed after asking, plain text, too');
+    type('');
+    pressP();
+    ok(!printed.length && /Nothing to print/.test(popup()), 'an empty text is not printed');
+
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');
     w = await env.launch();
