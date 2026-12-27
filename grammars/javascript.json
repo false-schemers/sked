@@ -13,6 +13,13 @@
  ],
  "textmate": true,
  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+ "aliases": [
+  "typescript",
+  "node",
+  "json",
+  "jsonc",
+  "json5"
+ ],
  "lineComment": "//",
  "quotes": "\"'",
  "indent": "braces",

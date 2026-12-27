@@ -23,6 +23,13 @@
   "source": "https://github.com/microsoft/TypeScript-TmLanguage",
   "license": "MIT",
   "keys": {
+   "aliases": [
+    "typescript",
+    "node",
+    "json",
+    "jsonc",
+    "json5"
+   ],
    "lineComment": "//",
    "quotes": "\"'",
    "indent": "braces",
@@ -202,6 +209,54 @@
    }
   }
  },
+ "css": {
+  "name": "CSS",
+  "extensions": [
+   "css"
+  ],
+  "source": "https://github.com/microsoft/vscode-css",
+  "license": "MIT",
+  "keys": {
+   "quotes": "\"'",
+   "indent": "braces",
+   "wordChars": "-"
+  },
+  "definitions": [
+   [
+    "variable.css",
+    "rule-list-innards"
+   ],
+   [
+    "variable.parameter.keyframe-list"
+   ]
+  ],
+  "scopes": [
+   [
+    "support.type.property-name",
+    "keyword.other"
+   ],
+   [
+    "meta.property-name",
+    "keyword.other"
+   ],
+   [
+    "entity.name.tag",
+    "variable.other"
+   ],
+   [
+    "keyword.other.unit",
+    "constant.numeric"
+   ],
+   [
+    "constant.other.color.rgb-value",
+    "constant.numeric"
+   ],
+   [
+    "punctuation.definition.constant",
+    "constant.numeric"
+   ]
+  ]
+ },
  "go": {
   "name": "Go",
   "extensions": [
@@ -210,6 +265,9 @@
   "source": "https://github.com/worlpaker/go-syntax",
   "license": "MIT",
   "keys": {
+   "aliases": [
+    "golang"
+   ],
    "lineComment": "//",
    "quotes": "\"'",
    "indent": "braces"
@@ -436,6 +494,11 @@
   "source": "https://github.com/qingpeng9802/vscode-common-lisp",
   "license": "MIT",
   "keys": {
+   "aliases": [
+    "common-lisp",
+    "elisp",
+    "emacs-lisp"
+   ],
    "lineComment": ";",
    "quotes": "",
    "indent": "lisp",
@@ -508,6 +571,10 @@
   "source": "https://github.com/textmate/standard-ml.tmbundle",
   "license": "permissive, see LICENSES.md",
   "keys": {
+   "aliases": [
+    "standard-ml",
+    "ml"
+   ],
    "quotes": "\"",
    "wordChars": "'",
    "indent": "lines",

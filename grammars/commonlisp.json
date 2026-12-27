@@ -9,6 +9,11 @@
  ],
  "textmate": true,
  "source": "https://github.com/qingpeng9802/vscode-common-lisp",
+ "aliases": [
+  "common-lisp",
+  "elisp",
+  "emacs-lisp"
+ ],
  "lineComment": ";",
  "quotes": "",
  "indent": "lisp",

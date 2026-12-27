@@ -1,12 +1,12 @@
 # Sked — a Notepad-like tabbed editor with syntax coloring
-### C99 + WebUI, zero other dependencies
+### C99 + WebUI, no other dependencies to install
 
 Sked is a portable text editor prototype:
 
 - **Notepad-style editing**: a **New File** submenu (File → New File) that
-  lists Text plus every loaded grammar — C, C++, Common Lisp, Go, Haskell,
-  Java, JavaScript, Python, Rust, Scan-11, Scheme (R7RS) and Standard ML out of
-  the box — and opens the new buffer with that language preselected and its
+  lists Text plus every loaded grammar — C, C++, Common Lisp, CSS, Go, Haskell,
+  HTML, Java, JavaScript, Markdown, Python, Rust, Scan-11, Scheme (R7RS) and
+  Standard ML out of the box — and opens the new buffer with that language preselected and its
   extension in the untitled name; open/save/save-as; Sked can also run with **no tabs at
   all** (it starts that way when no file is given: the empty editor area shows
   the logo with New File and Open File, and so it does after the last tab
@@ -99,8 +99,12 @@ Sked is a portable text editor prototype:
   `continue` and `pass`, and at column 0 after two empty lines. In Scan-11 it starts
   below the first item of the block, with or without braces, and at column 0 after an
   empty line outside of blocks; clauses with a `|` start below the `{`.
-  C++, Go, Java, JavaScript and Rust follow the rules of C, Common Lisp those of Scheme;
+  C++, CSS, Go, Java, JavaScript and Rust follow the rules of C, Common Lisp those of Scheme;
   Haskell and Standard ML get one indent more after `=`, `of`, `let` and the like.
+  In HTML a line starts where the one before does, one indent further if that ends
+  with the start tag of an element (not of `<html>`, `<head>` or `<body>`), or below
+  the first attribute inside a tag; `</` typed at the start of a line moves back below
+  the start tag. In Markdown it starts where the line before does.
   `Backspace` in this indentation goes back a whole level; blanks typed on top of it
   go one by one. A `}` typed at the start of a line moves back below its statement.
   `Shift+Enter` starts a line without indentation. Only the line of the caret
@@ -118,7 +122,7 @@ Sked is a portable text editor prototype:
   (`Ctrl+Shift+Alt+;`) takes the markers and these spaces away from the
   innermost comment around the caret or selection. Markers, and whether
   comments can be nested, come from the grammar. Nothing is inserted where the
-  result would not be one whole comment, and the status bar says why.
+  result would not be one whole comment, and a message says why.
 - **Line numbers**: a click selects the whole line, dragging selects several
   (and scrolls at the edges), `Shift`+click extends the selection to a line.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
@@ -159,7 +163,7 @@ Sked is a portable text editor prototype:
   `selectionTimeout` seconds. The two paths are put in quotes where needed. The output file must
   be valid UTF-8 without zero bytes and no larger than `selectionOutputLimit`
   bytes; a non-zero exit code, a missing output file or invalid output leaves
-  the selection untouched and the status bar says why. The replacement — by a
+  the selection untouched and a message says why. The replacement — by a
   transform or by a `run` command — is inserted as a single undo step and
   stays selected. The two default commands are written into `~/.skedrc` when it is
   created for the first time — nothing is hardwired: an empty or missing
@@ -181,6 +185,16 @@ Sked is a portable text editor prototype:
   double-click on a line number, or Go to This Line in the right-click menu, takes
   the editor to that line. Drag the border below the pane to resize it; × or the
   same command closes it. Each tab has its own pane, until the tab is closed.
+- **Preview**: View → Preview shows what a Markdown or HTML text looks like, in place of the
+  text, with your unsaved changes. The same command, `Esc` or × brings the text back, and so do
+  commands for the text, such as Find or Undo. The preview opens at the caret's paragraph; a double-click
+  goes to that place in the text. Images and styles are read from the folders beside
+  the file. Those from the internet are left out until you click Load images. Scripts and forms do
+  not work, and links only tell their address, except those within the page. Markdown
+  looks similar to GitHub: tables, task lists, alerts, footnotes, code in colors, in the light or
+  dark theme. The font size of the editor makes the preview larger or smaller, too.
+- **Open in Browser** (View menu) opens the saved HTML file in your default browser, scripts
+  and all. A message reminds you of unsaved changes, which are not in it.
 - **White space and non-ASCII characters**: View → White Space (`Ctrl+Alt+T`)
   shows spaces as dots and tabs as arrows; View → Non-ASCII Characters
   (`Ctrl+Alt+A`) draws a thin rectangle around everything that is not ASCII, also
@@ -249,6 +263,19 @@ Sked is a portable text editor prototype:
 - **Scan-11** (`grammars/scan11.json`, for `.s11`), the algebraic notation for Scheme:
   nested `{- -}` comments, Scheme data after `\`, and the names that `val`, `let`, `label`,
   `syntax`, `parameter` and `record` define.
+- **HTML** (`grammars/html.json`, for `.html`, `.htm` and `.xhtml`): scripts and styles in
+  it are JavaScript and CSS, and end at `</script>` and `</style>` whatever is open in
+  them. The block commands (`Ctrl+Shift+]`, `Ctrl+]`) work for elements with an end tag,
+  and Go to Definition goes from `#name` to `id="name"`.
+- **Markdown** (`grammars/markdown.json`, for `.md`, `.markdown`, `.mdown` and `.mkd`), with
+  what GitHub adds: tables, task lists, strikethrough, footnotes, alerts, bare addresses;
+  and front matter. Code blocks with the name, an alias or a file extension of a language
+  after the ` ``` ` have its colors. Go to Definition goes from `[text][name]`, `[name]` and
+  `[^1]` to the address or footnote.
+- **CSS** (`grammars/css.json`, for `.css`), also nested rules. Go to Definition finds
+  custom properties (`--name`) and `@keyframes`.
+- **Languages in others**: in a script, a style or a code block, Auto Indent and the comment
+  commands follow the language at the caret.
 - **C++, Common Lisp, Go, Haskell, Java, JavaScript, Rust, Standard ML**: colors, comment
   commands, brackets, Go to Definition and Auto Indent, with less care for details
   than the languages above. All but C++ are converted TextMate grammars, see
@@ -284,33 +311,35 @@ Sked is a portable text editor prototype:
   and strings.
 - **Portable**: a C99 + [WebUI](https://github.com/webui-dev/webui) shell uses
   the installed browser as its GUI. No Qt/GTK/Electron. The whole frontend
-  is dependency-free JS and also runs in any plain browser.
+  is plain JS, with one library for the Markdown preview, and also runs in any plain browser.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
+| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `open_in_browser`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
 | `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings + Open Recent list) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
 | `ui/logo.png` | The logo: About dialog and window icon. |
-| `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, reference pane, encodings, status bar. |
+| `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, reference pane, preview, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
 | `ui/indent.js` | The rules of Auto Indent, and where blocks without brackets start and end. |
+| `ui/preview.js` | The preview: Markdown with GitHub's additions, files beside the text, the frame without scripts. |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). Reads converted TextMate grammars by TextMate's own rules. |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `grammars/LICENSES.md` | Sources and licenses of the grammars converted from TextMate grammars. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
-| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `vendor/markdown-it/` | [markdown-it](https://github.com/markdown-it/markdown-it) 14.4.1 (MIT), unchanged. Loaded when a Markdown text is previewed for the first time. |
 | `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
-| `test/` | Tests of the coloring engine, grammars, search, Auto Indent, user interface and C code, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
+| `test/` | Tests of the coloring engine, grammars, search, Auto Indent, preview, user interface and C code, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
 
 ## Build (native app)
 
-**No downloads needed.** WebUI — the only dependency — is vendored as a source
+**No downloads needed.** WebUI, all the build depends on, is vendored as a source
 snapshot in `vendor/webui/`, and the build files compile it for you. All you
 need is a C compiler.
 
@@ -347,7 +376,7 @@ release.
 A package needs no installation: unpack it anywhere, and start the
 `sked` or `sked.exe` in the `sked-<version>` folder. Keep the folder together: the
 program needs the files next to it. It contains the program, `ui/`,
-`grammars/`, `themes/`, the documentation and the licenses. Settings stay in
+`grammars/`, `themes/`, `vendor/markdown-it/`, the documentation and the licenses. Settings stay in
 your home directory (see below), so a newer version unpacked next to an older
 one uses the same settings. A web browser must be present. A package runs on
 the kind of system it was built on: the same processor type and, on Linux, a
@@ -356,7 +385,7 @@ C library at least as new.
 ### Running
 
 Sked can be started from any directory, also by "Open with", a shortcut or a
-link: it finds `ui/`, `grammars/` and `themes/` next to its program. Names of files
+link: it finds `ui/`, `grammars/`, `themes/` and `vendor/` next to its program. Names of files
 to open may be relative to the current directory:
 
 ```sh
@@ -463,6 +492,7 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "indent": "braces",                 // optional: Auto Indent as in C; "lisp": as in Scheme; "lines": as in
                                       // Python and Scan-11, with more keys: see ui/indent.js
   "indentAlign": ["if", "or"],         // optional, with "lisp": what aligns with the first operand
+  "aliases": ["ml"],                  // optional: more names for code blocks in Markdown
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
   "repository": {
@@ -495,6 +525,14 @@ context-sensitive scopes (see `grammars/scheme.json`, which implements nested
 definition names, quoted/vector/box constant contexts, shared labels, all R7RS
 number forms, character literals, and pipe-quoted symbols).
 
+### Languages in others
+
+In a grammar with `"textmate": true`, a `begin`/`end` rule can have `"embed": "javascript"`,
+the id, name, alias or file extension of the language between them, or `"$1"` for what a
+group of `begin` matched, as in the code blocks of Markdown. That text is read by the
+other grammar, and nothing in it can hide the `end`. See `grammars/html.json` and
+`grammars/markdown.json`.
+
 ### TextMate grammars
 
 Most languages have a TextMate grammar already, for VS Code, Sublime Text or GitHub.
@@ -521,8 +559,9 @@ The tool is part of the source code, not of the packages.
 ```sh
 node test/run-tests.js     # 242 tokenizer/grammar checks, exits non-zero on failure
 node test/search-test.js   # 38 checks of the search engine
-node test/indent-test.js   # 94 checks of Auto Indent and blocks
-node test/textmate-test.js # 59 checks of converted grammars and the converter
+node test/indent-test.js   # 112 checks of Auto Indent and blocks
+node test/textmate-test.js # 86 checks of converted grammars and the converter
+node test/preview-test.js  # 31 checks of the preview: Markdown, addresses of files
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -542,7 +581,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
 `Ctrl+Shift+]` select to matching bracket, or a block · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket or other end of a block / string quote or `|`
-(press again to jump back) · `F5` insert time/date ·
+(press again to jump back) · `Esc` close the preview or the find bar · `F5` insert time/date ·
 `Ctrl+;`/`Ctrl+Shift+;` insert/remove line comment ·
 `Ctrl+Alt+;`/`Ctrl+Shift+Alt+;` insert/remove block comment ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·
@@ -564,6 +603,11 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 - Blocks without brackets are not highlighted at the caret, as brackets are.
 - No drag-a-tab-to-reorder.
 - The reference pane does not show the matches of the find bar.
+- Markdown is colored line by line: the text above `===` or `---` does not look like a
+  heading, bold text that goes on in the next line is a guess, and indented code is
+  recognized only after an empty line and outside of lists.
+- The preview shows no video, no sound and no other pages inside a page; Markdown has no
+  formulas, diagrams or `:emoji:` names. Print prints the text, not the preview.
 - Bracket highlighting is invisible in Plain Text mode (the highlight layer
   is off there); the matching and Ctrl+Shift+] still work.
 - In files above 1 MB with word wrap on, the find bar counts and selects
@@ -573,4 +617,5 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 ## License
 
 BSD 3-Clause — see [LICENSE](LICENSE). The grammars converted from TextMate grammars
-have licenses of their own, see [grammars/LICENSES.md](grammars/LICENSES.md).
+have licenses of their own, see [grammars/LICENSES.md](grammars/LICENSES.md), and so has markdown-it,
+see [vendor/markdown-it/LICENSE](vendor/markdown-it/LICENSE).

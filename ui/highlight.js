@@ -202,7 +202,7 @@
 
   // Where in a line with the given tokens the brackets of the code are, which
   // are those not in a string, comment, character or |symbol|.
-  var NO_CODE = /^(?:comment|string|constant\.character|variable\.other\.pipequoted|invalid)/;
+  var NO_CODE = /^(?:comment|string|markup\.(?:raw|list|link)|constant\.character|variable\.other\.pipequoted|invalid)/;
   function brackets(tokens) {
     var found = [];
     tokens.forEach(function (t) {
@@ -228,6 +228,38 @@
     }
     return this._lineComment;
   };
+
+  // The language with this id, name, alias or file extension, or null; only
+  // grammars in a Registry know others.
+  Grammar.prototype.language = function (name) {
+    return this.registry && name ? this.registry.byName(name) : null;
+  };
+
+  // Where a state is in a language inside another one, as JavaScript in HTML:
+  // {grammar, state, frame} of the innermost one, or of this grammar itself.
+  Grammar.prototype.at = function (state) {
+    var top = state && state.stack.length ? state.stack[state.stack.length - 1] : null;
+    return top && top.embed ? Object.assign({ frame: top }, top.embed.at(top.inner)) : { grammar: this, state: state };
+  };
+
+  // All rules a state is in, also those of languages inside, the innermost last.
+  function frames(state) {
+    return !state ? [] : state.stack.reduce(function (all, f) {
+      all.push(f);
+      return f.embed ? all.concat(frames(f.inner)) : all;
+    }, []);
+  }
+
+  function sameState(a, b) {
+    if (a === b) return true;
+    if (!a || !b || a.stack.length !== b.stack.length || !a.later !== !b.later) return false;
+    for (var i = 0; i < a.stack.length; i++) {
+      var x = a.stack[i], y = b.stack[i];
+      if (x.rule !== y.rule || x.end !== y.end || x.atEnd !== y.atEnd || x.embed !== y.embed ||
+          x.embed && !sameState(x.inner, y.inner)) return false;
+    }
+    return true;
+  }
 
   Grammar.prototype.expand = function (patterns, seen) {
     seen = seen || new Set();
@@ -420,6 +452,11 @@
   // "end" is what a group of "begin" matched; \G is where the last begin or the
   // text of the capture ended or started; and a rule that matches nothing again
   // and again ends the line.
+  // Not from TextMate: "embed" is the language between begin and end, $1 for
+  // what a group of begin matched. It is read by its own grammar, and nothing in
+  // it hides the end. "prefix" is what each line starts with that is not part
+  // of it, with the scope "prefixName". Without a grammar for it, the rule is like others. A rule with "first"
+  // matches only at the start of the text.
 
   var MAX_TEXTMATE_LINE = 10000;
 
@@ -459,20 +496,20 @@
     var stack = state && state.stack ? state.stack.slice() : [], tokens = [];
     if (line.length > MAX_TEXTMATE_LINE) { // such patterns could take forever
       pushToken(tokens, 0, line.length, stack.length ? stack[stack.length - 1].scope : '', line);
-      return { tokens: tokens, state: { stack: stack } };
+      return { tokens: tokens, state: { stack: stack, later: true } };
     }
     this.scanTextMate(line + '\n', 0, stack, function (start, end, scope) {
       pushToken(tokens, start, Math.min(end, line.length), scope, line);
-    }, marks, '');
+    }, marks, '', false, !state || !state.later);
     if (marks) [marks, marks.matches || []].forEach(function (list) {
       list.forEach(function (m) { m.start = Math.min(m.start, line.length); m.end = Math.min(m.end, line.length); });
     });
-    return { tokens: tokens, state: { stack: stack } };
+    return { tokens: tokens, state: { stack: stack, later: true } };
   };
 
   // Reads text, of which there is no more than one line, from pos on. push gets
   // the scopes, stack is changed. inner: for the text of a capture.
-  Grammar.prototype.scanTextMate = function (text, pos, stack, push, marks, scope, inner) {
+  Grammar.prototype.scanTextMate = function (text, pos, stack, push, marks, scope, inner, first) {
     var self = this, nexts = new Map(); // as in tokenizeLine()
     var since = []; // where in this line the rules on the stack began
     var anchor = inner || stack.length && stack[stack.length - 1].atEnd ? pos : -1;
@@ -502,8 +539,37 @@
       }
     }
 
+    // Reads text from offset from to offset to in the language of frame.
+    // Returns the frame for what follows; over: this language ends there.
+    function embedded(frame, from, to, over, push, marks) {
+      var prefix = from === 0 && frame.rule.prefix && new RegExp(frame.rule.prefix).exec(text.slice(0, to)), sub = marks && [];
+      if (prefix) push(0, from = prefix[0].length, frame.rule.prefixName || '');
+      var next = Object.assign({}, frame);
+      Object.defineProperty(next, 'anchor', { value: frame.anchor, enumerable: false });
+      if (from < to || !over && (!from || prefix)) { // not for the rest of the line with begin, if empty
+        if (marks && marks.matches) sub.matches = [];
+        var r = frame.embed.tokenizeLine(text.slice(from, to), frame.inner, sub);
+        r.tokens.forEach(function (t) { push(from + t.start, from + t.end, t.scope); });
+        next.inner = r.state;
+        if (marks) [[sub, marks], [sub.matches || [], marks.matches]].forEach(function (list) {
+          list[0].forEach(function (m) { list[1].push(Object.assign({}, m, { start: from + m.start, end: from + m.end })); });
+        });
+      }
+      if (over && marks) frames(next.inner).reverse().forEach(function (f) { // these end, too
+        marks.push({ rule: f.rule, open: false, start: to, end: to });
+      });
+      return next;
+    }
+
     while (pos <= text.length) {
-      var frame = top(), patterns = this.expand(frame ? frame.patterns : this.rootPatterns);
+      var frame = top();
+      if (frame && frame.embed) {
+        var until = searchTextMate(frame.rule, 'end', text, pos, anchor, frame.end);
+        frame = stack[stack.length - 1] = embedded(frame, pos, until ? until.index : text.length - 1, !!until, push, marks);
+        if (!until) { pos = text.length; break; }
+        pos = until.index;
+      }
+      var patterns = this.expand(frame ? frame.patterns : this.rootPatterns);
       var best = null, rule = null, end = null;
       if (frame && frame.rule.end != null) {
         end = searchTextMate(frame.rule, 'end', text, pos, anchor, frame.end);
@@ -512,7 +578,7 @@
       if (!next) nexts.set(patterns, next = []);
       for (var i = 0; i < patterns.length; i++) {
         var p = patterns[i], kind = p.begin != null ? 'begin' : 'match';
-        if (p[kind] == null) continue;
+        if (p[kind] == null || p.first && !(first && pos === 0)) continue;
         if (next[i] === undefined || next[i] < pos || hasAnchor(p, kind)) {
           var m = searchTextMate(p, kind, text, pos, anchor);
           next[i] = m ? m.index : Infinity;
@@ -559,6 +625,8 @@
             inside.end = rule.end.replace(/\\([1-9])/g, function (all, n) { return (found[n] || '').replace(/[-\\{}*+?|^$.,[\]()#\s]/g, '\\$&'); });
           }
           if (to === text.length && !inner) inside.atEnd = true;
+          var language = rule.embed && this.language(rule.embed.replace(/^\$(\d)$/, function (all, n) { return found[n] || ''; }));
+          if (language) { inside.embed = language; inside.inner = null; inside.patterns = []; }
           Object.defineProperty(inside, 'anchor', { value: anchor, enumerable: false });
           since[stack.length] = pos;
           stack.push(inside);
@@ -627,9 +695,9 @@
   // Render tokenized lines to HTML for the <pre> highlight layer.
   Grammar.prototype.renderHtml = function (text) {
     var lines = this.tokenize(text);
-    var htmlLines = [];
+    var htmlLines = [], source = text.split('\n');
     for (var i = 0; i < lines.length; i++) {
-      var line = text.split('\n')[i] || '';
+      var line = source[i] || '';
       var tokens = lines[i];
       var html = '';
       var pos = 0;
@@ -658,8 +726,20 @@
     this.grammars = [];
     this.byExtension = {};
   }
+  // By id, name, alias ("aliases" in the grammar file) or file extension.
+  Registry.prototype.byName = function (name) {
+    if (!this.names) {
+      var names = this.names = new Map();
+      var add = function (n, g) { n = String(n).toLowerCase().replace(/^\./, ''); if (!names.has(n)) names.set(n, g); };
+      this.grammars.forEach(function (g) { add(g.id, g); add(g.name, g); });
+      this.grammars.forEach(function (g) { (g.json.aliases || []).concat(g.extensions).forEach(function (n) { add(n, g); }); });
+    }
+    return this.names.get(String(name).toLowerCase().replace(/^\./, '')) || null;
+  };
   Registry.prototype.add = function (grammar) {
     this.grammars.push(grammar);
+    grammar.registry = this;
+    this.names = null;
     for (var i = 0; i < grammar.extensions.length; i++) {
       var ext = grammar.extensions[i].toLowerCase();
       if (ext.charAt(0) !== '.') ext = '.' + ext;
@@ -682,6 +762,8 @@
 
   var api = {
     brackets: brackets,
+    frames: frames,
+    sameState: sameState,
     Grammar: Grammar,
     Registry: Registry,
     scopeClasses: scopeClasses,

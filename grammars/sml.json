@@ -8,6 +8,10 @@
  ],
  "textmate": true,
  "source": "https://github.com/textmate/standard-ml.tmbundle",
+ "aliases": [
+  "standard-ml",
+  "ml"
+ ],
  "quotes": "\"",
  "wordChars": "'",
  "indent": "lines",

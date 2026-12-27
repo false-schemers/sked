@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
-const { Grammar, brackets } = require(path.join(root, 'ui', 'highlight.js'));
+const { Grammar, Registry, brackets, frames, sameState } = require(path.join(root, 'ui', 'highlight.js'));
 const { convert, regex, warnings } = require(path.join(root, 'tools', 'textmate.js'));
 
 let checks = 0, failures = 0;
@@ -73,7 +73,12 @@ const marks = (id, text) => {
   }).join(' / ');
 };
 const loaded = {};
-const load = id => loaded[id] || (loaded[id] = new Grammar(JSON.parse(fs.readFileSync(path.join(root, 'grammars', id + '.json'), 'utf8'))));
+const registry = new Registry(); // so that they know each other
+for (const f of JSON.parse(fs.readFileSync(path.join(root, 'grammars', 'index.json'), 'utf8'))) {
+  const g = registry.loadJson(JSON.parse(fs.readFileSync(path.join(root, 'grammars', f), 'utf8')));
+  loaded[g.id] = g;
+}
+const load = id => loaded[id];
 const real = (id, line) => brackets(load(id).tokenizeLine(line, null).tokens).map(i => line[i]).join('');
 
 eq('JavaScript', marks('javascript', 'function f(a) { return 1; } // x\nclass A { m() {} }\nconst g = () => typeof 2;'),
@@ -99,11 +104,51 @@ eq('C++', marks('cpp', 'template <typename T> class A : B {\nint A::get() const 
   'K:template K:typename K:class D:A / K:int D:get K:const / K:namespace D:n / K:auto D:x S:a)" b K:delete / K:using D:I K:int');
 eq('C++: numbers', marks('cpp', "1'000 0x1Fu 12_km 1.5f 3s"), "N:1'000 N:0x1Fu N:12_km N:1.5f !:3s");
 
-for (const [id, line, block] of [['javascript', '//', '/*'], ['java', '//', '/*'], ['go', '//', '/*'], ['rust', '//', '/*'], ['cpp', '//', '/*'], ['commonlisp', ';', '#|'], ['haskell', '--', '{-'], ['sml', '', '(*']]) {
+for (const [id, line, block] of [['javascript', '//', '/*'], ['java', '//', '/*'], ['go', '//', '/*'], ['rust', '//', '/*'], ['cpp', '//', '/*'], ['css', '', '/*'], ['commonlisp', ';', '#|'], ['haskell', '--', '{-'], ['sml', '', '(*']]) {
   const g = load(id);
   eq(g.name + ': comments', [g.lineComment(), g.blockComments().map(b => b.begin).join()], [line, block]);
   eq(g.name + ': what tools/textmate.json names is there', id === 'cpp' || g.json.source, id === 'cpp' || JSON.parse(fs.readFileSync(path.join(root, 'tools', 'textmate.json'), 'utf8'))[id].source);
 }
+// ---- documents, and languages in others ----
+const scopes = (id, text) => { // what has a color, as text:the first two parts of its scope
+  const g = load(id);
+  let state = null;
+  return text.split('\n').map(l => {
+    const r = g.tokenizeLine(l, state);
+    state = r.state;
+    return r.tokens.filter(t => t.scope).map(t => t.text + ':' + t.scope.split('.').slice(0, 2).join('.')).join('  ');
+  });
+};
+eq('CSS', marks('css', '/* { */ :root { --a: #fff }\na:hover { color: red; .b { margin: 1px } }'), 'C:/* { */ D:--a N:#fff / K:color K:margin N:1px');
+eq('HTML', marks('html', '<!-- <a> -->\n<div id="x" class=\'y\'>if &amp;</div>'), 'C:<!-- <a> --> / K:div D:x S:y X:&amp; K:div');
+eq('HTML: a script ends at </script>, whatever is open', marks('html', '<script>if (a) { // b </script><p>'), 'K:script K:if C:// b K:script K:p');
+eq('also in the next line', marks('html', '<SCRIPT type="module">\n/* a\n</SCRIPT> let'), 'K:SCRIPT S:module / C:/* a / K:SCRIPT');
+eq('other scripts are not read', marks('html', '<script type="text/x">let</script>'), 'K:script S:text/x K:script');
+eq('a style', marks('html', '<style>a { color: red }</style>'), 'K:style K:color K:style');
+const M = text => scopes('markdown', text);
+eq('Markdown: a heading, not #a', M('# A `b`\n#a'), ['# A :markup.heading  `b`:markup.raw', '']);
+eq('emphasis', M('**a** *b* __c__ _d_ ~~e~~ ***f***'), ['**a**:markup.bold  *b*:markup.italic  __c__:markup.bold  _d_:markup.italic  ~~e~~:markup.strikethrough  ***f***:markup.bold']);
+eq('none here', M('a_b_c 2 * 3 * 4 *.js **'), ['']);
+eq('over lines', M('a **b\nc** d'), ['**b:markup.bold', 'c**:markup.bold']);
+eq('but not beyond the paragraph', M('a **b\n\nc'), ['**b:markup.bold', '', '']);
+eq('code', M('``a`b`` `c'), ['``a`b``:markup.raw  `c:markup.raw']);
+eq('indented code only after an empty line', M('a\n    b\n\n    c'), ['', '', '', '    c:markup.raw']);
+eq('and not in a list', M('- a\n\n    b'), ['-:markup.list', '', '']);
+eq('fences', M('```js\nlet\n```\nlet'), ['```:markup.raw  js:keyword.other', 'let:keyword.other', '```:markup.raw', '']);
+eq('a longer fence', M('~~~~\n~~~\n~~~~~\n# a')[3], '# a:markup.heading');
+eq('nothing in the code hides the fence', M('```c\n/* a\n```\n# a')[3], '# a:markup.heading');
+eq('by alias, extension and name', ['typescript', '.PY', 'C++', 'nothing'].map(n => (registry.byName(n) || {}).id), ['javascript', 'python', 'cpp', undefined]);
+eq('quoted code', M('> ```c\n> int\nint'), ['>:markup.quote  ```:markup.raw  c:keyword.other', '> :markup.quote  int:keyword.type', '']);
+eq('front matter only at the start', [M('---\na: 1\n---\n# b')[3], M('\n---\na: 1')[2]], ['# b:markup.heading', '']);
+eq('definitions of links and footnotes', M('[a b]: http://c\n[^1]: x'), ['a b:support.function  http://c:markup.link', '^1:support.function']);
+eq('brackets', real('markdown', '1) a (b) `(` [c](d)'), '()[]()');
+const inScript = load('html').tokenizeLine('<script>/* a', null).state;
+eq('frames() goes into the language', frames(inScript).map(f => f.rule.name || f.rule.begin.slice(0, 2)), ['<(', '>', 'comment.block.javascript']);
+eq('sameState(), too', [sameState(inScript, load('html').tokenizeLine('<script>/* b', null).state), sameState(inScript, load('html').tokenizeLine('<script>a', null).state)], [true, false]);
+const m = [];
+load('html').tokenizeLine('</script>', inScript, m);
+eq('what is open in a script ends with it', m.map(x => x.open), [false, false, false]);
+
 eq('Scheme files', load('scheme').json.extensions, ['scm', 'ss', 'sls', 'sld', 'sf']);
 eq('grammars/index.json is complete', JSON.parse(fs.readFileSync(path.join(root, 'grammars', 'index.json'), 'utf8')),
   fs.readdirSync(path.join(root, 'grammars')).filter(f => /\.json$/.test(f) && f !== 'index.json').sort());

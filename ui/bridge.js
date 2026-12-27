@@ -530,6 +530,12 @@
     try { return await callNative('show_in_folder', path) || 'failed'; } catch (e) { return 'failed'; }
   }
 
+  // The default browser shows a file. Resolves like showInFolder().
+  async function openInBrowser(path) {
+    if (mode !== 'webui') return 'failed';
+    try { return await callNative('open_in_browser', path) || 'failed'; } catch (e) { return 'failed'; }
+  }
+
   global.Bridge = {
     init: init,
     mode: function () { return mode; },
@@ -539,6 +545,7 @@
     saveFile: saveFile,
     fileStamp: fileStamp,
     showInFolder: showInFolder,
+    openInBrowser: openInBrowser,
     startupFiles: startupFiles,
     uiReady: uiReady,
     recentFiles: recentFiles,

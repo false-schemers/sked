@@ -6,6 +6,7 @@
     "pyw",
     "pyi"
   ],
+  "aliases": ["python3"],
   "lineComment": "#",
   "quotes": "\"'",
   "indent": "lines",

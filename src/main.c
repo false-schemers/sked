@@ -25,6 +25,7 @@
  *   moved_done()               -> "true"/"false": the tab is ours now / not any more
  *   ui_ready(title)            -> ""  (the page is complete: show the window)
  *   show_in_folder(path)       -> "ok", "gone" (no such file) or "failed"
+ *   open_in_browser(path)      -> the same
  *
  * Settings and the recent-files list are kept by config.c in a single
  * human-editable file, ~/.skedrc (on Windows %USERPROFILE%\.skedrc):
@@ -66,6 +67,7 @@
 #include <commdlg.h>
 #include <shellapi.h> /* CommandLineToArgvW */
 #include <shlobj.h> /* ITaskbarList */
+#include <shlwapi.h> /* AssocQueryStringW */
 #include <exdisp.h> /* IShellWindows: the open folder windows */
 #include <servprov.h>
 #include <wchar.h>
@@ -1854,7 +1856,31 @@ static void cb_startup_files(webui_event_t *e) {
     free(out);
 }
 
-/* ---------------- show a file in the file manager ---------------- */
+/* ---------------- show a file in the file manager or the browser ---------------- */
+
+/* A full path as a file: URI. Everything but the plainest characters is
+ * escaped; dbus-send, for one, takes a comma for the end of an array element. */
+static int file_uri(const char *path, char *out, size_t size) {
+    size_t n = (size_t)snprintf(out, size, "file://");
+#ifdef _WIN32
+    /* C:\x is file:///C:/x, and \\server\x is file://server/x */
+    const char *start = path;
+    if (path[0] == '\\' && path[1] == '\\') path += 2;
+    else if (path[0] && path[1] == ':') out[n++] = '/';
+#endif
+    for (; *path; path++) {
+        unsigned char c = (unsigned char)*path;
+        if (n + 4 > size) return 0;
+#ifdef _WIN32
+        if (c == '\\') c = '/';
+        if (c == ':' && path == start + 1) { out[n++] = ':'; continue; }
+#endif
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("/-._~", c)) out[n++] = (char)c;
+        else n += (size_t)snprintf(out + n, size - n, "%%%02X", c);
+    }
+    out[n] = '\0';
+    return 1;
+}
 
 #ifdef _WIN32
 /* The shell's name for a file, or NULL. Free it with ILFree(). */
@@ -1993,20 +2019,6 @@ static int show_in_folder(const char *path) {
     return good;
 }
 #else
-/* path as a file: URI. Everything but the plainest characters is escaped;
- * dbus-send, for one, takes a comma for the end of an array element. */
-static int file_uri(const char *path, char *out, size_t size) {
-    size_t n = (size_t)snprintf(out, size, "file://");
-    for (; *path; path++) {
-        unsigned char c = (unsigned char)*path;
-        if (n + 4 > size) return 0;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("/-._~", c)) out[n++] = (char)c;
-        else n += (size_t)snprintf(out + n, size - n, "%%%02X", c);
-    }
-    out[n] = '\0';
-    return 1;
-}
-
 /* Run a program without a shell, its output thrown away. With detach it is
  * left running; the result tells only whether it was started. */
 static int run_quiet(char *const argv[], int detach) {
@@ -2056,6 +2068,64 @@ static int show_in_folder(const char *path) {
 #endif
 }
 #endif
+
+/* The program for web pages, not the one for .html files, which may be an
+ * editor. Where there is no telling them apart the system decides. */
+#ifdef _WIN32
+static int browser_path(wchar_t *exe, DWORD size) {
+    return SUCCEEDED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, L"http", L"open", exe, &size)) && exe[0] &&
+           GetFileAttributesW(exe) != INVALID_FILE_ATTRIBUTES;
+}
+
+static int open_in_browser(const char *path) {
+    wchar_t wpath[PATH_MAX], full[PATH_MAX], exe[PATH_MAX], wuri[PATH_MAX * 3 + 16];
+    char utf8[PATH_MAX * 3], uri[PATH_MAX * 3 + 16];
+    int com, good = 0;
+    HWND front = GetForegroundWindow();
+    DWORD n, us = GetCurrentThreadId(), them = front ? GetWindowThreadProcessId(front, NULL) : 0;
+    if (!utf8_to_wide(path, wpath, PATH_MAX)) return 0;
+    n = GetFullPathNameW(wpath, PATH_MAX, full, NULL);
+    if (n == 0 || n >= PATH_MAX) return 0;
+    if (!WideCharToMultiByte(CP_UTF8, 0, full, -1, utf8, sizeof utf8, NULL, NULL)) return 0;
+    if (!file_uri(utf8, uri, sizeof uri) || !utf8_to_wide(uri, wuri, PATH_MAX * 3 + 16)) return 0;
+    com = SUCCEEDED(CoInitialize(NULL));
+    /* the browser may come to the front only if we could */
+    if (them && them != us && AttachThreadInput(us, them, TRUE)) {
+        AllowSetForegroundWindow(ASFW_ANY);
+        AttachThreadInput(us, them, FALSE);
+    }
+    if (browser_path(exe, PATH_MAX)) good = (INT_PTR)ShellExecuteW(NULL, L"open", exe, wuri, NULL, SW_SHOWNORMAL) > 32;
+    if (!good) good = (INT_PTR)ShellExecuteW(NULL, L"open", wuri, NULL, NULL, SW_SHOWNORMAL) > 32;
+    if (com) CoUninitialize();
+    return good;
+}
+#else
+static int open_in_browser(const char *path) {
+    char full[PATH_MAX], uri[PATH_MAX * 3 + 16];
+    if (!realpath(path, full) || !file_uri(full, uri, sizeof uri)) return 0;
+#ifdef __APPLE__
+    {
+        char *argv[] = { "open", uri, NULL };
+        return run_quiet(argv, 0);
+    }
+#else
+    {
+        char *find[] = { "sh", "-c", "command -v xdg-open", NULL };
+        char *argv[] = { "xdg-open", uri, NULL };
+        return run_quiet(find, 0) && run_quiet(argv, 1);
+    }
+#endif
+}
+#endif
+
+static void cb_open_in_browser(webui_event_t *e) {
+    const char *path = webui_get_string_at(e, 0);
+    char stamp[STAMP_MAX];
+    file_stamp(path, stamp);
+    if (!path || !*path) webui_return_string(e, "failed");
+    else if (!stamp[0]) webui_return_string(e, "gone");
+    else webui_return_string(e, open_in_browser(path) ? "ok" : "failed");
+}
 
 static void cb_show_in_folder(webui_event_t *e) {
     const char *path = webui_get_string_at(e, 0);
@@ -2158,6 +2228,7 @@ int main(int argc, char **argv) {
     webui_bind(win, "moved_done", cb_moved_done);
     webui_bind(win, "ui_ready", cb_ui_ready);
     webui_bind(win, "show_in_folder", cb_show_in_folder);
+    webui_bind(win, "open_in_browser", cb_open_in_browser);
 
     /* Served from the current directory, which is that of the program now:
        the UI page is ui/index.html; grammars/ and themes/ (the extension

@@ -31,7 +31,7 @@ CFLAGS    = /nologo /O2 /W3
 # comdlg32: our native open/save dialogs in main.c
 # ole32, gdi32: the taskbar button and the screen resolution in main.c
 # ws2_32:   civetweb sockets (normally pulled in via pragma, listed to be safe)
-LIBS      = user32.lib Advapi32.lib Shell32.lib comdlg32.lib ole32.lib gdi32.lib ws2_32.lib
+LIBS      = user32.lib Advapi32.lib Shell32.lib comdlg32.lib ole32.lib shlwapi.lib gdi32.lib ws2_32.lib
 SUBSYSTEM = WINDOWS
 !IF "$(SUBSYSTEM)" == "WINDOWS"
 # GUI subsystem (no console window) + plain main() in src\main.c:
@@ -91,6 +91,7 @@ test: FORCE
 	node test\search-test.js
 	node test\indent-test.js
 	node test\textmate-test.js
+	node test\preview-test.js
 	@if not exist "$(BUILDDIR)" mkdir "$(BUILDDIR)"
 	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config-test.obj" /c test\config-test.c
 	$(CC) /nologo /O2 /W3 /Fo"$(BUILDDIR)\config.obj" /c src\config.c
@@ -127,6 +128,7 @@ package: sked.exe
 	@xcopy /e /i /q /y ui "$(PKG)\ui" >nul
 	@xcopy /e /i /q /y grammars "$(PKG)\grammars" >nul
 	@xcopy /e /i /q /y themes "$(PKG)\themes" >nul
+	@xcopy /e /i /q /y vendor\markdown-it "$(PKG)\vendor\markdown-it" >nul
 	@xcopy /e /i /q /y docs "$(PKG)\docs" >nul
 	@powershell -NoProfile -ExecutionPolicy Bypass -File tools\zip.ps1 "$(PKG)" "sked-$(VERSION).zip"
 	@$(RM_PKG) & exit 0

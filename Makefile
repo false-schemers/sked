@@ -85,6 +85,7 @@ test:
 	node test/search-test.js
 	node test/indent-test.js
 	node test/textmate-test.js
+	node test/preview-test.js
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) -o $(BUILDDIR)/config-test test/config-test.c src/config.c
 	./$(BUILDDIR)/config-test
@@ -107,6 +108,8 @@ package: $(TARGET)
 	rm -rf "$(BUILDDIR)/$(PACKAGE)" "$(PACKAGE).tar.gz"
 	mkdir -p "$(BUILDDIR)/$(PACKAGE)"
 	cp -R $(TARGET) ui grammars themes docs README.md LICENSE VERSION "$(BUILDDIR)/$(PACKAGE)/"
+	mkdir -p "$(BUILDDIR)/$(PACKAGE)/vendor"
+	cp -R vendor/markdown-it "$(BUILDDIR)/$(PACKAGE)/vendor/"
 	cp $(WEBUI_SRC)/LICENSE "$(BUILDDIR)/$(PACKAGE)/LICENSE-WebUI"
 	chmod -R u=rwX,go=rX "$(BUILDDIR)/$(PACKAGE)"
 	COPYFILE_DISABLE=1 tar $(TAR_OWNER) -czf "$(PACKAGE).tar.gz" -C "$(BUILDDIR)" "$(PACKAGE)"

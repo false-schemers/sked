@@ -8,6 +8,7 @@
     "sld",
     "sf"
   ],
+  "aliases": ["racket", "r7rs"],
   "lineComment": ";",
   "expressionComment": "#;",
   "indent": "lisp",

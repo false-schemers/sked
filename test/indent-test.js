@@ -8,8 +8,9 @@ const root = path.join(__dirname, '..');
 const Highlight = require(path.join(root, 'ui', 'highlight.js'));
 const Indent = require(path.join(root, 'ui', 'indent.js'));
 const grammars = {};
-for (const id of ['scheme', 'c', 'python', 'scan11']) {
-  grammars[id] = new Highlight.Grammar(JSON.parse(fs.readFileSync(path.join(root, 'grammars', id + '.json'), 'utf8')));
+const registry = new Highlight.Registry(); // so that they know each other
+for (const id of ['scheme', 'c', 'python', 'scan11', 'html', 'markdown', 'css', 'javascript']) {
+  grammars[id] = registry.loadJson(JSON.parse(fs.readFileSync(path.join(root, 'grammars', id + '.json'), 'utf8')));
 }
 
 let checks = 0, failures = 0;
@@ -148,6 +149,28 @@ eq('nor are words in data, strings and comments', blocks(L, "f(\\'do, \"do a\") 
 eq('an empty one is none', blocks(L, 'do\nx'), []);
 eq('records', blocks(L, 'record point\n  x\n  mutable y\nz'), ['record point`  x`  mutable y']);
 eq('none in other languages', blocks(C, 'if (do) { x: y }'), []);
+
+// ---- documents, and code in them ----
+const tagged = marked => { const [doc, pos] = at('html', marked); return Indent.endTag(doc, pos); };
+const braceIn = (id, marked) => { const [doc, pos] = at(id, marked); return Indent.closing(doc, pos); };
+eq('HTML: in an element', enter('html', '  <div>^'), '4');
+eq('not after its text', enter('html', '  <p>text^'), '2');
+eq('nor in <html>, <head>, <body>', [enter('html', '<html>^'), enter('html', '<body class="a">^')], ['', '']);
+eq('nor after <br> and <path/>', [enter('html', ' <br>^'), enter('html', ' <path/>^')], ['1', '1']);
+eq('one indent for several', enter('html', '<li><a href="x">^'), '2');
+eq('attributes below each other', enter('html', ' <div class="a"^'), '6');
+eq('after a tag of several lines', enter('html', ' <div class="a"\n      id="b">^'), '3');
+eq('</ goes back to the start tag', tagged(' <ul>\n   <li>a</li>\n   <^'), ' ');
+eq('and to the one of the script', tagged(' <script>\n   if (a) {\n   <^'), ' ');
+eq('but never to the right', tagged('  <ul>\n <^'), null);
+eq('a script in HTML', [enter('html', ' <script>^'), enter('html', ' <script>\n   f() {^'), enter('html', ' <script>\n   f();^')], ['3', '5', '3']);
+eq('a } in it', braceIn('html', '<script>\n  f() {\n    a;\n    ^'), '  ');
+eq('a style in HTML', enter('html', '<style>\n  a {^'), '4');
+eq('Markdown: as the line before', [enter('markdown', '- a^'), enter('markdown', '  b^')], ['', '2']);
+eq('code in Markdown', [enter('markdown', '```js\nf() {^'), enter('markdown', '```python\ndef f():^'), enter('markdown', '```python\nx = 1^')], ['2', '2', '']);
+eq('code of an unknown language', enter('markdown', '```foo\n  a {^'), '2');
+eq('HTML in Markdown with a script in it', enter('markdown', '```html\n<script>\n  if (a) {^'), '4');
+eq('elements are blocks', blocks('html', '<div><p>a<p>b</div><!-- <i> --><b>x</b><br>'), ['<div><p>a<p>b</div>', '<b>x</b>']);
 
 console.log('\n' + (checks - failures) + '/' + checks + ' indentation checks passed');
 process.exit(failures ? 1 : 0);

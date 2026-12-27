@@ -1,0 +1,1669 @@
+{
+ "id": "css",
+ "name": "CSS",
+ "extensions": [
+  "css"
+ ],
+ "textmate": true,
+ "source": "https://github.com/microsoft/vscode-css",
+ "quotes": "\"'",
+ "indent": "braces",
+ "wordChars": "-",
+ "definitionScopes": [
+  "support.function.newdef"
+ ],
+ "globalDefinitions": true,
+ "atomScopes": [
+  "variable.other",
+  "support.function.newdef",
+  "keyword",
+  "constant"
+ ],
+ "brackets": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ]
+ ],
+ "patterns": [
+  {
+   "include": "#$self"
+  }
+ ],
+ "repository": {
+  "arithmetic-operators": {
+   "match": "[*/]|(?<=\\s|^)[-+](?=\\s|$)"
+  },
+  "at-rules": {
+   "patterns": [
+    {
+     "begin": "^(?:\\xEF\\xBB\\xBF)?(?:(?=\\s*@[cC][hH][aA][rR][sS][eE][tT]\\b))",
+     "end": ";|(?=$)",
+     "patterns": [
+      {
+       "match": "\\G((?!@charset)@\\w+)|\\G(\\s+)|(@charset\\S[^;]*)|(?<=@charset)(\\x20{2,}|\\t+)|(?<=@charset\\x20)([^\";]+)|(\"[^\"]+$)|(?<=\")([^;]+)",
+       "captures": {
+        "1": {
+         "name": "invalid.illegal.css"
+        },
+        "2": {
+         "name": "invalid.illegal.css"
+        },
+        "3": {
+         "name": "invalid.illegal.css"
+        },
+        "4": {
+         "name": "invalid.illegal.css"
+        },
+        "5": {
+         "name": "invalid.illegal.css"
+        },
+        "6": {
+         "name": "invalid.illegal.css"
+        },
+        "7": {
+         "name": "invalid.illegal.css"
+        }
+       }
+      },
+      {
+       "match": "((@)charset)(?=\\s)",
+       "captures": {
+        "1": {
+         "name": "keyword.control.css"
+        }
+       }
+      },
+      {
+       "name": "string.quoted.double.css",
+       "begin": "\"",
+       "beginCaptures": {
+        "0": {
+         "name": "punctuation.definition.string.begin.css"
+        }
+       },
+       "end": "\"|$",
+       "endCaptures": {
+        "0": {
+         "name": "punctuation.definition.string.end.css"
+        }
+       },
+       "patterns": [
+        {
+         "name": "invalid.illegal.css",
+         "begin": "(?:\\G|^)(?=(?:[^\"])+$)",
+         "end": "$"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "((@)[iI][mM][pP][oO][rR][tT])(?:\\s+|$|(?=['\"]|/\\*))",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.css"
+      }
+     },
+     "end": ";",
+     "patterns": [
+      {
+       "begin": "\\G\\s*(?=/\\*)",
+       "end": "(?<=\\*/)\\s*",
+       "patterns": [
+        {
+         "include": "#comment-block"
+        }
+       ]
+      },
+      {
+       "include": "#string"
+      },
+      {
+       "include": "#url"
+      },
+      {
+       "match": "\\s+"
+      },
+      {
+       "include": "#layer-import"
+      },
+      {
+       "include": "#media-query-list"
+      }
+     ]
+    },
+    {
+     "begin": "((@)[fF][oO][nN][tT]-[fF][aA][cC][eE])(?=\\s*|\\{|/\\*|$)",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.css"
+      }
+     },
+     "end": "(?!\\G)",
+     "patterns": [
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#escapes"
+      },
+      {
+       "include": "#rule-list"
+      }
+     ]
+    },
+    {
+     "begin": "(@)[pP][aA][gG][eE](?=[\\s:{]|/\\*|$)",
+     "beginCaptures": {
+      "0": {
+       "name": "keyword.control.css"
+      }
+     },
+     "end": "(?=\\s*($|[:{;]))",
+     "endCaptures": {
+      "0": {
+       "name": "keyword.control.css"
+      }
+     },
+     "patterns": [
+      {
+       "include": "#rule-list"
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[mM][eE][dD][iI][aA](\\s|\\(|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)",
+     "patterns": [
+      {
+       "begin": "\\G(@)[mM][eE][dD][iI][aA]",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*[{;])",
+       "patterns": [
+        {
+         "include": "#media-query-list"
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#rule-list-innards"
+        },
+        {
+         "include": "#$self"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[cC][oO][uU][nN][tT][eE][rR]-[sS][tT][yY][lL][eE]([\\s'\"{;]|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)",
+     "patterns": [
+      {
+       "begin": "\\G(@)[cC][oO][uU][nN][tT][eE][rR]-[sS][tT][yY][lL][eE]",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*\\{)",
+       "patterns": [
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        },
+        {
+         "name": "variable.other.css",
+         "match": "(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*",
+         "captures": {
+          "0": {
+           "patterns": [
+            {
+             "include": "#escapes"
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        },
+        {
+         "include": "#rule-list-innards"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[dD][oO][cC][uU][mM][eE][nN][tT]([\\s'\"{;]|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)",
+     "patterns": [
+      {
+       "begin": "\\G(@)[dD][oO][cC][uU][mM][eE][nN][tT]",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*[{;])",
+       "patterns": [
+        {
+         "begin": "(?<![\\w-])([uU][rR][lL]-[pP][rR][eE][fF][iI][xX]|[dD][oO][mM][aA][iI][nN]|[rR][eE][gG][eE][xX][pP])(\\()",
+         "beginCaptures": {
+          "1": {
+           "name": "variable.other.css"
+          }
+         },
+         "end": "\\)",
+         "patterns": [
+          {
+           "include": "#string"
+          },
+          {
+           "include": "#comment-block"
+          },
+          {
+           "include": "#escapes"
+          },
+          {
+           "name": "variable.other.css",
+           "match": "[^'\")\\s]+"
+          }
+         ]
+        },
+        {
+         "include": "#url"
+        },
+        {
+         "include": "#commas"
+        },
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#$self"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "(?=@(?:-(?:[wW][eE][bB][kK][iI][tT]|[mM][oO][zZ]|[oO]|[mM][sS])-)?[kK][eE][yY][fF][rR][aA][mM][eE][sS]([\\s'\"{;]|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)",
+     "patterns": [
+      {
+       "begin": "\\G(@)(?:-(?:[wW][eE][bB][kK][iI][tT]|[mM][oO][zZ]|[oO]|[mM][sS])-)?[kK][eE][yY][fF][rR][aA][mM][eE][sS]",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*\\{)",
+       "patterns": [
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        },
+        {
+         "name": "support.function.newdef.css",
+         "match": "(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*",
+         "captures": {
+          "0": {
+           "patterns": [
+            {
+             "include": "#escapes"
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        },
+        {
+         "match": "(?<![\\w-])([fF][rR][oO][mM]|[tT][oO])(?![\\w-])|([-+]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)%)",
+         "captures": {
+          "1": {
+           "name": "variable.other.css"
+          },
+          "2": {
+           "name": "variable.other.css"
+          }
+         }
+        },
+        {
+         "include": "#rule-list"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[sS][uU][pP][pP][oO][rR][tT][sS](\\s|\\(|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)|(?=;)",
+     "patterns": [
+      {
+       "begin": "\\G(@)[sS][uU][pP][pP][oO][rR][tT][sS]",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*[{;])",
+       "patterns": [
+        {
+         "include": "#feature-query-operators"
+        },
+        {
+         "include": "#feature-query"
+        },
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#$self"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[lL][aA][yY][eE][rR](?:[\\s{;]|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)|;",
+     "patterns": [
+      {
+       "begin": "\\G(@)[lL][aA][yY][eE][rR]",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*[{;])",
+       "patterns": [
+        {
+         "include": "#layer-name-list"
+        },
+        {
+         "include": "#comment-block"
+        },
+        {
+         "include": "#escapes"
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#$self"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "((@)(-([mM][sS]|[oO])-)?[vV][iI][eE][wW][pP][oO][rR][tT])(?=[\\s'\"{;]|/\\*|$)",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.css"
+      }
+     },
+     "end": "(?=\\s*[@{;])",
+     "patterns": [
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#escapes"
+      }
+     ]
+    },
+    {
+     "contentName": "variable.other.css",
+     "begin": "((@)[fF][oO][nN][tT]-[fF][eE][aA][tT][uU][rR][eE]-[vV][aA][lL][uU][eE][sS])(?=[\\s'\"{;]|/\\*|$)\\s*",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.css"
+      }
+     },
+     "end": "(?=\\s*[@{;])",
+     "patterns": [
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#escapes"
+      }
+     ]
+    },
+    {
+     "include": "#font-features"
+    },
+    {
+     "begin": "((@)[nN][aA][mM][eE][sS][pP][aA][cC][eE])(?=[\\s'\";]|/\\*|$)",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.css"
+      }
+     },
+     "end": ";|(?=[@{])",
+     "patterns": [
+      {
+       "include": "#url"
+      },
+      {
+       "match": "(?:\\G|^|(?<=\\s))(?=(?<=\\s|^)(?:[-a-zA-ZA-Za-z_]|[^\\x00-\\x7fF])|\\s*/\\*(?:[^*]|\\*[^/])*\\*/)(.*?)((?:[-a-zA-ZA-Za-z_]|[^\\x00-\\x7fF])(?:[-a-zA-ZA-Za-z0-9_]|[^\\x00-\\x7fF]|\\\\(?:[0-9a-fA-FA-Fa-f]{1,6}|.))*)",
+       "captures": {
+        "1": {
+         "patterns": [
+          {
+           "include": "#comment-block"
+          }
+         ]
+        },
+        "2": {
+         "name": "variable.other.css",
+         "patterns": [
+          {
+           "include": "#escapes"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#escapes"
+      },
+      {
+       "include": "#string"
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[\\w-]+[^;]+;[sS]*$)",
+     "end": "(?<=;)(?!\\G)",
+     "patterns": [
+      {
+       "begin": "\\G(@)[\\w-]+",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": ";"
+      }
+     ]
+    },
+    {
+     "begin": "(?=@[\\w-]+(\\s|\\(|\\{|/\\*|$))",
+     "end": "(?<=\\})(?!\\G)",
+     "patterns": [
+      {
+       "begin": "\\G(@)[\\w-]+",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.css"
+        }
+       },
+       "end": "(?=\\s*[{;])"
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#rule-list-innards"
+        },
+        {
+         "include": "#$self"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "layer-import": {
+   "patterns": [
+    {
+     "begin": "(?<![\\w-])([lL][aA][yY][eE][rR])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#layer-name-list"
+      },
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#escapes"
+      }
+     ]
+    },
+    {
+     "match": "(?<![\\w-])([lL][aA][yY][eE][rR])(?![\\w-])",
+     "captures": {
+      "1": {
+       "name": "keyword.other.css"
+      }
+     }
+    }
+   ]
+  },
+  "layer-name-list": {
+   "patterns": [
+    {
+     "include": "#comment-block"
+    },
+    {
+     "match": ","
+    },
+    {
+     "match": "\\."
+    },
+    {
+     "name": "variable.other.css",
+     "match": "(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*",
+     "captures": {
+      "0": {
+       "patterns": [
+        {
+         "include": "#escapes"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "color-keywords": {
+   "patterns": [
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])([aA][qQ][uU][aA]|[bB][lL][aA][cC][kK]|[bB][lL][uU][eE]|[fF][uU][cC][hH][sS][iI][aA]|[gG][rR][aA][yY]|[gG][rR][eE][eE][nN]|[lL][iI][mM][eE]|[mM][aA][rR][oO][oO][nN]|[nN][aA][vV][yY]|[oO][lL][iI][vV][eE]|[oO][rR][aA][nN][gG][eE]|[pP][uU][rR][pP][lL][eE]|[rR][eE][dD]|[sS][iI][lL][vV][eE][rR]|[tT][eE][aA][lL]|[wW][hH][iI][tT][eE]|[yY][eE][lL][lL][oO][wW])(?![\\w-])"
+    },
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])([aA][lL][iI][cC][eE][bB][lL][uU][eE]|[aA][nN][tT][iI][qQ][uU][eE][wW][hH][iI][tT][eE]|[aA][qQ][uU][aA][mM][aA][rR][iI][nN][eE]|[aA][zZ][uU][rR][eE]|[bB][eE][iI][gG][eE]|[bB][iI][sS][qQ][uU][eE]|[bB][lL][aA][nN][cC][hH][eE][dD][aA][lL][mM][oO][nN][dD]|[bB][lL][uU][eE][vV][iI][oO][lL][eE][tT]|[bB][rR][oO][wW][nN]|[bB][uU][rR][lL][yY][wW][oO][oO][dD]|[cC][aA][dD][eE][tT][bB][lL][uU][eE]|[cC][hH][aA][rR][tT][rR][eE][uU][sS][eE]|[cC][hH][oO][cC][oO][lL][aA][tT][eE]|[cC][oO][rR][aA][lL]|[cC][oO][rR][nN][fF][lL][oO][wW][eE][rR][bB][lL][uU][eE]|[cC][oO][rR][nN][sS][iI][lL][kK]|[cC][rR][iI][mM][sS][oO][nN]|[cC][yY][aA][nN]|[dD][aA][rR][kK][bB][lL][uU][eE]|[dD][aA][rR][kK][cC][yY][aA][nN]|[dD][aA][rR][kK][gG][oO][lL][dD][eE][nN][rR][oO][dD]|[dD][aA][rR][kK][gG][rR][aA][yY]|[dD][aA][rR][kK][gG][rR][eE][eE][nN]|[dD][aA][rR][kK][gG][rR][eE][yY]|[dD][aA][rR][kK][kK][hH][aA][kK][iI]|[dD][aA][rR][kK][mM][aA][gG][eE][nN][tT][aA]|[dD][aA][rR][kK][oO][lL][iI][vV][eE][gG][rR][eE][eE][nN]|[dD][aA][rR][kK][oO][rR][aA][nN][gG][eE]|[dD][aA][rR][kK][oO][rR][cC][hH][iI][dD]|[dD][aA][rR][kK][rR][eE][dD]|[dD][aA][rR][kK][sS][aA][lL][mM][oO][nN]|[dD][aA][rR][kK][sS][eE][aA][gG][rR][eE][eE][nN]|[dD][aA][rR][kK][sS][lL][aA][tT][eE][bB][lL][uU][eE]|[dD][aA][rR][kK][sS][lL][aA][tT][eE][gG][rR][aA][yY]|[dD][aA][rR][kK][sS][lL][aA][tT][eE][gG][rR][eE][yY]|[dD][aA][rR][kK][tT][uU][rR][qQ][uU][oO][iI][sS][eE]|[dD][aA][rR][kK][vV][iI][oO][lL][eE][tT]|[dD][eE][eE][pP][pP][iI][nN][kK]|[dD][eE][eE][pP][sS][kK][yY][bB][lL][uU][eE]|[dD][iI][mM][gG][rR][aA][yY]|[dD][iI][mM][gG][rR][eE][yY]|[dD][oO][dD][gG][eE][rR][bB][lL][uU][eE]|[fF][iI][rR][eE][bB][rR][iI][cC][kK]|[fF][lL][oO][rR][aA][lL][wW][hH][iI][tT][eE]|[fF][oO][rR][eE][sS][tT][gG][rR][eE][eE][nN]|[gG][aA][iI][nN][sS][bB][oO][rR][oO]|[gG][hH][oO][sS][tT][wW][hH][iI][tT][eE]|[gG][oO][lL][dD]|[gG][oO][lL][dD][eE][nN][rR][oO][dD]|[gG][rR][eE][eE][nN][yY][eE][lL][lL][oO][wW]|[gG][rR][eE][yY]|[hH][oO][nN][eE][yY][dD][eE][wW]|[hH][oO][tT][pP][iI][nN][kK]|[iI][nN][dD][iI][aA][nN][rR][eE][dD]|[iI][nN][dD][iI][gG][oO]|[iI][vV][oO][rR][yY]|[kK][hH][aA][kK][iI]|[lL][aA][vV][eE][nN][dD][eE][rR]|[lL][aA][vV][eE][nN][dD][eE][rR][bB][lL][uU][sS][hH]|[lL][aA][wW][nN][gG][rR][eE][eE][nN]|[lL][eE][mM][oO][nN][cC][hH][iI][fF][fF][oO][nN]|[lL][iI][gG][hH][tT][bB][lL][uU][eE]|[lL][iI][gG][hH][tT][cC][oO][rR][aA][lL]|[lL][iI][gG][hH][tT][cC][yY][aA][nN]|[lL][iI][gG][hH][tT][gG][oO][lL][dD][eE][nN][rR][oO][dD][yY][eE][lL][lL][oO][wW]|[lL][iI][gG][hH][tT][gG][rR][aA][yY]|[lL][iI][gG][hH][tT][gG][rR][eE][eE][nN]|[lL][iI][gG][hH][tT][gG][rR][eE][yY]|[lL][iI][gG][hH][tT][pP][iI][nN][kK]|[lL][iI][gG][hH][tT][sS][aA][lL][mM][oO][nN]|[lL][iI][gG][hH][tT][sS][eE][aA][gG][rR][eE][eE][nN]|[lL][iI][gG][hH][tT][sS][kK][yY][bB][lL][uU][eE]|[lL][iI][gG][hH][tT][sS][lL][aA][tT][eE][gG][rR][aA][yY]|[lL][iI][gG][hH][tT][sS][lL][aA][tT][eE][gG][rR][eE][yY]|[lL][iI][gG][hH][tT][sS][tT][eE][eE][lL][bB][lL][uU][eE]|[lL][iI][gG][hH][tT][yY][eE][lL][lL][oO][wW]|[lL][iI][mM][eE][gG][rR][eE][eE][nN]|[lL][iI][nN][eE][nN]|[mM][aA][gG][eE][nN][tT][aA]|[mM][eE][dD][iI][uU][mM][aA][qQ][uU][aA][mM][aA][rR][iI][nN][eE]|[mM][eE][dD][iI][uU][mM][bB][lL][uU][eE]|[mM][eE][dD][iI][uU][mM][oO][rR][cC][hH][iI][dD]|[mM][eE][dD][iI][uU][mM][pP][uU][rR][pP][lL][eE]|[mM][eE][dD][iI][uU][mM][sS][eE][aA][gG][rR][eE][eE][nN]|[mM][eE][dD][iI][uU][mM][sS][lL][aA][tT][eE][bB][lL][uU][eE]|[mM][eE][dD][iI][uU][mM][sS][pP][rR][iI][nN][gG][gG][rR][eE][eE][nN]|[mM][eE][dD][iI][uU][mM][tT][uU][rR][qQ][uU][oO][iI][sS][eE]|[mM][eE][dD][iI][uU][mM][vV][iI][oO][lL][eE][tT][rR][eE][dD]|[mM][iI][dD][nN][iI][gG][hH][tT][bB][lL][uU][eE]|[mM][iI][nN][tT][cC][rR][eE][aA][mM]|[mM][iI][sS][tT][yY][rR][oO][sS][eE]|[mM][oO][cC][cC][aA][sS][iI][nN]|[nN][aA][vV][aA][jJ][oO][wW][hH][iI][tT][eE]|[oO][lL][dD][lL][aA][cC][eE]|[oO][lL][iI][vV][eE][dD][rR][aA][bB]|[oO][rR][aA][nN][gG][eE][rR][eE][dD]|[oO][rR][cC][hH][iI][dD]|[pP][aA][lL][eE][gG][oO][lL][dD][eE][nN][rR][oO][dD]|[pP][aA][lL][eE][gG][rR][eE][eE][nN]|[pP][aA][lL][eE][tT][uU][rR][qQ][uU][oO][iI][sS][eE]|[pP][aA][lL][eE][vV][iI][oO][lL][eE][tT][rR][eE][dD]|[pP][aA][pP][aA][yY][aA][wW][hH][iI][pP]|[pP][eE][aA][cC][hH][pP][uU][fF][fF]|[pP][eE][rR][uU]|[pP][iI][nN][kK]|[pP][lL][uU][mM]|[pP][oO][wW][dD][eE][rR][bB][lL][uU][eE]|[rR][eE][bB][eE][cC][cC][aA][pP][uU][rR][pP][lL][eE]|[rR][oO][sS][yY][bB][rR][oO][wW][nN]|[rR][oO][yY][aA][lL][bB][lL][uU][eE]|[sS][aA][dD][dD][lL][eE][bB][rR][oO][wW][nN]|[sS][aA][lL][mM][oO][nN]|[sS][aA][nN][dD][yY][bB][rR][oO][wW][nN]|[sS][eE][aA][gG][rR][eE][eE][nN]|[sS][eE][aA][sS][hH][eE][lL][lL]|[sS][iI][eE][nN][nN][aA]|[sS][kK][yY][bB][lL][uU][eE]|[sS][lL][aA][tT][eE][bB][lL][uU][eE]|[sS][lL][aA][tT][eE][gG][rR][aA][yY]|[sS][lL][aA][tT][eE][gG][rR][eE][yY]|[sS][nN][oO][wW]|[sS][pP][rR][iI][nN][gG][gG][rR][eE][eE][nN]|[sS][tT][eE][eE][lL][bB][lL][uU][eE]|[tT][aA][nN]|[tT][hH][iI][sS][tT][lL][eE]|[tT][oO][mM][aA][tT][oO]|[tT][rR][aA][nN][sS][pP][aA][rR][eE][nN][tT]|[tT][uU][rR][qQ][uU][oO][iI][sS][eE]|[vV][iI][oO][lL][eE][tT]|[wW][hH][eE][aA][tT]|[wW][hH][iI][tT][eE][sS][mM][oO][kK][eE]|[yY][eE][lL][lL][oO][wW][gG][rR][eE][eE][nN])(?![\\w-])"
+    },
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])[cC][uU][rR][rR][eE][nN][tT][cC][oO][lL][oO][rR](?![\\w-])"
+    },
+    {
+     "match": "(?<![\\w-])([aA][cC][tT][iI][vV][eE][bB][oO][rR][dD][eE][rR]|[aA][cC][tT][iI][vV][eE][cC][aA][pP][tT][iI][oO][nN]|[aA][pP][pP][wW][oO][rR][kK][sS][pP][aA][cC][eE]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]|[bB][uU][tT][tT][oO][nN][fF][aA][cC][eE]|[bB][uU][tT][tT][oO][nN][hH][iI][gG][hH][lL][iI][gG][hH][tT]|[bB][uU][tT][tT][oO][nN][sS][hH][aA][dD][oO][wW]|[bB][uU][tT][tT][oO][nN][tT][eE][xX][tT]|[cC][aA][pP][tT][iI][oO][nN][tT][eE][xX][tT]|[gG][rR][aA][yY][tT][eE][xX][tT]|[hH][iI][gG][hH][lL][iI][gG][hH][tT]|[hH][iI][gG][hH][lL][iI][gG][hH][tT][tT][eE][xX][tT]|[iI][nN][aA][cC][tT][iI][vV][eE][bB][oO][rR][dD][eE][rR]|[iI][nN][aA][cC][tT][iI][vV][eE][cC][aA][pP][tT][iI][oO][nN]|[iI][nN][aA][cC][tT][iI][vV][eE][cC][aA][pP][tT][iI][oO][nN][tT][eE][xX][tT]|[iI][nN][fF][oO][bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]|[iI][nN][fF][oO][tT][eE][xX][tT]|[mM][eE][nN][uU]|[mM][eE][nN][uU][tT][eE][xX][tT]|[sS][cC][rR][oO][lL][lL][bB][aA][rR]|[tT][hH][rR][eE][eE][dD][dD][aA][rR][kK][sS][hH][aA][dD][oO][wW]|[tT][hH][rR][eE][eE][dD][fF][aA][cC][eE]|[tT][hH][rR][eE][eE][dD][hH][iI][gG][hH][lL][iI][gG][hH][tT]|[tT][hH][rR][eE][eE][dD][lL][iI][gG][hH][tT][sS][hH][aA][dD][oO][wW]|[tT][hH][rR][eE][eE][dD][sS][hH][aA][dD][oO][wW]|[wW][iI][nN][dD][oO][wW]|[wW][iI][nN][dD][oO][wW][fF][rR][aA][mM][eE]|[wW][iI][nN][dD][oO][wW][tT][eE][xX][tT])(?![\\w-])"
+    }
+   ]
+  },
+  "combinators": {
+   "patterns": [
+    {
+     "include": "#combinator-invalid"
+    },
+    {
+     "match": ">>|>|\\+|~"
+    }
+   ]
+  },
+  "combinator-invalid": {
+   "match": "/deep/|>>>"
+  },
+  "commas": {
+   "match": ","
+  },
+  "comment-block": {
+   "name": "comment.block.css",
+   "begin": "/\\*",
+   "end": "\\*/"
+  },
+  "escapes": {
+   "patterns": [
+    {
+     "name": "constant.character.escape.css",
+     "match": "\\\\[0-9a-fA-F]{1,6}"
+    },
+    {
+     "name": "constant.character.escape.css",
+     "begin": "\\\\$\\s*",
+     "end": "^(?<!\\G)"
+    },
+    {
+     "name": "constant.character.escape.css",
+     "match": "\\\\."
+    }
+   ]
+  },
+  "feature-query": {
+   "begin": "\\(",
+   "end": "\\)",
+   "patterns": [
+    {
+     "include": "#feature-query-operators"
+    },
+    {
+     "include": "#feature-query"
+    }
+   ]
+  },
+  "feature-query-operators": {
+   "patterns": [
+    {
+     "name": "keyword.operator.css",
+     "match": "(?<=[\\s()]|^|\\*/)([aA][nN][dD]|[nN][oO][tT]|[oO][rR])(?=[\\s()]|/\\*|$)"
+    },
+    {
+     "include": "#rule-list-innards"
+    }
+   ]
+  },
+  "font-features": {
+   "begin": "((@)([aA][nN][nN][oO][tT][aA][tT][iI][oO][nN]|[cC][hH][aA][rR][aA][cC][tT][eE][rR]-[vV][aA][rR][iI][aA][nN][tT]|[oO][rR][nN][aA][mM][eE][nN][tT][sS]|[sS][tT][yY][lL][eE][sS][eE][tT]|[sS][tT][yY][lL][iI][sS][tT][iI][cC]|[sS][wW][aA][sS][hH]))(?=[\\s@'\"{;]|/\\*|$)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.control.css"
+    }
+   },
+   "end": "(?<=\\})",
+   "patterns": [
+    {
+     "begin": "\\{",
+     "end": "\\}",
+     "patterns": [
+      {
+       "name": "variable.other.css",
+       "match": "(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*",
+       "captures": {
+        "0": {
+         "patterns": [
+          {
+           "include": "#escapes"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "include": "#rule-list-innards"
+      }
+     ]
+    }
+   ]
+  },
+  "functions": {
+   "patterns": [
+    {
+     "begin": "(?<![\\w-])([cC][aA][lL][cC])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#arithmetic-operators"
+      },
+      {
+       "include": "#property-values"
+      },
+      {
+       "include": "#function-nesting"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])([rR][gG][bB][aA]?|[rR][gG][bB]|[hH][sS][lL][aA]?|[hH][sS][lL]|[hH][wW][bB]|[lL][aA][bB]|[oO][kK][lL][aA][bB]|[lL][cC][hH]|[oO][kK][lL][cC][hH]|[cC][oO][lL][oO][rR])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])((?:-[wW][eE][bB][kK][iI][tT]-|-[mM][oO][zZ]-|-[oO]-)?(?:[rR][eE][pP][eE][aA][tT][iI][nN][gG]-)?(?:[lL][iI][nN][eE][aA][rR]|[rR][aA][dD][iI][aA][lL]|[cC][oO][nN][iI][cC])-[gG][rR][aA][dD][iI][eE][nN][tT])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "keyword.operator.css",
+       "match": "(?<![\\w-])([fF][rR][oO][mM]|[tT][oO]|[aA][tT]|[iI][nN]|[hH][uU][eE])(?![\\w-])"
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])(-[wW][eE][bB][kK][iI][tT]-[gG][rR][aA][dD][iI][eE][nN][tT])(\\()",
+     "end": "\\)",
+     "patterns": [
+      {
+       "begin": "(?<![\\w-])([fF][rR][oO][mM]|[tT][oO]|[cC][oO][lL][oO][rR]-[sS][tT][oO][pP])(\\()",
+       "end": "\\)",
+       "patterns": [
+        {
+         "include": "#property-values"
+        }
+       ]
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])([aA][nN][nN][oO][tT][aA][tT][iI][oO][nN]|[aA][tT][tT][rR]|[bB][lL][uU][rR]|[bB][rR][iI][gG][hH][tT][nN][eE][sS][sS]|[cC][hH][aA][rR][aA][cC][tT][eE][rR]-[vV][aA][rR][iI][aA][nN][tT]|[cC][lL][aA][mM][pP]|[cC][oO][nN][tT][rR][aA][sS][tT]|[cC][oO][uU][nN][tT][eE][rR][sS]?|[cC][rR][oO][sS][sS]-[fF][aA][dD][eE]|[dD][rR][oO][pP]-[sS][hH][aA][dD][oO][wW]|[eE][lL][eE][mM][eE][nN][tT]|[fF][iI][tT]-[cC][oO][nN][tT][eE][nN][tT]|[fF][oO][rR][mM][aA][tT]|[gG][rR][aA][yY][sS][cC][aA][lL][eE]|[hH][uU][eE]-[rR][oO][tT][aA][tT][eE]|[cC][oO][lL][oO][rR]-[mM][iI][xX]|[iI][mM][aA][gG][eE]-[sS][eE][tT]|[iI][nN][vV][eE][rR][tT]|[lL][oO][cC][aA][lL]|[mM][aA][xX]|[mM][iI][nN]|[mM][iI][nN][mM][aA][xX]|[oO][pP][aA][cC][iI][tT][yY]|[oO][rR][nN][aA][mM][eE][nN][tT][sS]|[rR][eE][pP][eE][aA][tT]|[sS][aA][tT][uU][rR][aA][tT][eE]|[sS][eE][pP][iI][aA]|[sS][tT][yY][lL][eE][sS][eE][tT]|[sS][tT][yY][lL][iI][sS][tT][iI][cC]|[sS][wW][aA][sS][hH]|[sS][yY][mM][bB][oO][lL][sS]|[cC][oO][sS]|[sS][iI][nN]|[tT][aA][nN]|[aA][cC][oO][sS]|[aA][sS][iI][nN]|[aA][tT][aA][nN]|[aA][tT][aA][nN]2|[hH][yY][pP][oO][tT]|[sS][qQ][rR][tT]|[pP][oO][wW]|[lL][oO][gG]|[eE][xX][pP]|[aA][bB][sS]|[sS][iI][gG][nN]|[iI][fF]|[sS][tT][yY][lL][eE])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "constant.numeric.css",
+       "match": "(?<=[,\\s\"]|\\*/|^)\\d+[xX](?=[\\s,\"')]|/\\*|$)"
+      },
+      {
+       "include": "#arithmetic-operators"
+      },
+      {
+       "include": "#property-values"
+      },
+      {
+       "name": "variable.other.css",
+       "match": "[^'\"),\\s]+"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])([cC][iI][rR][cC][lL][eE]|[eE][lL][lL][iI][pP][sS][eE]|[iI][nN][sS][eE][tT]|[pP][oO][lL][yY][gG][oO][nN]|[rR][eE][cC][tT])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "keyword.operator.css",
+       "match": "(?<=\\s|^|\\*/)([aA][tT]|[rR][oO][uU][nN][dD])(?=\\s|/\\*|$)"
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])([cC][uU][bB][iI][cC]-[bB][eE][zZ][iI][eE][rR]|[sS][tT][eE][pP][sS])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "constant.other.css",
+       "match": "(?<![\\w-])([sS][tT][aA][rR][tT]|[eE][nN][dD])(?=\\s*\\)|$)"
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])((?:[tT][rR][aA][nN][sS][lL][aA][tT][eE]|[sS][cC][aA][lL][eE]|[rR][oO][tT][aA][tT][eE])(?:[xXyYzZ]|3[dD])?|[mM][aA][tT][rR][iI][xX](?:3[dD])?|[sS][kK][eE][wW][xXyY]?|[pP][eE][rR][sS][pP][eE][cC][tT][iI][vV][eE])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "include": "#url"
+    },
+    {
+     "begin": "(?<![\\w-])(--(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*)(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "(?<![\\w-])([vV][aA][rR])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "variable.other.css",
+       "match": "--(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*"
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    }
+   ]
+  },
+  "function-nesting": {
+   "begin": "\\(",
+   "end": "\\)",
+   "patterns": [
+    {
+     "include": "#arithmetic-operators"
+    },
+    {
+     "include": "#property-values"
+    },
+    {
+     "include": "#function-nesting"
+    }
+   ]
+  },
+  "functional-pseudo-classes": {
+   "patterns": [
+    {
+     "begin": "((:)[dD][iI][rR])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#escapes"
+      },
+      {
+       "name": "constant.other.css",
+       "match": "(?<![\\w-])([lL][tT][rR]|[rR][tT][lL])(?![\\w-])"
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "begin": "((:)[lL][aA][nN][gG])(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "constant.other.css",
+       "match": "(?<=[(,\\s])[a-zA-Z]+(-[a-zA-Z0-9]*|\\\\(?:[0-9a-fA-F]{1,6}|.))*(?=[),\\s])"
+      },
+      {
+       "name": "string.quoted.double.css",
+       "begin": "\"",
+       "beginCaptures": {
+        "0": {
+         "name": "punctuation.definition.string.begin.css"
+        }
+       },
+       "end": "\"",
+       "endCaptures": {
+        "0": {
+         "name": "punctuation.definition.string.end.css"
+        }
+       },
+       "patterns": [
+        {
+         "include": "#escapes"
+        },
+        {
+         "name": "constant.other.css",
+         "match": "(?<=[\"\\s])[a-zA-Z*]+(-[a-zA-Z0-9*]*)*(?=[\"\\s])"
+        }
+       ]
+      },
+      {
+       "name": "string.quoted.single.css",
+       "begin": "'",
+       "beginCaptures": {
+        "0": {
+         "name": "punctuation.definition.string.begin.css"
+        }
+       },
+       "end": "'",
+       "endCaptures": {
+        "0": {
+         "name": "punctuation.definition.string.end.css"
+        }
+       },
+       "patterns": [
+        {
+         "include": "#escapes"
+        },
+        {
+         "name": "constant.other.css",
+         "match": "(?<=['\\s])[a-zA-Z*]+(-[a-zA-Z0-9*]*)*(?=['\\s])"
+        }
+       ]
+      },
+      {
+       "include": "#commas"
+      }
+     ]
+    },
+    {
+     "begin": "((:)(?:[nN][oO][tT]|[hH][aA][sS]|[mM][aA][tT][cC][hH][eE][sS]|[wW][hH][eE][rR][eE]|[iI][sS]))(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#selector-innards"
+      }
+     ]
+    },
+    {
+     "begin": "((:)[nN][tT][hH]-(?:[lL][aA][sS][tT]-)?(?:[cC][hH][iI][lL][dD]|[oO][fF]-[tT][yY][pP][eE]))(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "name": "constant.numeric.css",
+       "match": "[+-]?(\\d+[nN]?|[nN])(\\s*[+-]\\s*\\d+)?"
+      },
+      {
+       "name": "constant.other.css",
+       "match": "[eE][vV][eE][nN]|[oO][dD][dD]"
+      }
+     ]
+    }
+   ]
+  },
+  "media-features": {
+   "match": "(?<=^|\\s|\\(|\\*/)(?:((?:[mM][iI][nN]-|[mM][aA][xX]-)?(?:[hH][eE][iI][gG][hH][tT]|[wW][iI][dD][tT][hH]|[aA][sS][pP][eE][cC][tT]-[rR][aA][tT][iI][oO]|[cC][oO][lL][oO][rR]|[cC][oO][lL][oO][rR]-[iI][nN][dD][eE][xX]|[mM][oO][nN][oO][cC][hH][rR][oO][mM][eE]|[rR][eE][sS][oO][lL][uU][tT][iI][oO][nN])|[gG][rR][iI][dD]|[sS][cC][aA][nN]|[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]|[dD][iI][sS][pP][lL][aA][yY]-[mM][oO][dD][eE]|[hH][oO][vV][eE][rR])|((?:[mM][iI][nN]-|[mM][aA][xX]-)?[dD][eE][vV][iI][cC][eE]-(?:[hH][eE][iI][gG][hH][tT]|[wW][iI][dD][tT][hH]|[aA][sS][pP][eE][cC][tT]-[rR][aA][tT][iI][oO]))|((?:[-_](?:[wW][eE][bB][kK][iI][tT]|[aA][pP][pP][lL][eE]|[kK][hH][tT][mM][lL]|[eE][pP][uU][bB]|[mM][oO][zZ]|[mM][sS]|[oO]|[xX][vV]|[aA][hH]|[rR][iI][mM]|[aA][tT][sS][cC]|[hH][pP]|[tT][cC]|[wW][aA][pP]|[rR][oO])|(?:[mM][sS][oO]|[pP][rR][iI][nN][cC][eE]))-[\\w-]+(?=\\s*(?:/\\*(?:[^*]|\\*[^/])*\\*/)?\\s*[:)])))(?=\\s|$|[><:=]|\\)|/\\*)",
+   "captures": {
+    "1": {
+     "name": "keyword.other.css"
+    },
+    "2": {
+     "name": "keyword.other.css"
+    },
+    "3": {
+     "name": "variable.other.css"
+    }
+   }
+  },
+  "media-feature-keywords": {
+   "name": "constant.other.css",
+   "match": "(?<=^|\\s|:|\\*/)(?:[pP][oO][rR][tT][rR][aA][iI][tT]|[lL][aA][nN][dD][sS][cC][aA][pP][eE]|[pP][rR][oO][gG][rR][eE][sS][sS][iI][vV][eE]|[iI][nN][tT][eE][rR][lL][aA][cC][eE]|[fF][uU][lL][lL][sS][cC][rR][eE][eE][nN]|[sS][tT][aA][nN][dD][aA][lL][oO][nN][eE]|[mM][iI][nN][iI][mM][aA][lL]-[uU][iI]|[bB][rR][oO][wW][sS][eE][rR]|[hH][oO][vV][eE][rR])(?=\\s|\\)|$)"
+  },
+  "media-query": {
+   "begin": "\\G",
+   "end": "(?=\\s*[{;])",
+   "patterns": [
+    {
+     "include": "#comment-block"
+    },
+    {
+     "include": "#escapes"
+    },
+    {
+     "include": "#media-types"
+    },
+    {
+     "name": "keyword.operator.css",
+     "match": "(?<=\\s|^|,|\\*/)([oO][nN][lL][yY]|[nN][oO][tT])(?=\\s|\\{|/\\*|$)"
+    },
+    {
+     "name": "keyword.operator.css",
+     "match": "(?<=\\s|^|\\*/|\\))[aA][nN][dD](?=\\s|/\\*|$)"
+    },
+    {
+     "name": "invalid.illegal.css",
+     "match": ",(?:(?:\\s*,)+|(?=\\s*[;){]))"
+    },
+    {
+     "include": "#commas"
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#media-features"
+      },
+      {
+       "include": "#media-feature-keywords"
+      },
+      {
+       "match": ":"
+      },
+      {
+       "match": ">=|<=|=|<|>"
+      },
+      {
+       "match": "(\\d+)\\s*(/)\\s*(\\d+)",
+       "captures": {
+        "1": {
+         "name": "constant.numeric.css"
+        },
+        "3": {
+         "name": "constant.numeric.css"
+        }
+       }
+      },
+      {
+       "include": "#numeric-values"
+      },
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#functions"
+      }
+     ]
+    }
+   ]
+  },
+  "media-query-list": {
+   "begin": "(?=\\s*[^{;])",
+   "end": "(?=\\s*[{;])",
+   "patterns": [
+    {
+     "include": "#media-query"
+    }
+   ]
+  },
+  "media-types": {
+   "match": "(?<=^|\\s|,|\\*/)(?:([aA][lL][lL]|[pP][rR][iI][nN][tT]|[sS][cC][rR][eE][eE][nN]|[sS][pP][eE][eE][cC][hH])|([aA][uU][rR][aA][lL]|[bB][rR][aA][iI][lL][lL][eE]|[eE][mM][bB][oO][sS][sS][eE][dD]|[hH][aA][nN][dD][hH][eE][lL][dD]|[pP][rR][oO][jJ][eE][cC][tT][iI][oO][nN]|[tT][tT][yY]|[tT][vV]))(?=$|[{,\\s;]|/\\*)",
+   "captures": {
+    "1": {
+     "name": "constant.other.css"
+    }
+   }
+  },
+  "numeric-values": {
+   "patterns": [
+    {
+     "name": "constant.numeric.css",
+     "match": "(#)(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\\b",
+     "captures": {
+      "1": {
+       "name": "constant.numeric.css"
+      }
+     }
+    },
+    {
+     "name": "constant.numeric.css",
+     "match": "(?<![\\w-])[-+]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:(?<=[0-9])[eE][-+]?[0-9]+)?(?:(%)|([dD][eE][gG]|[gG][rR][aA][dD]|[rR][aA][dD]|[tT][uU][rR][nN]|[hH][zZ]|[kK][hH][zZ]|[cC][hH]|[cC][mM]|[eE][mM]|[eE][xX]|[fF][rR]|[iI][nN]|[mM][mM]|[mM][oO][zZ][mM][mM]|[pP][cC]|[pP][tT]|[pP][xX]|[qQ]|[rR][eE][mM]|[rR][cC][hH]|[rR][eE][xX]|[rR][lL][hH]|[iI][cC]|[rR][iI][cC]|[rR][cC][aA][pP]|[vV][hH]|[vV][wW]|[vV][bB]|[vV][iI]|[sS][vV][hH]|[sS][vV][wW]|[sS][vV][bB]|[sS][vV][iI]|[dD][vV][hH]|[dD][vV][wW]|[dD][vV][bB]|[dD][vV][iI]|[lL][vV][hH]|[lL][vV][wW]|[lL][vV][bB]|[lL][vV][iI]|[vV][mM][aA][xX]|[vV][mM][iI][nN]|[cC][qQ][wW]|[cC][qQ][iI]|[cC][qQ][hH]|[cC][qQ][bB]|[cC][qQ][mM][iI][nN]|[cC][qQ][mM][aA][xX]|[dD][pP][iI]|[dD][pP][cC][mM]|[dD][pP][pP][xX]|[sS]|[mM][sS])\\b)?",
+     "captures": {
+      "1": {
+       "name": "constant.numeric.css"
+      },
+      "2": {
+       "name": "constant.numeric.css"
+      }
+     }
+    }
+   ]
+  },
+  "property-keywords": {
+   "patterns": [
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])([aA][bB][oO][vV][eE]|[aA][bB][sS][oO][lL][uU][tT][eE]|[aA][cC][tT][iI][vV][eE]|[aA][dD][dD]|[aA][dD][dD][iI][tT][iI][vV][eE]|[aA][fF][tT][eE][rR]-[eE][dD][gG][eE]|[aA][lL][iI][aA][sS]|[aA][lL][lL]|[aA][lL][lL]-[pP][eE][tT][iI][tT][eE]-[cC][aA][pP][sS]|[aA][lL][lL]-[sS][cC][rR][oO][lL][lL]|[aA][lL][lL]-[sS][mM][aA][lL][lL]-[cC][aA][pP][sS]|[aA][lL][pP][hH][aA]|[aA][lL][pP][hH][aA][bB][eE][tT][iI][cC]|[aA][lL][tT][eE][rR][nN][aA][tT][eE]|[aA][lL][tT][eE][rR][nN][aA][tT][eE]-[rR][eE][vV][eE][rR][sS][eE]|[aA][lL][wW][aA][yY][sS]|[aA][nN][tT][iI][aA][lL][iI][aA][sS][eE][dD]|[aA][uU][tT][oO]|[aA][uU][tT][oO]-[fF][iI][lL][lL]|[aA][uU][tT][oO]-[fF][iI][tT]|[aA][uU][tT][oO]-[pP][oO][sS]|[aA][vV][aA][iI][lL][aA][bB][lL][eE]|[aA][vV][oO][iI][dD]|[aA][vV][oO][iI][dD]-[cC][oO][lL][uU][mM][nN]|[aA][vV][oO][iI][dD]-[pP][aA][gG][eE]|[aA][vV][oO][iI][dD]-[rR][eE][gG][iI][oO][nN]|[bB][aA][cC][kK][wW][aA][rR][dD][sS]|[bB][aA][lL][aA][nN][cC][eE]|[bB][aA][sS][eE][lL][iI][nN][eE]|[bB][eE][fF][oO][rR][eE]-[eE][dD][gG][eE]|[bB][eE][lL][oO][wW]|[bB][eE][vV][eE][lL]|[bB][iI][dD][iI]-[oO][vV][eE][rR][rR][iI][dD][eE]|[bB][lL][iI][nN][kK]|[bB][lL][oO][cC][kK]|[bB][lL][oO][cC][kK]-[aA][xX][iI][sS]|[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[bB][lL][oO][cC][kK]-[eE][nN][dD]|[bB][oO][lL][dD]|[bB][oO][lL][dD][eE][rR]|[bB][oO][rR][dD][eE][rR]|[bB][oO][rR][dD][eE][rR]-[bB][oO][xX]|[bB][oO][tT][hH]|[bB][oO][tT][tT][oO][mM]|[bB][oO][tT][tT][oO][mM]-[oO][uU][tT][sS][iI][dD][eE]|[bB][rR][eE][aA][kK]-[aA][lL][lL]|[bB][rR][eE][aA][kK]-[wW][oO][rR][dD]|[bB][uU][lL][lL][eE][tT][sS]|[bB][uU][tT][tT]|[cC][aA][pP][iI][tT][aA][lL][iI][zZ][eE]|[cC][aA][pP][tT][iI][oO][nN]|[cC][eE][lL][lL]|[cC][eE][nN][tT][eE][rR]|[cC][eE][nN][tT][rR][aA][lL]|[cC][hH][aA][rR]|[cC][iI][rR][cC][lL][eE]|[cC][lL][iI][pP]|[cC][lL][oO][nN][eE]|[cC][lL][oO][sS][eE]-[qQ][uU][oO][tT][eE]|[cC][lL][oO][sS][eE][sS][tT]-[cC][oO][rR][nN][eE][rR]|[cC][lL][oO][sS][eE][sS][tT]-[sS][iI][dD][eE]|[cC][oO][lL]-[rR][eE][sS][iI][zZ][eE]|[cC][oO][lL][lL][aA][pP][sS][eE]|[cC][oO][lL][oO][rR]|[cC][oO][lL][oO][rR]-[bB][uU][rR][nN]|[cC][oO][lL][oO][rR]-[dD][oO][dD][gG][eE]|[cC][oO][lL][uU][mM][nN]|[cC][oO][lL][uU][mM][nN]-[rR][eE][vV][eE][rR][sS][eE]|[cC][oO][mM][mM][oO][nN]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[cC][oO][mM][pP][aA][cC][tT]|[cC][oO][nN][dD][eE][nN][sS][eE][dD]|[cC][oO][nN][tT][aA][iI][nN]|[cC][oO][nN][tT][eE][nN][tT]|[cC][oO][nN][tT][eE][nN][tT]-[bB][oO][xX]|[cC][oO][nN][tT][eE][nN][tT][sS]|[cC][oO][nN][tT][eE][xX][tT]-[mM][eE][nN][uU]|[cC][oO][nN][tT][eE][xX][tT][uU][aA][lL]|[cC][oO][pP][yY]|[cC][oO][vV][eE][rR]|[cC][rR][iI][sS][pP]-[eE][dD][gG][eE][sS]|[cC][rR][iI][sS][pP][eE][dD][gG][eE][sS]|[cC][rR][oO][sS][sS][hH][aA][iI][rR]|[cC][yY][cC][lL][iI][cC]|[dD][aA][rR][kK]|[dD][aA][rR][kK][eE][nN]|[dD][aA][sS][hH][eE][dD]|[dD][eE][cC][iI][mM][aA][lL]|[dD][eE][fF][aA][uU][lL][tT]|[dD][eE][nN][sS][eE]|[dD][iI][aA][gG][oO][nN][aA][lL]-[fF][rR][aA][cC][tT][iI][oO][nN][sS]|[dD][iI][fF][fF][eE][rR][eE][nN][cC][eE]|[dD][iI][gG][iI][tT][sS]|[dD][iI][sS][aA][bB][lL][eE][dD]|[dD][iI][sS][cC]|[dD][iI][sS][cC][rR][eE][tT][iI][oO][nN][aA][rR][yY]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[dD][iI][sS][tT][rR][iI][bB][uU][tT][eE]|[dD][iI][sS][tT][rR][iI][bB][uU][tT][eE]-[aA][lL][lL]-[lL][iI][nN][eE][sS]|[dD][iI][sS][tT][rR][iI][bB][uU][tT][eE]-[lL][eE][tT][tT][eE][rR]|[dD][iI][sS][tT][rR][iI][bB][uU][tT][eE]-[sS][pP][aA][cC][eE]|[dD][oO][tT]|[dD][oO][tT][tT][eE][dD]|[dD][oO][uU][bB][lL][eE]|[dD][oO][uU][bB][lL][eE]-[cC][iI][rR][cC][lL][eE]|[dD][oO][wW][nN][lL][eE][fF][tT]|[dD][oO][wW][nN][rR][iI][gG][hH][tT]|[eE]-[rR][eE][sS][iI][zZ][eE]|[eE][aA][cC][hH]-[lL][iI][nN][eE]|[eE][aA][sS][eE]|[eE][aA][sS][eE]-[iI][nN]|[eE][aA][sS][eE]-[iI][nN]-[oO][uU][tT]|[eE][aA][sS][eE]-[oO][uU][tT]|[eE][cC][oO][nN][oO][mM][yY]|[eE][lL][lL][iI][pP][sS][eE]|[eE][lL][lL][iI][pP][sS][iI][sS]|[eE][mM][bB][eE][dD]|[eE][nN][dD]|[eE][vV][eE][nN][oO][dD][dD]|[eE][wW]-[rR][eE][sS][iI][zZ][eE]|[eE][xX][aA][cC][tT]|[eE][xX][cC][lL][uU][dD][eE]|[eE][xX][cC][lL][uU][sS][iI][oO][nN]|[eE][xX][pP][aA][nN][dD][eE][dD]|[eE][xX][tT][eE][nN][dD][sS]|[eE][xX][tT][rR][aA]-[cC][oO][nN][dD][eE][nN][sS][eE][dD]|[eE][xX][tT][rR][aA]-[eE][xX][pP][aA][nN][dD][eE][dD]|[fF][aA][lL][lL][bB][aA][cC][kK]|[fF][aA][rR][tT][hH][eE][sS][tT]-[cC][oO][rR][nN][eE][rR]|[fF][aA][rR][tT][hH][eE][sS][tT]-[sS][iI][dD][eE]|[fF][iI][lL][lL]|[fF][iI][lL][lL]-[aA][vV][aA][iI][lL][aA][bB][lL][eE]|[fF][iI][lL][lL]-[bB][oO][xX]|[fF][iI][lL][lL][eE][dD]|[fF][iI][tT]-[cC][oO][nN][tT][eE][nN][tT]|[fF][iI][xX][eE][dD]|[fF][lL][aA][tT]|[fF][lL][eE][xX]|[fF][lL][eE][xX]-[eE][nN][dD]|[fF][lL][eE][xX]-[sS][tT][aA][rR][tT]|[fF][lL][iI][pP]|[fF][lL][oO][wW]|[fF][lL][oO][wW]-[rR][oO][oO][tT]|[fF][oO][rR][wW][aA][rR][dD][sS]|[fF][rR][eE][eE][zZ][eE]|[fF][rR][oO][mM]-[iI][mM][aA][gG][eE]|[fF][uU][lL][lL]-[wW][iI][dD][tT][hH]|[gG][eE][oO][mM][eE][tT][rR][iI][cC][pP][rR][eE][cC][iI][sS][iI][oO][nN]|[gG][eE][oO][rR][gG][iI][aA][nN]|[gG][rR][aA][bB]|[gG][rR][aA][bB][bB][iI][nN][gG]|[gG][rR][aA][yY][sS][cC][aA][lL][eE]|[gG][rR][iI][dD]|[gG][rR][oO][oO][vV][eE]|[hH][aA][nN][dD]|[hH][aA][nN][gG][iI][nN][gG]|[hH][aA][rR][dD]-[lL][iI][gG][hH][tT]|[hH][eE][lL][pP]|[hH][iI][dD][dD][eE][nN]|[hH][iI][dD][eE]|[hH][iI][sS][tT][oO][rR][iI][cC][aA][lL]-[fF][oO][rR][mM][sS]|[hH][iI][sS][tT][oO][rR][iI][cC][aA][lL]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[hH][oO][rR][iI][zZ][oO][nN][tT][aA][lL]|[hH][oO][rR][iI][zZ][oO][nN][tT][aA][lL]-[tT][bB]|[hH][uU][eE]|[iI][cC][oO][nN]|[iI][dD][eE][oO][gG][rR][aA][pP][hH]-[aA][lL][pP][hH][aA]|[iI][dD][eE][oO][gG][rR][aA][pP][hH]-[nN][uU][mM][eE][rR][iI][cC]|[iI][dD][eE][oO][gG][rR][aA][pP][hH]-[pP][aA][rR][eE][nN][tT][hH][eE][sS][iI][sS]|[iI][dD][eE][oO][gG][rR][aA][pP][hH]-[sS][pP][aA][cC][eE]|[iI][dD][eE][oO][gG][rR][aA][pP][hH][iI][cC]|[iI][nN][aA][cC][tT][iI][vV][eE]|[iI][nN][fF][iI][nN][iI][tT][eE]|[iI][nN][hH][eE][rR][iI][tT]|[iI][nN][iI][tT][iI][aA][lL]|[iI][nN][lL][iI][nN][eE]|[iI][nN][lL][iI][nN][eE]-[aA][xX][iI][sS]|[iI][nN][lL][iI][nN][eE]-[bB][lL][oO][cC][kK]|[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[iI][nN][lL][iI][nN][eE]-[fF][lL][eE][xX]|[iI][nN][lL][iI][nN][eE]-[gG][rR][iI][dD]|[iI][nN][lL][iI][nN][eE]-[lL][iI][sS][tT]-[iI][tT][eE][mM]|[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[iI][nN][lL][iI][nN][eE]-[tT][aA][bB][lL][eE]|[iI][nN][sS][eE][tT]|[iI][nN][sS][iI][dD][eE]|[iI][nN][tT][eE][rR]-[cC][hH][aA][rR][aA][cC][tT][eE][rR]|[iI][nN][tT][eE][rR]-[iI][dD][eE][oO][gG][rR][aA][pP][hH]|[iI][nN][tT][eE][rR]-[wW][oO][rR][dD]|[iI][nN][tT][eE][rR][sS][eE][cC][tT]|[iI][nN][vV][eE][rR][tT]|[iI][sS][oO][lL][aA][tT][eE]|[iI][sS][oO][lL][aA][tT][eE]-[oO][vV][eE][rR][rR][iI][dD][eE]|[iI][tT][aA][lL][iI][cC]|[jJ][iI][sS]04|[jJ][iI][sS]78|[jJ][iI][sS]83|[jJ][iI][sS]90|[jJ][uU][sS][tT][iI][fF][yY]|[jJ][uU][sS][tT][iI][fF][yY]-[aA][lL][lL]|[kK][aA][nN][nN][aA][dD][aA]|[kK][eE][eE][pP]-[aA][lL][lL]|[lL][aA][nN][dD][sS][cC][aA][pP][eE]|[lL][aA][rR][gG][eE]|[lL][aA][rR][gG][eE][rR]|[lL][eE][fF][tT]|[lL][iI][gG][hH][tT]|[lL][iI][gG][hH][tT][eE][nN]|[lL][iI][gG][hH][tT][eE][rR]|[lL][iI][nN][eE]|[lL][iI][nN][eE]-[eE][dD][gG][eE]|[lL][iI][nN][eE]-[tT][hH][rR][oO][uU][gG][hH]|[lL][iI][nN][eE][aA][rR]|[lL][iI][nN][eE][aA][rR][rR][gG][bB]|[lL][iI][nN][iI][nN][gG]-[nN][uU][mM][sS]|[lL][iI][sS][tT]-[iI][tT][eE][mM]|[lL][oO][cC][aA][lL]|[lL][oO][oO][sS][eE]|[lL][oO][wW][eE][rR][cC][aA][sS][eE]|[lL][rR]|[lL][rR]-[tT][bB]|[lL][tT][rR]|[lL][uU][mM][iI][nN][aA][nN][cC][eE]|[lL][uU][mM][iI][nN][oO][sS][iI][tT][yY]|[mM][aA][iI][nN]-[sS][iI][zZ][eE]|[mM][aA][nN][dD][aA][tT][oO][rR][yY]|[mM][aA][nN][iI][pP][uU][lL][aA][tT][iI][oO][nN]|[mM][aA][nN][uU][aA][lL]|[mM][aA][rR][gG][iI][nN]-[bB][oO][xX]|[mM][aA][tT][cC][hH]-[pP][aA][rR][eE][nN][tT]|[mM][aA][tT][cC][hH]-[sS][oO][uU][rR][cC][eE]|[mM][aA][tT][hH][eE][mM][aA][tT][iI][cC][aA][lL]|[mM][aA][xX]-[cC][oO][nN][tT][eE][nN][tT]|[mM][eE][dD][iI][uU][mM]|[mM][eE][nN][uU]|[mM][eE][sS][sS][aA][gG][eE]-[bB][oO][xX]|[mM][iI][dD][dD][lL][eE]|[mM][iI][nN]-[cC][oO][nN][tT][eE][nN][tT]|[mM][iI][tT][eE][rR]|[mM][iI][xX][eE][dD]|[mM][oO][vV][eE]|[mM][uU][lL][tT][iI][pP][lL][yY]|[nN]-[rR][eE][sS][iI][zZ][eE]|[nN][aA][rR][rR][oO][wW][eE][rR]|[nN][eE]-[rR][eE][sS][iI][zZ][eE]|[nN][eE][aA][rR][eE][sS][tT]-[nN][eE][iI][gG][hH][bB][oO][rR]|[nN][eE][sS][wW]-[rR][eE][sS][iI][zZ][eE]|[nN][eE][wW][sS][pP][aA][pP][eE][rR]|[nN][oO]-[cC][hH][aA][nN][gG][eE]|[nN][oO]-[cC][lL][iI][pP]|[nN][oO]-[cC][lL][oO][sS][eE]-[qQ][uU][oO][tT][eE]|[nN][oO]-[cC][oO][mM][mM][oO][nN]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[nN][oO]-[cC][oO][nN][tT][eE][xX][tT][uU][aA][lL]|[nN][oO]-[dD][iI][sS][cC][rR][eE][tT][iI][oO][nN][aA][rR][yY]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[nN][oO]-[dD][rR][oO][pP]|[nN][oO]-[hH][iI][sS][tT][oO][rR][iI][cC][aA][lL]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[nN][oO]-[oO][pP][eE][nN]-[qQ][uU][oO][tT][eE]|[nN][oO]-[rR][eE][pP][eE][aA][tT]|[nN][oO][nN][eE]|[nN][oO][nN][zZ][eE][rR][oO]|[nN][oO][rR][mM][aA][lL]|[nN][oO][tT]-[aA][lL][lL][oO][wW][eE][dD]|[nN][oO][wW][rR][aA][pP]|[nN][sS]-[rR][eE][sS][iI][zZ][eE]|[nN][uU][mM][bB][eE][rR][sS]|[nN][uU][mM][eE][rR][iI][cC]|[nN][wW]-[rR][eE][sS][iI][zZ][eE]|[nN][wW][sS][eE]-[rR][eE][sS][iI][zZ][eE]|[oO][bB][lL][iI][qQ][uU][eE]|[oO][lL][dD][sS][tT][yY][lL][eE]-[nN][uU][mM][sS]|[oO][pP][eE][nN]|[oO][pP][eE][nN]-[qQ][uU][oO][tT][eE]|[oO][pP][tT][iI][mM][iI][zZ][eE][lL][eE][gG][iI][bB][iI][lL][iI][tT][yY]|[oO][pP][tT][iI][mM][iI][zZ][eE][qQ][uU][aA][lL][iI][tT][yY]|[oO][pP][tT][iI][mM][iI][zZ][eE][sS][pP][eE][eE][dD]|[oO][pP][tT][iI][oO][nN][aA][lL]|[oO][rR][dD][iI][nN][aA][lL]|[oO][uU][tT][sS][eE][tT]|[oO][uU][tT][sS][iI][dD][eE]|[oO][vV][eE][rR]|[oO][vV][eE][rR][lL][aA][yY]|[oO][vV][eE][rR][lL][iI][nN][eE]|[pP][aA][dD][dD][iI][nN][gG]|[pP][aA][dD][dD][iI][nN][gG]-[bB][oO][xX]|[pP][aA][gG][eE]|[pP][aA][iI][nN][tT][eE][dD]|[pP][aA][nN]-[dD][oO][wW][nN]|[pP][aA][nN]-[lL][eE][fF][tT]|[pP][aA][nN]-[rR][iI][gG][hH][tT]|[pP][aA][nN]-[uU][pP]|[pP][aA][nN]-[xX]|[pP][aA][nN]-[yY]|[pP][aA][uU][sS][eE][dD]|[pP][eE][tT][iI][tT][eE]-[cC][aA][pP][sS]|[pP][iI][xX][eE][lL][aA][tT][eE][dD]|[pP][lL][aA][iI][nN][tT][eE][xX][tT]|[pP][oO][iI][nN][tT][eE][rR]|[pP][oO][rR][tT][rR][aA][iI][tT]|[pP][rR][eE]|[pP][rR][eE]-[lL][iI][nN][eE]|[pP][rR][eE]-[wW][rR][aA][pP]|[pP][rR][eE][sS][eE][rR][vV][eE]-3[dD]|[pP][rR][oO][gG][rR][eE][sS][sS]|[pP][rR][oO][gG][rR][eE][sS][sS][iI][vV][eE]|[pP][rR][oO][pP][oO][rR][tT][iI][oO][nN][aA][lL]-[nN][uU][mM][sS]|[pP][rR][oO][pP][oO][rR][tT][iI][oO][nN][aA][lL]-[wW][iI][dD][tT][hH]|[pP][rR][oO][xX][iI][mM][iI][tT][yY]|[rR][aA][dD][iI][aA][lL]|[rR][eE][cC][tT][oO]|[rR][eE][gG][iI][oO][nN]|[rR][eE][lL][aA][tT][iI][vV][eE]|[rR][eE][mM][oO][vV][eE]|[rR][eE][pP][eE][aA][tT]|[rR][eE][pP][eE][aA][tT]-[xXyY]|[rR][eE][sS][eE][tT]-[sS][iI][zZ][eE]|[rR][eE][vV][eE][rR][sS][eE]|[rR][eE][vV][eE][rR][tT]|[rR][eE][vV][eE][rR][tT]-[lL][aA][yY][eE][rR]|[rR][iI][dD][gG][eE]|[rR][iI][gG][hH][tT]|[rR][lL]|[rR][lL]-[tT][bB]|[rR][oO][uU][nN][dD]|[rR][oO][wW]|[rR][oO][wW]-[rR][eE][sS][iI][zZ][eE]|[rR][oO][wW]-[rR][eE][vV][eE][rR][sS][eE]|[rR][oO][wW]-[sS][eE][vV][eE][rR][sS][eE]|[rR][tT][lL]|[rR][uU][bB][yY]|[rR][uU][bB][yY]-[bB][aA][sS][eE]|[rR][uU][bB][yY]-[bB][aA][sS][eE]-[cC][oO][nN][tT][aA][iI][nN][eE][rR]|[rR][uU][bB][yY]-[tT][eE][xX][tT]|[rR][uU][bB][yY]-[tT][eE][xX][tT]-[cC][oO][nN][tT][aA][iI][nN][eE][rR]|[rR][uU][nN]-[iI][nN]|[rR][uU][nN][nN][iI][nN][gG]|[sS]-[rR][eE][sS][iI][zZ][eE]|[sS][aA][tT][uU][rR][aA][tT][iI][oO][nN]|[sS][cC][aA][lL][eE]-[dD][oO][wW][nN]|[sS][cC][rR][eE][eE][nN]|[sS][cC][rR][oO][lL][lL]|[sS][cC][rR][oO][lL][lL]-[pP][oO][sS][iI][tT][iI][oO][nN]|[sS][eE]-[rR][eE][sS][iI][zZ][eE]|[sS][eE][mM][iI]-[cC][oO][nN][dD][eE][nN][sS][eE][dD]|[sS][eE][mM][iI]-[eE][xX][pP][aA][nN][dD][eE][dD]|[sS][eE][pP][aA][rR][aA][tT][eE]|[sS][eE][sS][aA][mM][eE]|[sS][hH][oO][wW]|[sS][iI][dD][eE][wW][aA][yY][sS]|[sS][iI][dD][eE][wW][aA][yY][sS]-[lL][eE][fF][tT]|[sS][iI][dD][eE][wW][aA][yY][sS]-[lL][rR]|[sS][iI][dD][eE][wW][aA][yY][sS]-[rR][iI][gG][hH][tT]|[sS][iI][dD][eE][wW][aA][yY][sS]-[rR][lL]|[sS][iI][mM][pP][lL][iI][fF][iI][eE][dD]|[sS][lL][aA][sS][hH][eE][dD]-[zZ][eE][rR][oO]|[sS][lL][iI][cC][eE]|[sS][mM][aA][lL][lL]|[sS][mM][aA][lL][lL]-[cC][aA][pP][sS]|[sS][mM][aA][lL][lL]-[cC][aA][pP][tT][iI][oO][nN]|[sS][mM][aA][lL][lL][eE][rR]|[sS][mM][oO][oO][tT][hH]|[sS][oO][fF][tT]-[lL][iI][gG][hH][tT]|[sS][oO][lL][iI][dD]|[sS][pP][aA][cC][eE]|[sS][pP][aA][cC][eE]-[aA][rR][oO][uU][nN][dD]|[sS][pP][aA][cC][eE]-[bB][eE][tT][wW][eE][eE][nN]|[sS][pP][aA][cC][eE]-[eE][vV][eE][nN][lL][yY]|[sS][pP][eE][lL][lL]-[oO][uU][tT]|[sS][qQ][uU][aA][rR][eE]|[sS][rR][gG][bB]|[sS][tT][aA][cC][kK][eE][dD]-[fF][rR][aA][cC][tT][iI][oO][nN][sS]|[sS][tT][aA][rR][tT]|[sS][tT][aA][tT][iI][cC]|[sS][tT][aA][tT][uU][sS]-[bB][aA][rR]|[sS][wW][aA][pP]|[sS][tT][eE][pP]-[eE][nN][dD]|[sS][tT][eE][pP]-[sS][tT][aA][rR][tT]|[sS][tT][iI][cC][kK][yY]|[sS][tT][rR][eE][tT][cC][hH]|[sS][tT][rR][iI][cC][tT]|[sS][tT][rR][oO][kK][eE]|[sS][tT][rR][oO][kK][eE]-[bB][oO][xX]|[sS][tT][yY][lL][eE]|[sS][uU][bB]|[sS][uU][bB][gG][rR][iI][dD]|[sS][uU][bB][pP][iI][xX][eE][lL]-[aA][nN][tT][iI][aA][lL][iI][aA][sS][eE][dD]|[sS][uU][bB][tT][rR][aA][cC][tT]|[sS][uU][pP][eE][rR]|[sS][wW]-[rR][eE][sS][iI][zZ][eE]|[sS][yY][mM][bB][oO][lL][iI][cC]|[tT][aA][bB][lL][eE]|[tT][aA][bB][lL][eE]-[cC][aA][pP][tT][iI][oO][nN]|[tT][aA][bB][lL][eE]-[cC][eE][lL][lL]|[tT][aA][bB][lL][eE]-[cC][oO][lL][uU][mM][nN]|[tT][aA][bB][lL][eE]-[cC][oO][lL][uU][mM][nN]-[gG][rR][oO][uU][pP]|[tT][aA][bB][lL][eE]-[fF][oO][oO][tT][eE][rR]-[gG][rR][oO][uU][pP]|[tT][aA][bB][lL][eE]-[hH][eE][aA][dD][eE][rR]-[gG][rR][oO][uU][pP]|[tT][aA][bB][lL][eE]-[rR][oO][wW]|[tT][aA][bB][lL][eE]-[rR][oO][wW]-[gG][rR][oO][uU][pP]|[tT][aA][bB][uU][lL][aA][rR]-[nN][uU][mM][sS]|[tT][bB]|[tT][bB]-[rR][lL]|[tT][eE][xX][tT]|[tT][eE][xX][tT]-[aA][fF][tT][eE][rR]-[eE][dD][gG][eE]|[tT][eE][xX][tT]-[bB][eE][fF][oO][rR][eE]-[eE][dD][gG][eE]|[tT][eE][xX][tT]-[bB][oO][tT][tT][oO][mM]|[tT][eE][xX][tT]-[tT][oO][pP]|[tT][hH][iI][cC][kK]|[tT][hH][iI][nN]|[tT][iI][tT][lL][iI][nN][gG]-[cC][aA][pP][sS]|[tT][oO][pP]|[tT][oO][pP]-[oO][uU][tT][sS][iI][dD][eE]|[tT][oO][uU][cC][hH]|[tT][rR][aA][dD][iI][tT][iI][oO][nN][aA][lL]|[tT][rR][aA][nN][sS][pP][aA][rR][eE][nN][tT]|[tT][rR][iI][aA][nN][gG][lL][eE]|[uU][lL][tT][rR][aA]-[cC][oO][nN][dD][eE][nN][sS][eE][dD]|[uU][lL][tT][rR][aA]-[eE][xX][pP][aA][nN][dD][eE][dD]|[uU][nN][dD][eE][rR]|[uU][nN][dD][eE][rR][lL][iI][nN][eE]|[uU][nN][iI][cC][aA][sS][eE]|[uU][nN][sS][eE][tT]|[uU][pP][lL][eE][fF][tT]|[uU][pP][pP][eE][rR][cC][aA][sS][eE]|[uU][pP][rR][iI][gG][hH][tT]|[uU][sS][eE]-[gG][lL][yY][pP][hH]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]|[uU][sS][eE]-[sS][cC][rR][iI][pP][tT]|[vV][eE][rR][sS][oO]|[vV][eE][rR][tT][iI][cC][aA][lL]|[vV][eE][rR][tT][iI][cC][aA][lL]-[iI][dD][eE][oO][gG][rR][aA][pP][hH][iI][cC]|[vV][eE][rR][tT][iI][cC][aA][lL]-[lL][rR]|[vV][eE][rR][tT][iI][cC][aA][lL]-[rR][lL]|[vV][eE][rR][tT][iI][cC][aA][lL]-[tT][eE][xX][tT]|[vV][iI][eE][wW]-[bB][oO][xX]|[vV][iI][sS][iI][bB][lL][eE]|[vV][iI][sS][iI][bB][lL][eE][fF][iI][lL][lL]|[vV][iI][sS][iI][bB][lL][eE][pP][aA][iI][nN][tT][eE][dD]|[vV][iI][sS][iI][bB][lL][eE][sS][tT][rR][oO][kK][eE]|[wW]-[rR][eE][sS][iI][zZ][eE]|[wW][aA][iI][tT]|[wW][aA][vV][yY]|[wW][eE][iI][gG][hH][tT]|[wW][hH][iI][tT][eE][sS][pP][aA][cC][eE]|[wW][iI][dD][eE][rR]|[wW][oO][rR][dD][sS]|[wW][rR][aA][pP]|[wW][rR][aA][pP]-[rR][eE][vV][eE][rR][sS][eE]|[xX]|[xX]-[lL][aA][rR][gG][eE]|[xX]-[sS][mM][aA][lL][lL]|[xX][xX]-[lL][aA][rR][gG][eE]|[xX][xX]-[sS][mM][aA][lL][lL]|[yY]|[zZ][eE][rR][oO]|[zZ][oO][oO][mM]-[iI][nN]|[zZ][oO][oO][mM]-[oO][uU][tT])(?![\\w-])"
+    },
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])([aA][rR][aA][bB][iI][cC]-[iI][nN][dD][iI][cC]|[aA][rR][mM][eE][nN][iI][aA][nN]|[bB][eE][nN][gG][aA][lL][iI]|[cC][aA][mM][bB][oO][dD][iI][aA][nN]|[cC][iI][rR][cC][lL][eE]|[cC][jJ][kK]-[dD][eE][cC][iI][mM][aA][lL]|[cC][jJ][kK]-[eE][aA][rR][tT][hH][lL][yY]-[bB][rR][aA][nN][cC][hH]|[cC][jJ][kK]-[hH][eE][aA][vV][eE][nN][lL][yY]-[sS][tT][eE][mM]|[cC][jJ][kK]-[iI][dD][eE][oO][gG][rR][aA][pP][hH][iI][cC]|[dD][eE][cC][iI][mM][aA][lL]|[dD][eE][cC][iI][mM][aA][lL]-[lL][eE][aA][dD][iI][nN][gG]-[zZ][eE][rR][oO]|[dD][eE][vV][aA][nN][aA][gG][aA][rR][iI]|[dD][iI][sS][cC]|[dD][iI][sS][cC][lL][oO][sS][uU][rR][eE]-[cC][lL][oO][sS][eE][dD]|[dD][iI][sS][cC][lL][oO][sS][uU][rR][eE]-[oO][pP][eE][nN]|[eE][tT][hH][iI][oO][pP][iI][cC]-[hH][aA][lL][eE][hH][aA][mM][eE]-[aA][mM]|[eE][tT][hH][iI][oO][pP][iI][cC]-[hH][aA][lL][eE][hH][aA][mM][eE]-[tT][iI]-[eE][rRtT]|[eE][tT][hH][iI][oO][pP][iI][cC]-[nN][uU][mM][eE][rR][iI][cC]|[gG][eE][oO][rR][gG][iI][aA][nN]|[gG][uU][jJ][aA][rR][aA][tT][iI]|[gG][uU][rR][mM][uU][kK][hH][iI]|[hH][aA][nN][gG][uU][lL]|[hH][aA][nN][gG][uU][lL]-[cC][oO][nN][sS][oO][nN][aA][nN][tT]|[hH][eE][bB][rR][eE][wW]|[hH][iI][rR][aA][gG][aA][nN][aA]|[hH][iI][rR][aA][gG][aA][nN][aA]-[iI][rR][oO][hH][aA]|[jJ][aA][pP][aA][nN][eE][sS][eE]-[fF][oO][rR][mM][aA][lL]|[jJ][aA][pP][aA][nN][eE][sS][eE]-[iI][nN][fF][oO][rR][mM][aA][lL]|[kK][aA][nN][nN][aA][dD][aA]|[kK][aA][tT][aA][kK][aA][nN][aA]|[kK][aA][tT][aA][kK][aA][nN][aA]-[iI][rR][oO][hH][aA]|[kK][hH][mM][eE][rR]|[kK][oO][rR][eE][aA][nN]-[hH][aA][nN][gG][uU][lL]-[fF][oO][rR][mM][aA][lL]|[kK][oO][rR][eE][aA][nN]-[hH][aA][nN][jJ][aA]-[fF][oO][rR][mM][aA][lL]|[kK][oO][rR][eE][aA][nN]-[hH][aA][nN][jJ][aA]-[iI][nN][fF][oO][rR][mM][aA][lL]|[lL][aA][oO]|[lL][oO][wW][eE][rR]-[aA][lL][pP][hH][aA]|[lL][oO][wW][eE][rR]-[aA][rR][mM][eE][nN][iI][aA][nN]|[lL][oO][wW][eE][rR]-[gG][rR][eE][eE][kK]|[lL][oO][wW][eE][rR]-[lL][aA][tT][iI][nN]|[lL][oO][wW][eE][rR]-[rR][oO][mM][aA][nN]|[mM][aA][lL][aA][yY][aA][lL][aA][mM]|[mM][oO][nN][gG][oO][lL][iI][aA][nN]|[mM][yY][aA][nN][mM][aA][rR]|[oO][rR][iI][yY][aA]|[pP][eE][rR][sS][iI][aA][nN]|[sS][iI][mM][pP]-[cC][hH][iI][nN][eE][sS][eE]-[fF][oO][rR][mM][aA][lL]|[sS][iI][mM][pP]-[cC][hH][iI][nN][eE][sS][eE]-[iI][nN][fF][oO][rR][mM][aA][lL]|[sS][qQ][uU][aA][rR][eE]|[tT][aA][mM][iI][lL]|[tT][eE][lL][uU][gG][uU]|[tT][hH][aA][iI]|[tT][iI][bB][eE][tT][aA][nN]|[tT][rR][aA][dD]-[cC][hH][iI][nN][eE][sS][eE]-[fF][oO][rR][mM][aA][lL]|[tT][rR][aA][dD]-[cC][hH][iI][nN][eE][sS][eE]-[iI][nN][fF][oO][rR][mM][aA][lL]|[uU][pP][pP][eE][rR]-[aA][lL][pP][hH][aA]|[uU][pP][pP][eE][rR]-[aA][rR][mM][eE][nN][iI][aA][nN]|[uU][pP][pP][eE][rR]-[lL][aA][tT][iI][nN]|[uU][pP][pP][eE][rR]-[rR][oO][mM][aA][nN]|[uU][rR][dD][uU])(?![\\w-])"
+    },
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])(?:-(?:[aA][hH]|[aA][pP][pP][lL][eE]|[aA][tT][sS][cC]|[eE][pP][uU][bB]|[hH][pP]|[kK][hH][tT][mM][lL]|[mM][oO][zZ]|[mM][sS]|[oO]|[rR][iI][mM]|[rR][oO]|[tT][cC]|[wW][aA][pP]|[wW][eE][bB][kK][iI][tT]|[xX][vV])|(?:[mM][sS][oO]|[pP][rR][iI][nN][cC][eE]))-[a-zA-Z-]+"
+    },
+    {
+     "name": "constant.other.css",
+     "match": "(?<![\\w-])(?:[aA][rR][iI][aA][lL]|[cC][eE][nN][tT][uU][rR][yY]|[cC][oO][mM][iI][cC]|[cC][oO][uU][rR][iI][eE][rR]|[gG][aA][rR][aA][mM][oO][nN][dD]|[gG][eE][oO][rR][gG][iI][aA]|[hH][eE][lL][vV][eE][tT][iI][cC][aA]|[iI][mM][pP][aA][cC][tT]|[lL][uU][cC][iI][dD][aA]|[sS][yY][mM][bB][oO][lL]|[sS][yY][sS][tT][eE][mM]-[uU][iI]|[sS][yY][sS][tT][eE][mM]|[tT][aA][hH][oO][mM][aA]|[tT][iI][mM][eE][sS]|[tT][rR][eE][bB][uU][cC][hH][eE][tT]|[uU][iI]-[mM][oO][nN][oO][sS][pP][aA][cC][eE]|[uU][iI]-[rR][oO][uU][nN][dD][eE][dD]|[uU][iI]-[sS][aA][nN][sS]-[sS][eE][rR][iI][fF]|[uU][iI]-[sS][eE][rR][iI][fF]|[uU][tT][oO][pP][iI][aA]|[vV][eE][rR][dD][aA][nN][aA]|[wW][eE][bB][dD][iI][nN][gG][sS]|[sS][aA][nN][sS]-[sS][eE][rR][iI][fF]|[sS][eE][rR][iI][fF]|[mM][oO][nN][oO][sS][pP][aA][cC][eE])(?![\\w-])"
+    }
+   ]
+  },
+  "property-names": {
+   "patterns": [
+    {
+     "name": "keyword.other.css",
+     "match": "(?<![\\w-])(?:[aA][cC][cC][eE][nN][tT]-[cC][oO][lL][oO][rR]|[aA][dD][dD][iI][tT][iI][vV][eE]-[sS][yY][mM][bB][oO][lL][sS]|[aA][lL][iI][gG][nN]-[cC][oO][nN][tT][eE][nN][tT]|[aA][lL][iI][gG][nN]-[iI][tT][eE][mM][sS]|[aA][lL][iI][gG][nN]-[sS][eE][lL][fF]|[aA][lL][lL]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[dD][eE][lL][aA][yY]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[dD][iI][rR][eE][cC][tT][iI][oO][nN]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[dD][uU][rR][aA][tT][iI][oO][nN]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[fF][iI][lL][lL]-[mM][oO][dD][eE]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[iI][tT][eE][rR][aA][tT][iI][oO][nN]-[cC][oO][uU][nN][tT]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[nN][aA][mM][eE]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[pP][lL][aA][yY]-[sS][tT][aA][tT][eE]|[aA][nN][iI][mM][aA][tT][iI][oO][nN]-[tT][iI][mM][iI][nN][gG]-[fF][uU][nN][cC][tT][iI][oO][nN]|[aA][sS][pP][eE][cC][tT]-[rR][aA][tT][iI][oO]|[bB][aA][cC][kK][dD][rR][oO][pP]-[fF][iI][lL][tT][eE][rR]|[bB][aA][cC][kK][fF][aA][cC][eE]-[vV][iI][sS][iI][bB][iI][lL][iI][tT][yY]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[aA][tT][tT][aA][cC][hH][mM][eE][nN][tT]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[bB][lL][eE][nN][dD]-[mM][oO][dD][eE]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[cC][lL][iI][pP]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[cC][oO][lL][oO][rR]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[iI][mM][aA][gG][eE]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[oO][rR][iI][gG][iI][nN]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[pP][oO][sS][iI][tT][iI][oO][nN]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[pP][oO][sS][iI][tT][iI][oO][nN]-[xXyY]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[rR][eE][pP][eE][aA][tT]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[sS][iI][zZ][eE]|[bB][lL][eE][eE][dD]|[bB][lL][oO][cC][kK]-[sS][iI][zZ][eE]|[bB][oO][rR][dD][eE][rR]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[eE][nN][dD]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[eE][nN][dD]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[eE][nN][dD]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[eE][nN][dD]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[bB][oO][tT][tT][oO][mM]|[bB][oO][rR][dD][eE][rR]-[bB][oO][tT][tT][oO][mM]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[bB][oO][tT][tT][oO][mM]-[lL][eE][fF][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[bB][oO][tT][tT][oO][mM]-[rR][iI][gG][hH][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[bB][oO][tT][tT][oO][mM]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[bB][oO][tT][tT][oO][mM]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[cC][oO][lL][lL][aA][pP][sS][eE]|[bB][oO][rR][dD][eE][rR]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[eE][nN][dD]-[eE][nN][dD]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[eE][nN][dD]-[sS][tT][aA][rR][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[iI][mM][aA][gG][eE]|[bB][oO][rR][dD][eE][rR]-[iI][mM][aA][gG][eE]-[oO][uU][tT][sS][eE][tT]|[bB][oO][rR][dD][eE][rR]-[iI][mM][aA][gG][eE]-[rR][eE][pP][eE][aA][tT]|[bB][oO][rR][dD][eE][rR]-[iI][mM][aA][gG][eE]-[sS][lL][iI][cC][eE]|[bB][oO][rR][dD][eE][rR]-[iI][mM][aA][gG][eE]-[sS][oO][uU][rR][cC][eE]|[bB][oO][rR][dD][eE][rR]-[iI][mM][aA][gG][eE]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[lL][eE][fF][tT]|[bB][oO][rR][dD][eE][rR]-[lL][eE][fF][tT]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[lL][eE][fF][tT]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[lL][eE][fF][tT]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[rR][iI][gG][hH][tT]|[bB][oO][rR][dD][eE][rR]-[rR][iI][gG][hH][tT]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[rR][iI][gG][hH][tT]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[rR][iI][gG][hH][tT]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[sS][pP][aA][cC][iI][nN][gG]|[bB][oO][rR][dD][eE][rR]-[sS][tT][aA][rR][tT]-[eE][nN][dD]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[sS][tT][aA][rR][tT]-[sS][tT][aA][rR][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[tT][oO][pP]|[bB][oO][rR][dD][eE][rR]-[tT][oO][pP]-[cC][oO][lL][oO][rR]|[bB][oO][rR][dD][eE][rR]-[tT][oO][pP]-[lL][eE][fF][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[tT][oO][pP]-[rR][iI][gG][hH][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][rR][dD][eE][rR]-[tT][oO][pP]-[sS][tT][yY][lL][eE]|[bB][oO][rR][dD][eE][rR]-[tT][oO][pP]-[wW][iI][dD][tT][hH]|[bB][oO][rR][dD][eE][rR]-[wW][iI][dD][tT][hH]|[bB][oO][tT][tT][oO][mM]|[bB][oO][xX]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[bB][rR][eE][aA][kK]|[bB][oO][xX]-[sS][hH][aA][dD][oO][wW]|[bB][oO][xX]-[sS][iI][zZ][iI][nN][gG]|[bB][rR][eE][aA][kK]-[aA][fF][tT][eE][rR]|[bB][rR][eE][aA][kK]-[bB][eE][fF][oO][rR][eE]|[bB][rR][eE][aA][kK]-[iI][nN][sS][iI][dD][eE]|[cC][aA][pP][tT][iI][oO][nN]-[sS][iI][dD][eE]|[cC][aA][rR][eE][tT]-[cC][oO][lL][oO][rR]|[cC][lL][eE][aA][rR]|[cC][lL][iI][pP]|[cC][lL][iI][pP]-[pP][aA][tT][hH]|[cC][lL][iI][pP]-[rR][uU][lL][eE]|[cC][oO][lL][oO][rR]|[cC][oO][lL][oO][rR]-[aA][dD][jJ][uU][sS][tT]|[cC][oO][lL][oO][rR]-[iI][nN][tT][eE][rR][pP][oO][lL][aA][tT][iI][oO][nN]-[fF][iI][lL][tT][eE][rR][sS]|[cC][oO][lL][oO][rR]-[sS][cC][hH][eE][mM][eE]|[cC][oO][lL][uU][mM][nN]-[cC][oO][uU][nN][tT]|[cC][oO][lL][uU][mM][nN]-[fF][iI][lL][lL]|[cC][oO][lL][uU][mM][nN]-[gG][aA][pP]|[cC][oO][lL][uU][mM][nN]-[rR][uU][lL][eE]|[cC][oO][lL][uU][mM][nN]-[rR][uU][lL][eE]-[cC][oO][lL][oO][rR]|[cC][oO][lL][uU][mM][nN]-[rR][uU][lL][eE]-[sS][tT][yY][lL][eE]|[cC][oO][lL][uU][mM][nN]-[rR][uU][lL][eE]-[wW][iI][dD][tT][hH]|[cC][oO][lL][uU][mM][nN]-[sS][pP][aA][nN]|[cC][oO][lL][uU][mM][nN]-[wW][iI][dD][tT][hH]|[cC][oO][lL][uU][mM][nN][sS]|[cC][oO][nN][tT][aA][iI][nN]|[cC][oO][nN][tT][aA][iI][nN][eE][rR]|[cC][oO][nN][tT][aA][iI][nN][eE][rR]-[nN][aA][mM][eE]|[cC][oO][nN][tT][aA][iI][nN][eE][rR]-[tT][yY][pP][eE]|[cC][oO][nN][tT][eE][nN][tT]|[cC][oO][uU][nN][tT][eE][rR]-[iI][nN][cC][rR][eE][mM][eE][nN][tT]|[cC][oO][uU][nN][tT][eE][rR]-[rR][eE][sS][eE][tT]|[cC][uU][rR][sS][oO][rR]|[dD][iI][rR][eE][cC][tT][iI][oO][nN]|[dD][iI][sS][pP][lL][aA][yY]|[eE][mM][pP][tT][yY]-[cC][eE][lL][lL][sS]|[eE][nN][aA][bB][lL][eE]-[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]|[fF][aA][lL][lL][bB][aA][cC][kK]|[fF][iI][lL][lL]|[fF][iI][lL][lL]-[oO][pP][aA][cC][iI][tT][yY]|[fF][iI][lL][lL]-[rR][uU][lL][eE]|[fF][iI][lL][tT][eE][rR]|[fF][lL][eE][xX]|[fF][lL][eE][xX]-[bB][aA][sS][iI][sS]|[fF][lL][eE][xX]-[dD][iI][rR][eE][cC][tT][iI][oO][nN]|[fF][lL][eE][xX]-[fF][lL][oO][wW]|[fF][lL][eE][xX]-[gG][rR][oO][wW]|[fF][lL][eE][xX]-[sS][hH][rR][iI][nN][kK]|[fF][lL][eE][xX]-[wW][rR][aA][pP]|[fF][lL][oO][aA][tT]|[fF][lL][oO][oO][dD]-[cC][oO][lL][oO][rR]|[fF][lL][oO][oO][dD]-[oO][pP][aA][cC][iI][tT][yY]|[fF][oO][nN][tT]|[fF][oO][nN][tT]-[dD][iI][sS][pP][lL][aA][yY]|[fF][oO][nN][tT]-[fF][aA][mM][iI][lL][yY]|[fF][oO][nN][tT]-[fF][eE][aA][tT][uU][rR][eE]-[sS][eE][tT][tT][iI][nN][gG][sS]|[fF][oO][nN][tT]-[kK][eE][rR][nN][iI][nN][gG]|[fF][oO][nN][tT]-[lL][aA][nN][gG][uU][aA][gG][eE]-[oO][vV][eE][rR][rR][iI][dD][eE]|[fF][oO][nN][tT]-[oO][pP][tT][iI][cC][aA][lL]-[sS][iI][zZ][iI][nN][gG]|[fF][oO][nN][tT]-[sS][iI][zZ][eE]|[fF][oO][nN][tT]-[sS][iI][zZ][eE]-[aA][dD][jJ][uU][sS][tT]|[fF][oO][nN][tT]-[sS][tT][rR][eE][tT][cC][hH]|[fF][oO][nN][tT]-[sS][tT][yY][lL][eE]|[fF][oO][nN][tT]-[sS][yY][nN][tT][hH][eE][sS][iI][sS]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]-[aA][lL][tT][eE][rR][nN][aA][tT][eE][sS]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]-[cC][aA][pP][sS]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]-[eE][aA][sS][tT]-[aA][sS][iI][aA][nN]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]-[lL][iI][gG][aA][tT][uU][rR][eE][sS]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]-[nN][uU][mM][eE][rR][iI][cC]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][nN][tT]-[pP][oO][sS][iI][tT][iI][oO][nN]|[fF][oO][nN][tT]-[vV][aA][rR][iI][aA][tT][iI][oO][nN]-[sS][eE][tT][tT][iI][nN][gG][sS]|[fF][oO][nN][tT]-[wW][eE][iI][gG][hH][tT]|[gG][aA][pP]|[gG][lL][yY][pP][hH]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]-[hH][oO][rR][iI][zZ][oO][nN][tT][aA][lL]|[gG][lL][yY][pP][hH]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]-[vV][eE][rR][tT][iI][cC][aA][lL]|[gG][rR][iI][dD]|[gG][rR][iI][dD]-[aA][rR][eE][aA]|[gG][rR][iI][dD]-[aA][uU][tT][oO]-[cC][oO][lL][uU][mM][nN][sS]|[gG][rR][iI][dD]-[aA][uU][tT][oO]-[fF][lL][oO][wW]|[gG][rR][iI][dD]-[aA][uU][tT][oO]-[rR][oO][wW][sS]|[gG][rR][iI][dD]-[cC][oO][lL][uU][mM][nN]|[gG][rR][iI][dD]-[cC][oO][lL][uU][mM][nN]-[eE][nN][dD]|[gG][rR][iI][dD]-[cC][oO][lL][uU][mM][nN]-[gG][aA][pP]|[gG][rR][iI][dD]-[cC][oO][lL][uU][mM][nN]-[sS][tT][aA][rR][tT]|[gG][rR][iI][dD]-[gG][aA][pP]|[gG][rR][iI][dD]-[rR][oO][wW]|[gG][rR][iI][dD]-[rR][oO][wW]-[eE][nN][dD]|[gG][rR][iI][dD]-[rR][oO][wW]-[gG][aA][pP]|[gG][rR][iI][dD]-[rR][oO][wW]-[sS][tT][aA][rR][tT]|[gG][rR][iI][dD]-[tT][eE][mM][pP][lL][aA][tT][eE]|[gG][rR][iI][dD]-[tT][eE][mM][pP][lL][aA][tT][eE]-[aA][rR][eE][aA][sS]|[gG][rR][iI][dD]-[tT][eE][mM][pP][lL][aA][tT][eE]-[cC][oO][lL][uU][mM][nN][sS]|[gG][rR][iI][dD]-[tT][eE][mM][pP][lL][aA][tT][eE]-[rR][oO][wW][sS]|[hH][aA][nN][gG][iI][nN][gG]-[pP][uU][nN][cC][tT][uU][aA][tT][iI][oO][nN]|[hH][eE][iI][gG][hH][tT]|[hH][yY][pP][hH][eE][nN][sS]|[iI][mM][aA][gG][eE]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]|[iI][mM][aA][gG][eE]-[rR][eE][nN][dD][eE][rR][iI][nN][gG]|[iI][mM][aA][gG][eE]-[rR][eE][sS][oO][lL][uU][tT][iI][oO][nN]|[iI][mM][eE]-[mM][oO][dD][eE]|[iI][nN][iI][tT][iI][aA][lL]-[lL][eE][tT][tT][eE][rR]|[iI][nN][iI][tT][iI][aA][lL]-[lL][eE][tT][tT][eE][rR]-[aA][lL][iI][gG][nN]|[iI][nN][lL][iI][nN][eE]-[sS][iI][zZ][eE]|[iI][nN][sS][eE][tT]|[iI][nN][sS][eE][tT]-[bB][lL][oO][cC][kK]|[iI][nN][sS][eE][tT]-[bB][lL][oO][cC][kK]-[eE][nN][dD]|[iI][nN][sS][eE][tT]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[iI][nN][sS][eE][tT]-[iI][nN][lL][iI][nN][eE]|[iI][nN][sS][eE][tT]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[iI][nN][sS][eE][tT]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[iI][sS][oO][lL][aA][tT][iI][oO][nN]|[jJ][uU][sS][tT][iI][fF][yY]-[cC][oO][nN][tT][eE][nN][tT]|[jJ][uU][sS][tT][iI][fF][yY]-[iI][tT][eE][mM][sS]|[jJ][uU][sS][tT][iI][fF][yY]-[sS][eE][lL][fF]|[kK][eE][rR][nN][iI][nN][gG]|[lL][eE][fF][tT]|[lL][eE][tT][tT][eE][rR]-[sS][pP][aA][cC][iI][nN][gG]|[lL][iI][gG][hH][tT][iI][nN][gG]-[cC][oO][lL][oO][rR]|[lL][iI][nN][eE]-[bB][rR][eE][aA][kK]|[lL][iI][nN][eE]-[cC][lL][aA][mM][pP]|[lL][iI][nN][eE]-[hH][eE][iI][gG][hH][tT]|[lL][iI][sS][tT]-[sS][tT][yY][lL][eE]|[lL][iI][sS][tT]-[sS][tT][yY][lL][eE]-[iI][mM][aA][gG][eE]|[lL][iI][sS][tT]-[sS][tT][yY][lL][eE]-[pP][oO][sS][iI][tT][iI][oO][nN]|[lL][iI][sS][tT]-[sS][tT][yY][lL][eE]-[tT][yY][pP][eE]|[mM][aA][rR][gG][iI][nN]|[mM][aA][rR][gG][iI][nN]-[bB][lL][oO][cC][kK]|[mM][aA][rR][gG][iI][nN]-[bB][lL][oO][cC][kK]-[eE][nN][dD]|[mM][aA][rR][gG][iI][nN]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[mM][aA][rR][gG][iI][nN]-[bB][oO][tT][tT][oO][mM]|[mM][aA][rR][gG][iI][nN]-[iI][nN][lL][iI][nN][eE]|[mM][aA][rR][gG][iI][nN]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[mM][aA][rR][gG][iI][nN]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[mM][aA][rR][gG][iI][nN]-[lL][eE][fF][tT]|[mM][aA][rR][gG][iI][nN]-[rR][iI][gG][hH][tT]|[mM][aA][rR][gG][iI][nN]-[tT][oO][pP]|[mM][aA][rR][kK][eE][rR]-[eE][nN][dD]|[mM][aA][rR][kK][eE][rR]-[mM][iI][dD]|[mM][aA][rR][kK][eE][rR]-[sS][tT][aA][rR][tT]|[mM][aA][rR][kK][sS]|[mM][aA][sS][kK]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]-[mM][oO][dD][eE]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]-[oO][uU][tT][sS][eE][tT]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]-[rR][eE][pP][eE][aA][tT]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]-[sS][lL][iI][cC][eE]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]-[sS][oO][uU][rR][cC][eE]|[mM][aA][sS][kK]-[bB][oO][rR][dD][eE][rR]-[wW][iI][dD][tT][hH]|[mM][aA][sS][kK]-[cC][lL][iI][pP]|[mM][aA][sS][kK]-[cC][oO][mM][pP][oO][sS][iI][tT][eE]|[mM][aA][sS][kK]-[iI][mM][aA][gG][eE]|[mM][aA][sS][kK]-[mM][oO][dD][eE]|[mM][aA][sS][kK]-[oO][rR][iI][gG][iI][nN]|[mM][aA][sS][kK]-[pP][oO][sS][iI][tT][iI][oO][nN]|[mM][aA][sS][kK]-[rR][eE][pP][eE][aA][tT]|[mM][aA][sS][kK]-[sS][iI][zZ][eE]|[mM][aA][sS][kK]-[tT][yY][pP][eE]|[mM][aA][xX]-[bB][lL][oO][cC][kK]-[sS][iI][zZ][eE]|[mM][aA][xX]-[hH][eE][iI][gG][hH][tT]|[mM][aA][xX]-[iI][nN][lL][iI][nN][eE]-[sS][iI][zZ][eE]|[mM][aA][xX]-[lL][iI][nN][eE][sS]|[mM][aA][xX]-[wW][iI][dD][tT][hH]|[mM][aA][xX]-[zZ][oO][oO][mM]|[mM][iI][nN]-[bB][lL][oO][cC][kK]-[sS][iI][zZ][eE]|[mM][iI][nN]-[hH][eE][iI][gG][hH][tT]|[mM][iI][nN]-[iI][nN][lL][iI][nN][eE]-[sS][iI][zZ][eE]|[mM][iI][nN]-[wW][iI][dD][tT][hH]|[mM][iI][nN]-[zZ][oO][oO][mM]|[mM][iI][xX]-[bB][lL][eE][nN][dD]-[mM][oO][dD][eE]|[nN][eE][gG][aA][tT][iI][vV][eE]|[oO][bB][jJ][eE][cC][tT]-[fF][iI][tT]|[oO][bB][jJ][eE][cC][tT]-[pP][oO][sS][iI][tT][iI][oO][nN]|[oO][fF][fF][sS][eE][tT]|[oO][fF][fF][sS][eE][tT]-[aA][nN][cC][hH][oO][rR]|[oO][fF][fF][sS][eE][tT]-[dD][iI][sS][tT][aA][nN][cC][eE]|[oO][fF][fF][sS][eE][tT]-[pP][aA][tT][hH]|[oO][fF][fF][sS][eE][tT]-[pP][oO][sS][iI][tT][iI][oO][nN]|[oO][fF][fF][sS][eE][tT]-[rR][oO][tT][aA][tT][iI][oO][nN]|[oO][pP][aA][cC][iI][tT][yY]|[oO][rR][dD][eE][rR]|[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]|[oO][rR][pP][hH][aA][nN][sS]|[oO][uU][tT][lL][iI][nN][eE]|[oO][uU][tT][lL][iI][nN][eE]-[cC][oO][lL][oO][rR]|[oO][uU][tT][lL][iI][nN][eE]-[oO][fF][fF][sS][eE][tT]|[oO][uU][tT][lL][iI][nN][eE]-[sS][tT][yY][lL][eE]|[oO][uU][tT][lL][iI][nN][eE]-[wW][iI][dD][tT][hH]|[oO][vV][eE][rR][fF][lL][oO][wW]|[oO][vV][eE][rR][fF][lL][oO][wW]-[aA][nN][cC][hH][oO][rR]|[oO][vV][eE][rR][fF][lL][oO][wW]-[bB][lL][oO][cC][kK]|[oO][vV][eE][rR][fF][lL][oO][wW]-[iI][nN][lL][iI][nN][eE]|[oO][vV][eE][rR][fF][lL][oO][wW]-[wW][rR][aA][pP]|[oO][vV][eE][rR][fF][lL][oO][wW]-[xXyY]|[oO][vV][eE][rR][sS][cC][rR][oO][lL][lL]-[bB][eE][hH][aA][vV][iI][oO][rR]|[oO][vV][eE][rR][sS][cC][rR][oO][lL][lL]-[bB][eE][hH][aA][vV][iI][oO][rR]-[bB][lL][oO][cC][kK]|[oO][vV][eE][rR][sS][cC][rR][oO][lL][lL]-[bB][eE][hH][aA][vV][iI][oO][rR]-[iI][nN][lL][iI][nN][eE]|[oO][vV][eE][rR][sS][cC][rR][oO][lL][lL]-[bB][eE][hH][aA][vV][iI][oO][rR]-[xXyY]|[pP][aA][dD]|[pP][aA][dD][dD][iI][nN][gG]|[pP][aA][dD][dD][iI][nN][gG]-[bB][lL][oO][cC][kK]|[pP][aA][dD][dD][iI][nN][gG]-[bB][lL][oO][cC][kK]-[eE][nN][dD]|[pP][aA][dD][dD][iI][nN][gG]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[pP][aA][dD][dD][iI][nN][gG]-[bB][oO][tT][tT][oO][mM]|[pP][aA][dD][dD][iI][nN][gG]-[iI][nN][lL][iI][nN][eE]|[pP][aA][dD][dD][iI][nN][gG]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[pP][aA][dD][dD][iI][nN][gG]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[pP][aA][dD][dD][iI][nN][gG]-[lL][eE][fF][tT]|[pP][aA][dD][dD][iI][nN][gG]-[rR][iI][gG][hH][tT]|[pP][aA][dD][dD][iI][nN][gG]-[tT][oO][pP]|[pP][aA][gG][eE]-[bB][rR][eE][aA][kK]-[aA][fF][tT][eE][rR]|[pP][aA][gG][eE]-[bB][rR][eE][aA][kK]-[bB][eE][fF][oO][rR][eE]|[pP][aA][gG][eE]-[bB][rR][eE][aA][kK]-[iI][nN][sS][iI][dD][eE]|[pP][aA][iI][nN][tT]-[oO][rR][dD][eE][rR]|[pP][eE][rR][sS][pP][eE][cC][tT][iI][vV][eE]|[pP][eE][rR][sS][pP][eE][cC][tT][iI][vV][eE]-[oO][rR][iI][gG][iI][nN]|[pP][lL][aA][cC][eE]-[cC][oO][nN][tT][eE][nN][tT]|[pP][lL][aA][cC][eE]-[iI][tT][eE][mM][sS]|[pP][lL][aA][cC][eE]-[sS][eE][lL][fF]|[pP][oO][iI][nN][tT][eE][rR]-[eE][vV][eE][nN][tT][sS]|[pP][oO][sS][iI][tT][iI][oO][nN]|[pP][rR][eE][fF][iI][xX]|[qQ][uU][oO][tT][eE][sS]|[rR][aA][nN][gG][eE]|[rR][eE][sS][iI][zZ][eE]|[rR][iI][gG][hH][tT]|[rR][oO][tT][aA][tT][eE]|[rR][oO][wW]-[gG][aA][pP]|[rR][uU][bB][yY]-[aA][lL][iI][gG][nN]|[rR][uU][bB][yY]-[mM][eE][rR][gG][eE]|[rR][uU][bB][yY]-[pP][oO][sS][iI][tT][iI][oO][nN]|[sS][cC][aA][lL][eE]|[sS][cC][rR][oO][lL][lL]-[bB][eE][hH][aA][vV][iI][oO][rR]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[bB][lL][oO][cC][kK]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[bB][lL][oO][cC][kK]-[eE][nN][dD]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[bB][oO][tT][tT][oO][mM]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[iI][nN][lL][iI][nN][eE]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[lL][eE][fF][tT]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[rR][iI][gG][hH][tT]|[sS][cC][rR][oO][lL][lL]-[mM][aA][rR][gG][iI][nN]-[tT][oO][pP]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[bB][lL][oO][cC][kK]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[bB][lL][oO][cC][kK]-[eE][nN][dD]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[bB][lL][oO][cC][kK]-[sS][tT][aA][rR][tT]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[bB][oO][tT][tT][oO][mM]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[iI][nN][lL][iI][nN][eE]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[iI][nN][lL][iI][nN][eE]-[eE][nN][dD]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[iI][nN][lL][iI][nN][eE]-[sS][tT][aA][rR][tT]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[lL][eE][fF][tT]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[rR][iI][gG][hH][tT]|[sS][cC][rR][oO][lL][lL]-[pP][aA][dD][dD][iI][nN][gG]-[tT][oO][pP]|[sS][cC][rR][oO][lL][lL]-[sS][nN][aA][pP]-[aA][lL][iI][gG][nN]|[sS][cC][rR][oO][lL][lL]-[sS][nN][aA][pP]-[cC][oO][oO][rR][dD][iI][nN][aA][tT][eE]|[sS][cC][rR][oO][lL][lL]-[sS][nN][aA][pP]-[dD][eE][sS][tT][iI][nN][aA][tT][iI][oO][nN]|[sS][cC][rR][oO][lL][lL]-[sS][nN][aA][pP]-[sS][tT][oO][pP]|[sS][cC][rR][oO][lL][lL]-[sS][nN][aA][pP]-[tT][yY][pP][eE]|[sS][cC][rR][oO][lL][lL][bB][aA][rR]-[cC][oO][lL][oO][rR]|[sS][cC][rR][oO][lL][lL][bB][aA][rR]-[gG][uU][tT][tT][eE][rR]|[sS][cC][rR][oO][lL][lL][bB][aA][rR]-[wW][iI][dD][tT][hH]|[sS][hH][aA][pP][eE]-[iI][mM][aA][gG][eE]-[tT][hH][rR][eE][sS][hH][oO][lL][dD]|[sS][hH][aA][pP][eE]-[mM][aA][rR][gG][iI][nN]|[sS][hH][aA][pP][eE]-[oO][uU][tT][sS][iI][dD][eE]|[sS][hH][aA][pP][eE]-[rR][eE][nN][dD][eE][rR][iI][nN][gG]|[sS][iI][zZ][eE]|[sS][pP][eE][aA][kK]-[aA][sS]|[sS][rR][cC]|[sS][tT][oO][pP]-[cC][oO][lL][oO][rR]|[sS][tT][oO][pP]-[oO][pP][aA][cC][iI][tT][yY]|[sS][tT][rR][oO][kK][eE]|[sS][tT][rR][oO][kK][eE]-[dD][aA][sS][hH][aA][rR][rR][aA][yY]|[sS][tT][rR][oO][kK][eE]-[dD][aA][sS][hH][oO][fF][fF][sS][eE][tT]|[sS][tT][rR][oO][kK][eE]-[lL][iI][nN][eE][cC][aA][pP]|[sS][tT][rR][oO][kK][eE]-[lL][iI][nN][eE][jJ][oO][iI][nN]|[sS][tT][rR][oO][kK][eE]-[mM][iI][tT][eE][rR][lL][iI][mM][iI][tT]|[sS][tT][rR][oO][kK][eE]-[oO][pP][aA][cC][iI][tT][yY]|[sS][tT][rR][oO][kK][eE]-[wW][iI][dD][tT][hH]|[sS][uU][fF][fF][iI][xX]|[sS][yY][mM][bB][oO][lL][sS]|[sS][yY][sS][tT][eE][mM]|[tT][aA][bB]-[sS][iI][zZ][eE]|[tT][aA][bB][lL][eE]-[lL][aA][yY][oO][uU][tT]|[tT][eE][xX][tT]-[aA][lL][iI][gG][nN]|[tT][eE][xX][tT]-[aA][lL][iI][gG][nN]-[lL][aA][sS][tT]|[tT][eE][xX][tT]-[aA][nN][cC][hH][oO][rR]|[tT][eE][xX][tT]-[cC][oO][mM][bB][iI][nN][eE]-[uU][pP][rR][iI][gG][hH][tT]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[cC][oO][lL][oO][rR]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[lL][iI][nN][eE]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[sS][kK][iI][pP]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[sS][kK][iI][pP]-[iI][nN][kK]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[sS][tT][yY][lL][eE]|[tT][eE][xX][tT]-[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[tT][hH][iI][cC][kK][nN][eE][sS][sS]|[tT][eE][xX][tT]-[eE][mM][pP][hH][aA][sS][iI][sS]|[tT][eE][xX][tT]-[eE][mM][pP][hH][aA][sS][iI][sS]-[cC][oO][lL][oO][rR]|[tT][eE][xX][tT]-[eE][mM][pP][hH][aA][sS][iI][sS]-[pP][oO][sS][iI][tT][iI][oO][nN]|[tT][eE][xX][tT]-[eE][mM][pP][hH][aA][sS][iI][sS]-[sS][tT][yY][lL][eE]|[tT][eE][xX][tT]-[iI][nN][dD][eE][nN][tT]|[tT][eE][xX][tT]-[jJ][uU][sS][tT][iI][fF][yY]|[tT][eE][xX][tT]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]|[tT][eE][xX][tT]-[oO][vV][eE][rR][fF][lL][oO][wW]|[tT][eE][xX][tT]-[rR][eE][nN][dD][eE][rR][iI][nN][gG]|[tT][eE][xX][tT]-[sS][hH][aA][dD][oO][wW]|[tT][eE][xX][tT]-[sS][iI][zZ][eE]-[aA][dD][jJ][uU][sS][tT]|[tT][eE][xX][tT]-[tT][rR][aA][nN][sS][fF][oO][rR][mM]|[tT][eE][xX][tT]-[uU][nN][dD][eE][rR][lL][iI][nN][eE]-[oO][fF][fF][sS][eE][tT]|[tT][eE][xX][tT]-[uU][nN][dD][eE][rR][lL][iI][nN][eE]-[pP][oO][sS][iI][tT][iI][oO][nN]|[tT][oO][pP]|[tT][oO][uU][cC][hH]-[aA][cC][tT][iI][oO][nN]|[tT][rR][aA][nN][sS][fF][oO][rR][mM]|[tT][rR][aA][nN][sS][fF][oO][rR][mM]-[bB][oO][xX]|[tT][rR][aA][nN][sS][fF][oO][rR][mM]-[oO][rR][iI][gG][iI][nN]|[tT][rR][aA][nN][sS][fF][oO][rR][mM]-[sS][tT][yY][lL][eE]|[tT][rR][aA][nN][sS][iI][tT][iI][oO][nN]|[tT][rR][aA][nN][sS][iI][tT][iI][oO][nN]-[dD][eE][lL][aA][yY]|[tT][rR][aA][nN][sS][iI][tT][iI][oO][nN]-[dD][uU][rR][aA][tT][iI][oO][nN]|[tT][rR][aA][nN][sS][iI][tT][iI][oO][nN]-[pP][rR][oO][pP][eE][rR][tT][yY]|[tT][rR][aA][nN][sS][iI][tT][iI][oO][nN]-[tT][iI][mM][iI][nN][gG]-[fF][uU][nN][cC][tT][iI][oO][nN]|[tT][rR][aA][nN][sS][lL][aA][tT][eE]|[uU][nN][iI][cC][oO][dD][eE]-[bB][iI][dD][iI]|[uU][nN][iI][cC][oO][dD][eE]-[rR][aA][nN][gG][eE]|[uU][sS][eE][rR]-[sS][eE][lL][eE][cC][tT]|[uU][sS][eE][rR]-[zZ][oO][oO][mM]|[vV][eE][rR][tT][iI][cC][aA][lL]-[aA][lL][iI][gG][nN]|[vV][iI][sS][iI][bB][iI][lL][iI][tT][yY]|[wW][hH][iI][tT][eE]-[sS][pP][aA][cC][eE]|[wW][iI][dD][oO][wW][sS]|[wW][iI][dD][tT][hH]|[wW][iI][lL][lL]-[cC][hH][aA][nN][gG][eE]|[wW][oO][rR][dD]-[bB][rR][eE][aA][kK]|[wW][oO][rR][dD]-[sS][pP][aA][cC][iI][nN][gG]|[wW][oO][rR][dD]-[wW][rR][aA][pP]|[wW][rR][iI][tT][iI][nN][gG]-[mM][oO][dD][eE]|[zZ]-[iI][nN][dD][eE][xX]|[zZ][oO][oO][mM]|[aA][lL][iI][gG][nN][mM][eE][nN][tT]-[bB][aA][sS][eE][lL][iI][nN][eE]|[bB][aA][sS][eE][lL][iI][nN][eE]-[sS][hH][iI][fF][tT]|[cC][lL][iI][pP]-[rR][uU][lL][eE]|[cC][oO][lL][oO][rR]-[iI][nN][tT][eE][rR][pP][oO][lL][aA][tT][iI][oO][nN]|[cC][oO][lL][oO][rR]-[iI][nN][tT][eE][rR][pP][oO][lL][aA][tT][iI][oO][nN]-[fF][iI][lL][tT][eE][rR][sS]|[cC][oO][lL][oO][rR]-[pP][rR][oO][fF][iI][lL][eE]|[cC][oO][lL][oO][rR]-[rR][eE][nN][dD][eE][rR][iI][nN][gG]|[cC][xX]|[cC][yY]|[dD][oO][mM][iI][nN][aA][nN][tT]-[bB][aA][sS][eE][lL][iI][nN][eE]|[eE][nN][aA][bB][lL][eE]-[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]|[fF][iI][lL][lL]|[fF][iI][lL][lL]-[oO][pP][aA][cC][iI][tT][yY]|[fF][iI][lL][lL]-[rR][uU][lL][eE]|[fF][lL][oO][oO][dD]-[cC][oO][lL][oO][rR]|[fF][lL][oO][oO][dD]-[oO][pP][aA][cC][iI][tT][yY]|[gG][lL][yY][pP][hH]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]-[hH][oO][rR][iI][zZ][oO][nN][tT][aA][lL]|[gG][lL][yY][pP][hH]-[oO][rR][iI][eE][nN][tT][aA][tT][iI][oO][nN]-[vV][eE][rR][tT][iI][cC][aA][lL]|[hH][eE][iI][gG][hH][tT]|[kK][eE][rR][nN][iI][nN][gG]|[lL][iI][gG][hH][tT][iI][nN][gG]-[cC][oO][lL][oO][rR]|[mM][aA][rR][kK][eE][rR]-[eE][nN][dD]|[mM][aA][rR][kK][eE][rR]-[mM][iI][dD]|[mM][aA][rR][kK][eE][rR]-[sS][tT][aA][rR][tT]|[rR]|[rR][xX]|[rR][yY]|[sS][hH][aA][pP][eE]-[rR][eE][nN][dD][eE][rR][iI][nN][gG]|[sS][tT][oO][pP]-[cC][oO][lL][oO][rR]|[sS][tT][oO][pP]-[oO][pP][aA][cC][iI][tT][yY]|[sS][tT][rR][oO][kK][eE]|[sS][tT][rR][oO][kK][eE]-[dD][aA][sS][hH][aA][rR][rR][aA][yY]|[sS][tT][rR][oO][kK][eE]-[dD][aA][sS][hH][oO][fF][fF][sS][eE][tT]|[sS][tT][rR][oO][kK][eE]-[lL][iI][nN][eE][cC][aA][pP]|[sS][tT][rR][oO][kK][eE]-[lL][iI][nN][eE][jJ][oO][iI][nN]|[sS][tT][rR][oO][kK][eE]-[mM][iI][tT][eE][rR][lL][iI][mM][iI][tT]|[sS][tT][rR][oO][kK][eE]-[oO][pP][aA][cC][iI][tT][yY]|[sS][tT][rR][oO][kK][eE]-[wW][iI][dD][tT][hH]|[tT][eE][xX][tT]-[aA][nN][cC][hH][oO][rR]|[wW][iI][dD][tT][hH]|[xX]|[yY]|[aA][dD][jJ][uU][sS][tT]|[aA][fF][tT][eE][rR]|[aA][lL][iI][gG][nN]|[aA][lL][iI][gG][nN]-[lL][aA][sS][tT]|[aA][lL][iI][gG][nN][mM][eE][nN][tT]|[aA][lL][iI][gG][nN][mM][eE][nN][tT]-[aA][dD][jJ][uU][sS][tT]|[aA][pP][pP][eE][aA][rR][aA][nN][cC][eE]|[aA][tT][tT][aA][cC][hH][mM][eE][nN][tT]|[aA][zZ][iI][mM][uU][tT][hH]|[bB][aA][cC][kK][gG][rR][oO][uU][nN][dD]-[bB][rR][eE][aA][kK]|[bB][aA][lL][aA][nN][cC][eE]|[bB][aA][sS][eE][lL][iI][nN][eE]|[bB][eE][fF][oO][rR][eE]|[bB][iI][dD][iI]|[bB][iI][nN][dD][iI][nN][gG]|[bB][oO][oO][kK][mM][aA][rR][kK]|[bB][oO][oO][kK][mM][aA][rR][kK]-[lL][aA][bB][eE][lL]|[bB][oO][oO][kK][mM][aA][rR][kK]-[lL][eE][vV][eE][lL]|[bB][oO][oO][kK][mM][aA][rR][kK]-[tT][aA][rR][gG][eE][tT]|[bB][oO][rR][dD][eE][rR]-[lL][eE][nN][gG][tT][hH]|[bB][oO][tT][tT][oO][mM]-[cC][oO][lL][oO][rR]|[bB][oO][tT][tT][oO][mM]-[lL][eE][fF][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][tT][tT][oO][mM]-[rR][iI][gG][hH][tT]-[rR][aA][dD][iI][uU][sS]|[bB][oO][tT][tT][oO][mM]-[sS][tT][yY][lL][eE]|[bB][oO][tT][tT][oO][mM]-[wW][iI][dD][tT][hH]|[bB][oO][xX]|[bB][oO][xX]-[aA][lL][iI][gG][nN]|[bB][oO][xX]-[dD][iI][rR][eE][cC][tT][iI][oO][nN]|[bB][oO][xX]-[fF][lL][eE][xX]|[bB][oO][xX]-[fF][lL][eE][xX]-[gG][rR][oO][uU][pP]|[bB][oO][xX]-[lL][iI][nN][eE][sS]|[bB][oO][xX]-[oO][rR][dD][iI][nN][aA][lL]-[gG][rR][oO][uU][pP]|[bB][oO][xX]-[oO][rR][iI][eE][nN][tT]|[bB][oO][xX]-[pP][aA][cC][kK]|[bB][rR][eE][aA][kK]|[cC][hH][aA][rR][aA][cC][tT][eE][rR]|[cC][oO][lL][lL][aA][pP][sS][eE]|[cC][oO][lL][uU][mM][nN]|[cC][oO][lL][uU][mM][nN]-[bB][rR][eE][aA][kK]-[aA][fF][tT][eE][rR]|[cC][oO][lL][uU][mM][nN]-[bB][rR][eE][aA][kK]-[bB][eE][fF][oO][rR][eE]|[cC][oO][uU][nN][tT]|[cC][oO][uU][nN][tT][eE][rR]|[cC][rR][oO][pP]|[cC][uU][eE]|[cC][uU][eE]-[aA][fF][tT][eE][rR]|[cC][uU][eE]-[bB][eE][fF][oO][rR][eE]|[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]|[dD][eE][cC][oO][rR][aA][tT][iI][oO][nN]-[bB][rR][eE][aA][kK]|[dD][eE][lL][aA][yY]|[dD][iI][sS][pP][lL][aA][yY]-[mM][oO][dD][eE][lL]|[dD][iI][sS][pP][lL][aA][yY]-[rR][oO][lL][eE]|[dD][oO][wW][nN]|[dD][rR][oO][pP]|[dD][rR][oO][pP]-[iI][nN][iI][tT][iI][aA][lL]-[aA][fF][tT][eE][rR]-[aA][dD][jJ][uU][sS][tT]|[dD][rR][oO][pP]-[iI][nN][iI][tT][iI][aA][lL]-[aA][fF][tT][eE][rR]-[aA][lL][iI][gG][nN]|[dD][rR][oO][pP]-[iI][nN][iI][tT][iI][aA][lL]-[bB][eE][fF][oO][rR][eE]-[aA][dD][jJ][uU][sS][tT]|[dD][rR][oO][pP]-[iI][nN][iI][tT][iI][aA][lL]-[bB][eE][fF][oO][rR][eE]-[aA][lL][iI][gG][nN]|[dD][rR][oO][pP]-[iI][nN][iI][tT][iI][aA][lL]-[sS][iI][zZ][eE]|[dD][rR][oO][pP]-[iI][nN][iI][tT][iI][aA][lL]-[vV][aA][lL][uU][eE]|[dD][uU][rR][aA][tT][iI][oO][nN]|[eE][lL][eE][vV][aA][tT][iI][oO][nN]|[eE][mM][pP][hH][aA][sS][iI][sS]|[fF][aA][mM][iI][lL][yY]|[fF][iI][tT]|[fF][iI][tT]-[pP][oO][sS][iI][tT][iI][oO][nN]|[fF][lL][eE][xX]-[gG][rR][oO][uU][pP]|[fF][lL][oO][aA][tT]-[oO][fF][fF][sS][eE][tT]|[gG][aA][pP]|[gG][rR][iI][dD]-[cC][oO][lL][uU][mM][nN][sS]|[gG][rR][iI][dD]-[rR][oO][wW][sS]|[hH][aA][nN][gG][iI][nN][gG]-[pP][uU][nN][cC][tT][uU][aA][tT][iI][oO][nN]|[hH][eE][aA][dD][eE][rR]|[hH][yY][pP][hH][eE][nN][aA][tT][eE]|[hH][yY][pP][hH][eE][nN][aA][tT][eE]-[aA][fF][tT][eE][rR]|[hH][yY][pP][hH][eE][nN][aA][tT][eE]-[bB][eE][fF][oO][rR][eE]|[hH][yY][pP][hH][eE][nN][aA][tT][eE]-[cC][hH][aA][rR][aA][cC][tT][eE][rR]|[hH][yY][pP][hH][eE][nN][aA][tT][eE]-[lL][iI][nN][eE][sS]|[hH][yY][pP][hH][eE][nN][aA][tT][eE]-[rR][eE][sS][oO][uU][rR][cC][eE]|[iI][cC][oO][nN]|[iI][mM][aA][gG][eE]|[iI][nN][cC][rR][eE][mM][eE][nN][tT]|[iI][nN][dD][eE][nN][tT]|[iI][nN][dD][eE][xX]|[iI][nN][iI][tT][iI][aA][lL]-[aA][fF][tT][eE][rR]-[aA][dD][jJ][uU][sS][tT]|[iI][nN][iI][tT][iI][aA][lL]-[aA][fF][tT][eE][rR]-[aA][lL][iI][gG][nN]|[iI][nN][iI][tT][iI][aA][lL]-[bB][eE][fF][oO][rR][eE]-[aA][dD][jJ][uU][sS][tT]|[iI][nN][iI][tT][iI][aA][lL]-[bB][eE][fF][oO][rR][eE]-[aA][lL][iI][gG][nN]|[iI][nN][iI][tT][iI][aA][lL]-[sS][iI][zZ][eE]|[iI][nN][iI][tT][iI][aA][lL]-[vV][aA][lL][uU][eE]|[iI][nN][lL][iI][nN][eE]-[bB][oO][xX]-[aA][lL][iI][gG][nN]|[iI][tT][eE][rR][aA][tT][iI][oO][nN]-[cC][oO][uU][nN][tT]|[jJ][uU][sS][tT][iI][fF][yY]|[lL][aA][bB][eE][lL]|[lL][eE][fF][tT]-[cC][oO][lL][oO][rR]|[lL][eE][fF][tT]-[sS][tT][yY][lL][eE]|[lL][eE][fF][tT]-[wW][iI][dD][tT][hH]|[lL][eE][nN][gG][tT][hH]|[lL][eE][vV][eE][lL]|[lL][iI][nN][eE]|[lL][iI][nN][eE]-[sS][tT][aA][cC][kK][iI][nN][gG]|[lL][iI][nN][eE]-[sS][tT][aA][cC][kK][iI][nN][gG]-[rR][uU][bB][yY]|[lL][iI][nN][eE]-[sS][tT][aA][cC][kK][iI][nN][gG]-[sS][hH][iI][fF][tT]|[lL][iI][nN][eE]-[sS][tT][aA][cC][kK][iI][nN][gG]-[sS][tT][rR][aA][tT][eE][gG][yY]|[lL][iI][nN][eE][sS]|[lL][iI][sS][tT]|[mM][aA][rR][kK]|[mM][aA][rR][kK]-[aA][fF][tT][eE][rR]|[mM][aA][rR][kK]-[bB][eE][fF][oO][rR][eE]|[mM][aA][rR][kK][sS]|[mM][aA][rR][qQ][uU][eE][eE]|[mM][aA][rR][qQ][uU][eE][eE]-[dD][iI][rR][eE][cC][tT][iI][oO][nN]|[mM][aA][rR][qQ][uU][eE][eE]-[pP][lL][aA][yY]-[cC][oO][uU][nN][tT]|[mM][aA][rR][qQ][uU][eE][eE]-[sS][pP][eE][eE][dD]|[mM][aA][rR][qQ][uU][eE][eE]-[sS][tT][yY][lL][eE]|[mM][aA][xX]|[mM][iI][nN]|[mM][oO][dD][eE][lL]|[mM][oO][vV][eE]-[tT][oO]|[nN][aA][mM][eE]|[nN][aA][vV]|[nN][aA][vV]-[dD][oO][wW][nN]|[nN][aA][vV]-[iI][nN][dD][eE][xX]|[nN][aA][vV]-[lL][eE][fF][tT]|[nN][aA][vV]-[rR][iI][gG][hH][tT]|[nN][aA][vV]-[uU][pP]|[nN][eE][wW]|[nN][uU][mM][eE][rR][aA][lL]|[oO][fF][fF][sS][eE][tT]|[oO][rR][dD][iI][nN][aA][lL]-[gG][rR][oO][uU][pP]|[oO][rR][iI][eE][nN][tT]|[oO][rR][iI][gG][iI][nN]|[oO][vV][eE][rR][fF][lL][oO][wW]-[sS][tT][yY][lL][eE]|[oO][vV][eE][rR][hH][aA][nN][gG]|[pP][aA][cC][kK]|[pP][aA][gG][eE]|[pP][aA][gG][eE]-[pP][oO][lL][iI][cC][yY]|[pP][aA][uU][sS][eE]|[pP][aA][uU][sS][eE]-[aA][fF][tT][eE][rR]|[pP][aA][uU][sS][eE]-[bB][eE][fF][oO][rR][eE]|[pP][hH][oO][nN][eE][mM][eE][sS]|[pP][iI][tT][cC][hH]|[pP][iI][tT][cC][hH]-[rR][aA][nN][gG][eE]|[pP][lL][aA][yY]-[cC][oO][uU][nN][tT]|[pP][lL][aA][yY]-[dD][uU][rR][iI][nN][gG]|[pP][lL][aA][yY]-[sS][tT][aA][tT][eE]|[pP][oO][iI][nN][tT]|[pP][rR][eE][sS][eE][nN][tT][aA][tT][iI][oO][nN]|[pP][rR][eE][sS][eE][nN][tT][aA][tT][iI][oO][nN]-[lL][eE][vV][eE][lL]|[pP][rR][oO][fF][iI][lL][eE]|[pP][rR][oO][pP][eE][rR][tT][yY]|[pP][uU][nN][cC][tT][uU][aA][tT][iI][oO][nN]|[pP][uU][nN][cC][tT][uU][aA][tT][iI][oO][nN]-[tT][rR][iI][mM]|[rR][aA][dD][iI][uU][sS]|[rR][aA][tT][eE]|[rR][eE][nN][dD][eE][rR][iI][nN][gG]-[iI][nN][tT][eE][nN][tT]|[rR][eE][pP][eE][aA][tT]|[rR][eE][pP][lL][aA][cC][eE]|[rR][eE][sS][eE][tT]|[rR][eE][sS][oO][lL][uU][tT][iI][oO][nN]|[rR][eE][sS][oO][uU][rR][cC][eE]|[rR][eE][sS][pP][oO][nN][dD]-[tT][oO]|[rR][eE][sS][tT]|[rR][eE][sS][tT]-[aA][fF][tT][eE][rR]|[rR][eE][sS][tT]-[bB][eE][fF][oO][rR][eE]|[rR][iI][cC][hH][nN][eE][sS][sS]|[rR][iI][gG][hH][tT]-[cC][oO][lL][oO][rR]|[rR][iI][gG][hH][tT]-[sS][tT][yY][lL][eE]|[rR][iI][gG][hH][tT]-[wW][iI][dD][tT][hH]|[rR][oO][lL][eE]|[rR][oO][tT][aA][tT][iI][oO][nN]|[rR][oO][tT][aA][tT][iI][oO][nN]-[pP][oO][iI][nN][tT]|[rR][oO][wW][sS]|[rR][uU][bB][yY]|[rR][uU][bB][yY]-[oO][vV][eE][rR][hH][aA][nN][gG]|[rR][uU][bB][yY]-[sS][pP][aA][nN]|[rR][uU][lL][eE]|[rR][uU][lL][eE]-[cC][oO][lL][oO][rR]|[rR][uU][lL][eE]-[sS][tT][yY][lL][eE]|[rR][uU][lL][eE]-[wW][iI][dD][tT][hH]|[sS][hH][aA][dD][oO][wW]|[sS][iI][zZ][eE]|[sS][iI][zZ][eE]-[aA][dD][jJ][uU][sS][tT]|[sS][iI][zZ][iI][nN][gG]|[sS][pP][aA][cC][eE]|[sS][pP][aA][cC][eE]-[cC][oO][lL][lL][aA][pP][sS][eE]|[sS][pP][aA][cC][iI][nN][gG]|[sS][pP][aA][nN]|[sS][pP][eE][aA][kK]|[sS][pP][eE][aA][kK]-[hH][eE][aA][dD][eE][rR]|[sS][pP][eE][aA][kK]-[nN][uU][mM][eE][rR][aA][lL]|[sS][pP][eE][aA][kK]-[pP][uU][nN][cC][tT][uU][aA][tT][iI][oO][nN]|[sS][pP][eE][eE][cC][hH]|[sS][pP][eE][eE][cC][hH]-[rR][aA][tT][eE]|[sS][pP][eE][eE][dD]|[sS][tT][aA][cC][kK][iI][nN][gG]|[sS][tT][aA][cC][kK][iI][nN][gG]-[rR][uU][bB][yY]|[sS][tT][aA][cC][kK][iI][nN][gG]-[sS][hH][iI][fF][tT]|[sS][tT][aA][cC][kK][iI][nN][gG]-[sS][tT][rR][aA][tT][eE][gG][yY]|[sS][tT][rR][eE][sS][sS]|[sS][tT][rR][eE][tT][cC][hH]|[sS][tT][rR][iI][nN][gG]-[sS][eE][tT]|[sS][tT][yY][lL][eE]|[sS][tT][yY][lL][eE]-[iI][mM][aA][gG][eE]|[sS][tT][yY][lL][eE]-[pP][oO][sS][iI][tT][iI][oO][nN]|[sS][tT][yY][lL][eE]-[tT][yY][pP][eE]|[tT][aA][rR][gG][eE][tT]|[tT][aA][rR][gG][eE][tT]-[nN][aA][mM][eE]|[tT][aA][rR][gG][eE][tT]-[nN][eE][wW]|[tT][aA][rR][gG][eE][tT]-[pP][oO][sS][iI][tT][iI][oO][nN]|[tT][eE][xX][tT]|[tT][eE][xX][tT]-[hH][eE][iI][gG][hH][tT]|[tT][eE][xX][tT]-[jJ][uU][sS][tT][iI][fF][yY]|[tT][eE][xX][tT]-[oO][uU][tT][lL][iI][nN][eE]|[tT][eE][xX][tT]-[rR][eE][pP][lL][aA][cC][eE]|[tT][eE][xX][tT]-[wW][rR][aA][pP]|[tT][iI][mM][iI][nN][gG]-[fF][uU][nN][cC][tT][iI][oO][nN]|[tT][oO][pP]-[cC][oO][lL][oO][rR]|[tT][oO][pP]-[lL][eE][fF][tT]-[rR][aA][dD][iI][uU][sS]|[tT][oO][pP]-[rR][iI][gG][hH][tT]-[rR][aA][dD][iI][uU][sS]|[tT][oO][pP]-[sS][tT][yY][lL][eE]|[tT][oO][pP]-[wW][iI][dD][tT][hH]|[tT][rR][iI][mM]|[uU][nN][iI][cC][oO][dD][eE]|[uU][pP]|[uU][sS][eE][rR]-[sS][eE][lL][eE][cC][tT]|[vV][aA][rR][iI][aA][nN][tT]|[vV][oO][iI][cC][eE]|[vV][oO][iI][cC][eE]-[bB][aA][lL][aA][nN][cC][eE]|[vV][oO][iI][cC][eE]-[dD][uU][rR][aA][tT][iI][oO][nN]|[vV][oO][iI][cC][eE]-[fF][aA][mM][iI][lL][yY]|[vV][oO][iI][cC][eE]-[pP][iI][tT][cC][hH]|[vV][oO][iI][cC][eE]-[pP][iI][tT][cC][hH]-[rR][aA][nN][gG][eE]|[vV][oO][iI][cC][eE]-[rR][aA][tT][eE]|[vV][oO][iI][cC][eE]-[sS][tT][rR][eE][sS][sS]|[vV][oO][iI][cC][eE]-[vV][oO][lL][uU][mM][eE]|[vV][oO][lL][uU][mM][eE]|[wW][eE][iI][gG][hH][tT]|[wW][hH][iI][tT][eE]|[wW][hH][iI][tT][eE]-[sS][pP][aA][cC][eE]-[cC][oO][lL][lL][aA][pP][sS][eE]|[wW][oO][rR][dD]|[wW][rR][aA][pP])(?![\\w-])"
+    },
+    {
+     "name": "variable.other.css",
+     "match": "(?<![\\w-])(?:-(?:[aA][hH]|[aA][pP][pP][lL][eE]|[aA][tT][sS][cC]|[eE][pP][uU][bB]|[hH][pP]|[kK][hH][tT][mM][lL]|[mM][oO][zZ]|[mM][sS]|[oO]|[rR][iI][mM]|[rR][oO]|[tT][cC]|[wW][aA][pP]|[wW][eE][bB][kK][iI][tT]|[xX][vV])|(?:[mM][sS][oO]|[pP][rR][iI][nN][cC][eE]))-[a-zA-Z-]+"
+    }
+   ]
+  },
+  "property-values": {
+   "patterns": [
+    {
+     "begin": "\\{",
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "include": "#commas"
+    },
+    {
+     "include": "#comment-block"
+    },
+    {
+     "include": "#escapes"
+    },
+    {
+     "include": "#functions"
+    },
+    {
+     "include": "#property-keywords"
+    },
+    {
+     "include": "#unicode-range"
+    },
+    {
+     "include": "#numeric-values"
+    },
+    {
+     "include": "#color-keywords"
+    },
+    {
+     "include": "#string"
+    },
+    {
+     "name": "keyword.other.css",
+     "match": "!\\s*important(?![\\w-])"
+    }
+   ]
+  },
+  "pseudo-classes": {
+   "name": "variable.other.css",
+   "match": "(:)(:*)(?:[aA][cC][tT][iI][vV][eE]|[aA][nN][yY]-[lL][iI][nN][kK]|[cC][hH][eE][cC][kK][eE][dD]|[dD][eE][fF][aA][uU][lL][tT]|[dD][iI][sS][aA][bB][lL][eE][dD]|[eE][mM][pP][tT][yY]|[eE][nN][aA][bB][lL][eE][dD]|[fF][iI][rR][sS][tT]|(?:[fF][iI][rR][sS][tT]|[lL][aA][sS][tT]|[oO][nN][lL][yY])-(?:[cC][hH][iI][lL][dD]|[oO][fF]-[tT][yY][pP][eE])|[fF][oO][cC][uU][sS]|[fF][oO][cC][uU][sS]-[vV][iI][sS][iI][bB][lL][eE]|[fF][oO][cC][uU][sS]-[wW][iI][tT][hH][iI][nN]|[fF][uU][lL][lL][sS][cC][rR][eE][eE][nN]|[hH][oO][sS][tT]|[hH][oO][vV][eE][rR]|[iI][nN]-[rR][aA][nN][gG][eE]|[iI][nN][dD][eE][tT][eE][rR][mM][iI][nN][aA][tT][eE]|[iI][nN][vV][aA][lL][iI][dD]|[lL][eE][fF][tT]|[lL][iI][nN][kK]|[oO][pP][tT][iI][oO][nN][aA][lL]|[oO][uU][tT]-[oO][fF]-[rR][aA][nN][gG][eE]|[rR][eE][aA][dD]-[oO][nN][lL][yY]|[rR][eE][aA][dD]-[wW][rR][iI][tT][eE]|[rR][eE][qQ][uU][iI][rR][eE][dD]|[rR][iI][gG][hH][tT]|[rR][oO][oO][tT]|[sS][cC][oO][pP][eE]|[tT][aA][rR][gG][eE][tT]|[uU][nN][rR][eE][sS][oO][lL][vV][eE][dD]|[vV][aA][lL][iI][dD]|[vV][iI][sS][iI][tT][eE][dD])(?![\\w-]|\\s*[;}])",
+   "captures": {
+    "2": {
+     "name": "invalid.illegal.css"
+    }
+   }
+  },
+  "pseudo-elements": {
+   "name": "variable.other.css",
+   "match": "(?:(::?)(?:[aA][fF][tT][eE][rR]|[bB][eE][fF][oO][rR][eE]|[fF][iI][rR][sS][tT]-[lL][eE][tT][tT][eE][rR]|[fF][iI][rR][sS][tT]-[lL][iI][nN][eE]|(?:-(?:[aA][hH]|[aA][pP][pP][lL][eE]|[aA][tT][sS][cC]|[eE][pP][uU][bB]|[hH][pP]|[kK][hH][tT][mM][lL]|[mM][oO][zZ]|[mM][sS]|[oO]|[rR][iI][mM]|[rR][oO]|[tT][cC]|[wW][aA][pP]|[wW][eE][bB][kK][iI][tT]|[xX][vV])|(?:[mM][sS][oO]|[pP][rR][iI][nN][cC][eE]))-[a-zA-Z-]+)|(::)(?:[bB][aA][cC][kK][dD][rR][oO][pP]|[cC][oO][nN][tT][eE][nN][tT]|[gG][rR][aA][mM][mM][aA][rR]-[eE][rR][rR][oO][rR]|[mM][aA][rR][kK][eE][rR]|[pP][lL][aA][cC][eE][hH][oO][lL][dD][eE][rR]|[sS][eE][lL][eE][cC][tT][iI][oO][nN]|[sS][hH][aA][dD][oO][wW]|[sS][pP][eE][lL][lL][iI][nN][gG]-[eE][rR][rR][oO][rR]))(?![\\w-]|\\s*[;}])"
+  },
+  "rule-list": {
+   "begin": "\\{",
+   "end": "\\}",
+   "patterns": [
+    {
+     "include": "#rule-list-innards"
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "rule-list-innards": {
+   "patterns": [
+    {
+     "include": "#comment-block"
+    },
+    {
+     "include": "#escapes"
+    },
+    {
+     "include": "#font-features"
+    },
+    {
+     "name": "support.function.newdef.css",
+     "match": "(?<![\\w-])--(?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*"
+    },
+    {
+     "include": "#shared-names"
+    },
+    {
+     "include": "#property-names"
+    },
+    {
+     "include": "#selector"
+    },
+    {
+     "name": "keyword.other.css",
+     "begin": "(?<![-a-zA-Z])(?=[-a-zA-Z])",
+     "end": "$|(?![-a-zA-Z])"
+    },
+    {
+     "begin": "(:)\\s*",
+     "end": "\\s*(;)|\\s*(?=\\}|\\))",
+     "patterns": [
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#property-values"
+      }
+     ]
+    },
+    {
+     "match": ";"
+    }
+   ]
+  },
+  "selector": {
+   "begin": "(?<=^|(^|[^\\:])\\s|;|[{}]|\\*/|\\\\(?:[0-9a-fA-FA-Fa-f]{1,6}|.))(?=(?:&|\\*|[>~+]|\\||\\[|[a-zA-ZA-Za-z]|[^\\x00-\\x7fF]|\\\\(?:[0-9a-fA-FA-Fa-f]{1,6}|.)|(?:\\.|\\#)(?:[\\w-]|\\\\(?:[0-9a-fA-FA-Fa-f]{1,6}|.))|(?:\\:|\\:\\:)[a-zA-ZA-Za-z-]))(?![\\w-]*[\\:]+\\s|[^{]*;|[^{]*\\}|[^\\:]+(\\:\\:):+)",
+   "end": "(?=\\s*(?:\\/|@|\\{|\\)|$))",
+   "patterns": [
+    {
+     "include": "#selector-innards"
+    }
+   ]
+  },
+  "selector-innards": {
+   "patterns": [
+    {
+     "include": "#comment-block"
+    },
+    {
+     "include": "#commas"
+    },
+    {
+     "include": "#escapes"
+    },
+    {
+     "include": "#combinators"
+    },
+    {
+     "match": "(?:^|(?<=[\\s,(};]))(?![-\\w*]+\\|(?![-\\[:.*&\\#a-zA-Z_]|[^\\x00-\\x7F]))((?:[-a-zA-Z_]|[^\\x00-\\x7F])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*|\\*)?(\\|)",
+     "captures": {
+      "1": {
+       "name": "variable.other.css"
+      }
+     }
+    },
+    {
+     "include": "#tag-names"
+    },
+    {
+     "name": "variable.other.css",
+     "match": "&"
+    },
+    {
+     "name": "variable.other.css",
+     "match": "\\*"
+    },
+    {
+     "name": "invalid.illegal.css",
+     "match": "(?<![@\\w-])([.\\#])((?:-?[0-9]|-(?=$|[\\s,.\\#)\\[:{>+~|&]|/\\*)|(?:[-a-zA-Z_0-9]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*(?:[!\"'%(*;<?@^`|\\]}]|/(?!\\*)|&(?=[-a-zA-Z_0-9]|[^\\x00-\\x7F]))+)(?:[-a-zA-Z_0-9]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))*)",
+     "captures": {
+      "2": {
+       "patterns": [
+        {
+         "include": "#escapes"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "variable.other.css",
+     "match": "(\\.)((?:[-a-zA-Z_0-9]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))+)(?=$|[\\s,.\\#)\\[:{>+~|&]|/\\*)",
+     "captures": {
+      "2": {
+       "patterns": [
+        {
+         "include": "#escapes"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "variable.other.css",
+     "match": "(\\#)(-?(?![0-9])(?:[-a-zA-Z0-9_]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))+)(?=$|[\\s,.\\#)\\[:{>+~|&]|/\\*)",
+     "captures": {
+      "2": {
+       "patterns": [
+        {
+         "include": "#escapes"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "\\[",
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#comment-block"
+      },
+      {
+       "include": "#string"
+      },
+      {
+       "match": "(?<=[\"'\\s]|^|\\*/)\\s*([iI])\\s*(?=[\\s\\]]|/\\*|$)",
+       "captures": {
+        "1": {
+         "name": "keyword.other.css"
+        }
+       }
+      },
+      {
+       "match": "(?<==)\\s*((?!/\\*)(?:[^\\\\\"'\\s\\]]|\\\\.)+)",
+       "captures": {
+        "1": {
+         "name": "string.other.css",
+         "patterns": [
+          {
+           "include": "#escapes"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "include": "#escapes"
+      },
+      {
+       "match": "[~|^$*]?="
+      },
+      {
+       "match": "\\|"
+      },
+      {
+       "match": "(-?(?!\\d)(?:[\\w-]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))+|\\*)(?=\\|(?!\\s|=|$|\\])(?:-?(?!\\d)|[\\\\\\w-]|[^\\x00-\\x7F]))",
+       "captures": {
+        "1": {
+         "name": "variable.other.css",
+         "patterns": [
+          {
+           "include": "#escapes"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "match": "(-?(?!\\d)(?:[\\w-]|[^\\x00-\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}|.))+)\\s*(?=[~|^\\]$*=]|/\\*)",
+       "captures": {
+        "1": {
+         "name": "variable.other.css",
+         "patterns": [
+          {
+           "include": "#escapes"
+          }
+         ]
+        }
+       }
+      }
+     ]
+    },
+    {
+     "include": "#pseudo-classes"
+    },
+    {
+     "include": "#pseudo-elements"
+    },
+    {
+     "include": "#functional-pseudo-classes"
+    },
+    {
+     "name": "variable.other.css",
+     "match": "(?<![@\\w-])(?=[a-z]\\w*-)(?:(?![A-Z])[\\w-])+(?![(\\w-])"
+    }
+   ]
+  },
+  "shared-names": {
+   "patterns": [
+    {
+     "begin": "(?<=^|(^|[^\\:])\\s|[{}]|\\*/|\\\\(?:[0-9a-fA-FA-Fa-f]{1,6}|.))(?=(?:[hH][eE][aA][dD][eE][rR]|[iI][mM][aA][gG][eE]|[lL][aA][bB][eE][lL]|[mM][aA][rR][qQ][uU][eE][eE]|[mM][aA][sS][kK]|[nN][aA][vV]|[rR][uU][bB][yY]|[sS][hH][aA][dD][oO][wW]|[sS][pP][aA][nN]|[sS][tT][yY][lL][eE]|[cC][oO][lL][oO][rR]-[pP][rR][oO][fF][iI][lL][eE]|[lL][iI][nN][eE]|[tT][eE][xX][tT])(?!.*;|[^{]*\\}|-|\\:\\s+))",
+     "end": "(?=\\s|\\/\\*|,|\\{|$)",
+     "patterns": [
+      {
+       "include": "#selector"
+      }
+     ]
+    },
+    {
+     "begin": "(?<=^|(^|[^\\:])\\s|[{}]|\\*/|\\\\(?:[0-9a-fA-FA-Fa-f]{1,6}|.))(?=(?:[cC][oO][nN][tT][eE][nN][tT]|[fF][oO][nN][tT]|[mM][aA][rR][kK]|[cC][uU][rR][sS][oO][rR]|[fF][iI][lL][tT][eE][rR])(?!.*;|[^{]*\\}|-|\\:(?![^}]*\\{|[aA][cC][tT][iI][vV][eE]|[aA][nN][yY]-[lL][iI][nN][kK]|[cC][hH][eE][cC][kK][eE][dD]|[dD][iI][sS][aA][bB][lL][eE][dD]|[eE][mM][pP][tT][yY]|[eE][nN][aA][bB][lL][eE][dD]|[fF][iI][rR][sS][tT]|(?:[fF][iI][rR][sS][tT]|[lL][aA][sS][tT]|[oO][nN][lL][yY])-(?:[cC][hH][iI][lL][dD]|[oO][fF]-[tT][yY][pP][eE])|[fF][oO][cC][uU][sS]|[fF][oO][cC][uU][sS]-[vV][iI][sS][iI][bB][lL][eE]|[fF][oO][cC][uU][sS]-[wW][iI][tT][hH][iI][nN]|[fF][uU][lL][lL][sS][cC][rR][eE][eE][nN]|[hH][oO][sS][tT]|[hH][oO][vV][eE][rR]|[iI][nN]-[rR][aA][nN][gG][eE]|[iI][nN][dD][eE][tT][eE][rR][mM][iI][nN][aA][tT][eE]|[iI][nN][vV][aA][lL][iI][dD]|[lL][iI][nN][kK]|[oO][uU][tT]-[oO][fF]-[rR][aA][nN][gG][eE]|[rR][eE][aA][dD]-[oO][nN][lL][yY]|[rR][eE][aA][dD]-[wW][rR][iI][tT][eE]|[rR][eE][qQ][uU][iI][rR][eE][dD]|[rR][oO][oO][tT]|[sS][cC][oO][pP][eE]|[tT][aA][rR][gG][eE][tT]|[uU][nN][rR][eE][sS][oO][lL][vV][eE][dD]|[vV][aA][lL][iI][dD]|[vV][iI][sS][iI][tT][eE][dD]|(?:[dD][iI][rR]|[lL][aA][nN][gG]|[nN][oO][tT]|[hH][aA][sS]|[mM][aA][tT][cC][hH][eE][sS]|[wW][hH][eE][rR][eE]|[iI][sS]|[nN][tT][hH]-(?:[lL][aA][sS][tT]-)?(?:[cC][hH][iI][lL][dD]|[oO][fF]-[tT][yY][pP][eE]))\\(|[aA][fF][tT][eE][rR]|[bB][eE][fF][oO][rR][eE]|[fF][iI][rR][sS][tT]-[lL][eE][tT][tT][eE][rR]|[fF][iI][rR][sS][tT]-[lL][iI][nN][eE]|(?:\\-(?:[aA][hH]|[aA][pP][pP][lL][eE]|[aA][tT][sS][cC]|[eE][pP][uU][bB]|[hH][pP]|[kK][hH][tT][mM][lL]|[mM][oO][zZ]|[mM][sS]|[oO]|[rR][iI][mM]|[rR][oO]|[tT][cC]|[wW][aA][pP]|[wW][eE][bB][kK][iI][tT]|[xX][vV])|(?:[mM][sS][oO]|[pP][rR][iI][nN][cC][eE]))-[a-zA-Z-]+)))",
+     "end": "(?=\\s|\\/\\*|,|\\{|$)",
+     "patterns": [
+      {
+       "include": "#selector"
+      }
+     ]
+    }
+   ]
+  },
+  "string": {
+   "patterns": [
+    {
+     "name": "string.quoted.double.css",
+     "begin": "\"",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.css"
+      }
+     },
+     "end": "\"|(?<!\\\\)(?=$|\\n)",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.css"
+      }
+     },
+     "patterns": [
+      {
+       "name": "invalid.illegal.css",
+       "begin": "(?:\\G|^)(?=(?:[^\\\\\"]|\\\\.)+$)",
+       "end": "$",
+       "patterns": [
+        {
+         "include": "#escapes"
+        }
+       ]
+      },
+      {
+       "include": "#escapes"
+      }
+     ]
+    },
+    {
+     "name": "string.quoted.single.css",
+     "begin": "'",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.css"
+      }
+     },
+     "end": "'|(?<!\\\\)(?=$|\\n)",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.css"
+      }
+     },
+     "patterns": [
+      {
+       "name": "invalid.illegal.css",
+       "begin": "(?:\\G|^)(?=(?:[^\\\\']|\\\\.)+$)",
+       "end": "$",
+       "patterns": [
+        {
+         "include": "#escapes"
+        }
+       ]
+      },
+      {
+       "include": "#escapes"
+      }
+     ]
+    }
+   ]
+  },
+  "tag-names": {
+   "name": "variable.other.css",
+   "match": "(?<![\\w:-])(?:[aA]|[aA][bB][bB][rR]|[aA][cC][rR][oO][nN][yY][mM]|[aA][dD][dD][rR][eE][sS][sS]|[aA][pP][pP][lL][eE][tT]|[aA][rR][eE][aA]|[aA][rR][tT][iI][cC][lL][eE]|[aA][sS][iI][dD][eE]|[aA][uU][dD][iI][oO]|[bB]|[bB][aA][sS][eE]|[bB][aA][sS][eE][fF][oO][nN][tT]|[bB][dD][iI]|[bB][dD][oO]|[bB][gG][sS][oO][uU][nN][dD]|[bB][iI][gG]|[bB][lL][iI][nN][kK]|[bB][lL][oO][cC][kK][qQ][uU][oO][tT][eE]|[bB][oO][dD][yY]|[bB][rR]|[bB][uU][tT][tT][oO][nN]|[cC][aA][nN][vV][aA][sS]|[cC][aA][pP][tT][iI][oO][nN]|[cC][eE][nN][tT][eE][rR]|[cC][iI][tT][eE]|[cC][oO][dD][eE]|[cC][oO][lL]|[cC][oO][lL][gG][rR][oO][uU][pP]|[cC][oO][mM][mM][aA][nN][dD]|[cC][oO][nN][tT][eE][nN][tT]|[dD][aA][tT][aA]|[dD][aA][tT][aA][lL][iI][sS][tT]|[dD][dD]|[dD][eE][lL]|[dD][eE][tT][aA][iI][lL][sS]|[dD][fF][nN]|[dD][iI][aA][lL][oO][gG]|[dD][iI][rR]|[dD][iI][vV]|[dD][lL]|[dD][tT]|[eE][lL][eE][mM][eE][nN][tT]|[eE][mM]|[eE][mM][bB][eE][dD]|[fF][iI][eE][lL][dD][sS][eE][tT]|[fF][iI][gG][cC][aA][pP][tT][iI][oO][nN]|[fF][iI][gG][uU][rR][eE]|[fF][oO][nN][tT]|[fF][oO][oO][tT][eE][rR]|[fF][oO][rR][mM]|[fF][rR][aA][mM][eE]|[fF][rR][aA][mM][eE][sS][eE][tT]|[hH][1-6]|[hH][eE][aA][dD]|[hH][eE][aA][dD][eE][rR]|[hH][gG][rR][oO][uU][pP]|[hH][rR]|[hH][tT][mM][lL]|[iI]|[iI][fF][rR][aA][mM][eE]|[iI][mM][aA][gG][eE]|[iI][mM][gG]|[iI][nN][pP][uU][tT]|[iI][nN][sS]|[iI][sS][iI][nN][dD][eE][xX]|[kK][bB][dD]|[kK][eE][yY][gG][eE][nN]|[lL][aA][bB][eE][lL]|[lL][eE][gG][eE][nN][dD]|[lL][iI]|[lL][iI][nN][kK]|[lL][iI][sS][tT][iI][nN][gG]|[mM][aA][iI][nN]|[mM][aA][pP]|[mM][aA][rR][kK]|[mM][aA][rR][qQ][uU][eE][eE]|[mM][aA][tT][hH]|[mM][eE][nN][uU]|[mM][eE][nN][uU][iI][tT][eE][mM]|[mM][eE][tT][aA]|[mM][eE][tT][eE][rR]|[mM][uU][lL][tT][iI][cC][oO][lL]|[nN][aA][vV]|[nN][eE][xX][tT][iI][dD]|[nN][oO][bB][rR]|[nN][oO][eE][mM][bB][eE][dD]|[nN][oO][fF][rR][aA][mM][eE][sS]|[nN][oO][sS][cC][rR][iI][pP][tT]|[oO][bB][jJ][eE][cC][tT]|[oO][lL]|[oO][pP][tT][gG][rR][oO][uU][pP]|[oO][pP][tT][iI][oO][nN]|[oO][uU][tT][pP][uU][tT]|[pP]|[pP][aA][rR][aA][mM]|[pP][iI][cC][tT][uU][rR][eE]|[pP][lL][aA][iI][nN][tT][eE][xX][tT]|[pP][rR][eE]|[pP][rR][oO][gG][rR][eE][sS][sS]|[qQ]|[rR][bB]|[rR][pP]|[rR][tT]|[rR][tT][cC]|[rR][uU][bB][yY]|[sS]|[sS][aA][mM][pP]|[sS][cC][rR][iI][pP][tT]|[sS][eE][cC][tT][iI][oO][nN]|[sS][eE][lL][eE][cC][tT]|[sS][hH][aA][dD][oO][wW]|[sS][lL][oO][tT]|[sS][mM][aA][lL][lL]|[sS][oO][uU][rR][cC][eE]|[sS][pP][aA][cC][eE][rR]|[sS][pP][aA][nN]|[sS][tT][rR][iI][kK][eE]|[sS][tT][rR][oO][nN][gG]|[sS][tT][yY][lL][eE]|[sS][uU][bB]|[sS][uU][mM][mM][aA][rR][yY]|[sS][uU][pP]|[tT][aA][bB][lL][eE]|[tT][bB][oO][dD][yY]|[tT][dD]|[tT][eE][mM][pP][lL][aA][tT][eE]|[tT][eE][xX][tT][aA][rR][eE][aA]|[tT][fF][oO][oO][tT]|[tT][hH]|[tT][hH][eE][aA][dD]|[tT][iI][mM][eE]|[tT][iI][tT][lL][eE]|[tT][rR]|[tT][rR][aA][cC][kK]|[tT][tT]|[uU]|[uU][lL]|[vV][aA][rR]|[vV][iI][dD][eE][oO]|[wW][bB][rR]|[xX][mM][pP]|[aA][lL][tT][gG][lL][yY][pP][hH]|[aA][lL][tT][gG][lL][yY][pP][hH][dD][eE][fF]|[aA][lL][tT][gG][lL][yY][pP][hH][iI][tT][eE][mM]|[aA][nN][iI][mM][aA][tT][eE]|[aA][nN][iI][mM][aA][tT][eE][cC][oO][lL][oO][rR]|[aA][nN][iI][mM][aA][tT][eE][mM][oO][tT][iI][oO][nN]|[aA][nN][iI][mM][aA][tT][eE][tT][rR][aA][nN][sS][fF][oO][rR][mM]|[cC][iI][rR][cC][lL][eE]|[cC][lL][iI][pP][pP][aA][tT][hH]|[cC][oO][lL][oO][rR]-[pP][rR][oO][fF][iI][lL][eE]|[cC][uU][rR][sS][oO][rR]|[dD][eE][fF][sS]|[dD][eE][sS][cC]|[dD][iI][sS][cC][aA][rR][dD]|[eE][lL][lL][iI][pP][sS][eE]|[fF][eE][bB][lL][eE][nN][dD]|[fF][eE][cC][oO][lL][oO][rR][mM][aA][tT][rR][iI][xX]|[fF][eE][cC][oO][mM][pP][oO][nN][eE][nN][tT][tT][rR][aA][nN][sS][fF][eE][rR]|[fF][eE][cC][oO][mM][pP][oO][sS][iI][tT][eE]|[fF][eE][cC][oO][nN][vV][oO][lL][vV][eE][mM][aA][tT][rR][iI][xX]|[fF][eE][dD][iI][fF][fF][uU][sS][eE][lL][iI][gG][hH][tT][iI][nN][gG]|[fF][eE][dD][iI][sS][pP][lL][aA][cC][eE][mM][eE][nN][tT][mM][aA][pP]|[fF][eE][dD][iI][sS][tT][aA][nN][tT][lL][iI][gG][hH][tT]|[fF][eE][dD][rR][oO][pP][sS][hH][aA][dD][oO][wW]|[fF][eE][fF][lL][oO][oO][dD]|[fF][eE][fF][uU][nN][cC][aA]|[fF][eE][fF][uU][nN][cC][bB]|[fF][eE][fF][uU][nN][cC][gG]|[fF][eE][fF][uU][nN][cC][rR]|[fF][eE][gG][aA][uU][sS][sS][iI][aA][nN][bB][lL][uU][rR]|[fF][eE][iI][mM][aA][gG][eE]|[fF][eE][mM][eE][rR][gG][eE]|[fF][eE][mM][eE][rR][gG][eE][nN][oO][dD][eE]|[fF][eE][mM][oO][rR][pP][hH][oO][lL][oO][gG][yY]|[fF][eE][oO][fF][fF][sS][eE][tT]|[fF][eE][pP][oO][iI][nN][tT][lL][iI][gG][hH][tT]|[fF][eE][sS][pP][eE][cC][uU][lL][aA][rR][lL][iI][gG][hH][tT][iI][nN][gG]|[fF][eE][sS][pP][oO][tT][lL][iI][gG][hH][tT]|[fF][eE][tT][iI][lL][eE]|[fF][eE][tT][uU][rR][bB][uU][lL][eE][nN][cC][eE]|[fF][iI][lL][tT][eE][rR]|[fF][oO][nN][tT]-[fF][aA][cC][eE]|[fF][oO][nN][tT]-[fF][aA][cC][eE]-[fF][oO][rR][mM][aA][tT]|[fF][oO][nN][tT]-[fF][aA][cC][eE]-[nN][aA][mM][eE]|[fF][oO][nN][tT]-[fF][aA][cC][eE]-[sS][rR][cC]|[fF][oO][nN][tT]-[fF][aA][cC][eE]-[uU][rR][iI]|[fF][oO][rR][eE][iI][gG][nN][oO][bB][jJ][eE][cC][tT]|[gG]|[gG][lL][yY][pP][hH]|[gG][lL][yY][pP][hH][rR][eE][fF]|[hH][aA][tT][cC][hH]|[hH][aA][tT][cC][hH][pP][aA][tT][hH]|[hH][kK][eE][rR][nN]|[lL][iI][nN][eE]|[lL][iI][nN][eE][aA][rR][gG][rR][aA][dD][iI][eE][nN][tT]|[mM][aA][rR][kK][eE][rR]|[mM][aA][sS][kK]|[mM][eE][sS][hH]|[mM][eE][sS][hH][gG][rR][aA][dD][iI][eE][nN][tT]|[mM][eE][sS][hH][pP][aA][tT][cC][hH]|[mM][eE][sS][hH][rR][oO][wW]|[mM][eE][tT][aA][dD][aA][tT][aA]|[mM][iI][sS][sS][iI][nN][gG]-[gG][lL][yY][pP][hH]|[mM][pP][aA][tT][hH]|[pP][aA][tT][hH]|[pP][aA][tT][tT][eE][rR][nN]|[pP][oO][lL][yY][gG][oO][nN]|[pP][oO][lL][yY][lL][iI][nN][eE]|[rR][aA][dD][iI][aA][lL][gG][rR][aA][dD][iI][eE][nN][tT]|[rR][eE][cC][tT]|[sS][eE][tT]|[sS][oO][lL][iI][dD][cC][oO][lL][oO][rR]|[sS][tT][oO][pP]|[sS][vV][gG]|[sS][wW][iI][tT][cC][hH]|[sS][yY][mM][bB][oO][lL]|[tT][eE][xX][tT]|[tT][eE][xX][tT][pP][aA][tT][hH]|[tT][rR][eE][fF]|[tT][sS][pP][aA][nN]|[uU][sS][eE]|[vV][iI][eE][wW]|[vV][kK][eE][rR][nN]|[aA][nN][nN][oO][tT][aA][tT][iI][oO][nN]|[aA][nN][nN][oO][tT][aA][tT][iI][oO][nN]-[xX][mM][lL]|[mM][aA][cC][tT][iI][oO][nN]|[mM][aA][lL][iI][gG][nN][gG][rR][oO][uU][pP]|[mM][aA][lL][iI][gG][nN][mM][aA][rR][kK]|[mM][aA][tT][hH]|[mM][eE][nN][cC][lL][oO][sS][eE]|[mM][eE][rR][rR][oO][rR]|[mM][fF][eE][nN][cC][eE][dD]|[mM][fF][rR][aA][cC]|[mM][gG][lL][yY][pP][hH]|[mM][iI]|[mM][lL][aA][bB][eE][lL][eE][dD][tT][rR]|[mM][lL][oO][nN][gG][dD][iI][vV]|[mM][mM][uU][lL][tT][iI][sS][cC][rR][iI][pP][tT][sS]|[mM][nN]|[mM][oO]|[mM][oO][vV][eE][rR]|[mM][pP][aA][dD][dD][eE][dD]|[mM][pP][hH][aA][nN][tT][oO][mM]|[mM][rR][oO][oO][tT]|[mM][rR][oO][wW]|[mM][sS]|[mM][sS][cC][aA][rR][rR][iI][eE][sS]|[mM][sS][cC][aA][rR][rR][yY]|[mM][sS][gG][rR][oO][uU][pP]|[mM][sS][lL][iI][nN][eE]|[mM][sS][pP][aA][cC][eE]|[mM][sS][qQ][rR][tT]|[mM][sS][rR][oO][wW]|[mM][sS][tT][aA][cC][kK]|[mM][sS][tT][yY][lL][eE]|[mM][sS][uU][bB]|[mM][sS][uU][bB][sS][uU][pP]|[mM][sS][uU][pP]|[mM][tT][aA][bB][lL][eE]|[mM][tT][dD]|[mM][tT][eE][xX][tT]|[mM][tT][rR]|[mM][uU][nN][dD][eE][rR]|[mM][uU][nN][dD][eE][rR][oO][vV][eE][rR]|[sS][eE][mM][aA][nN][tT][iI][cC][sS])(?=[+~>\\s,.\\#|&){:\\[]|/\\*|$)"
+  },
+  "unicode-range": {
+   "match": "(?<![\\w-])[Uu]\\+[0-9A-Fa-f?]{1,6}(?:(-)[0-9A-Fa-f]{1,6})?(?![\\w-])",
+   "captures": {
+    "0": {
+     "name": "constant.other.css"
+    }
+   }
+  },
+  "url": {
+   "begin": "(?<![\\w@-])([uU][rR][lL])(\\()",
+   "beginCaptures": {
+    "1": {
+     "name": "variable.other.css"
+    }
+   },
+   "end": "\\)",
+   "patterns": [
+    {
+     "name": "variable.other.css",
+     "match": "[^'\")\\s]+"
+    },
+    {
+     "include": "#string"
+    },
+    {
+     "include": "#comment-block"
+    },
+    {
+     "include": "#escapes"
+    }
+   ]
+  },
+  "$self": {
+   "patterns": [
+    {
+     "include": "#comment-block"
+    },
+    {
+     "include": "#escapes"
+    },
+    {
+     "include": "#combinator-invalid"
+    },
+    {
+     "include": "#selector"
+    },
+    {
+     "include": "#at-rules"
+    },
+    {
+     "include": "#rule-list"
+    }
+   ]
+  }
+ }
+}

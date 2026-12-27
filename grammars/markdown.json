@@ -1,0 +1,436 @@
+{
+ "id": "markdown",
+ "name": "Markdown",
+ "extensions": [ "md", "markdown", "mdown", "mkd" ],
+ "aliases": [ "gfm" ],
+ "textmate": true,
+ "definitionScopes": [ "support.function.newdef" ],
+ "nameScopes": [ "markup.link.reference", "markup.other.reference" ],
+ "globalDefinitions": true,
+ "ignoreCase": true,
+ "atomScopes": [ "variable.other", "keyword", "constant", "markup.link.reference", "support.function.newdef" ],
+ "wordChars": "",
+ "indent": "text",
+ "brackets": [
+  [ "(", ")" ],
+  [ "[", "]" ],
+  [ "{", "}" ]
+ ],
+ "patterns": [
+  { "include": "#frontmatter" },
+  { "include": "#comment" },
+  { "include": "#fence" },
+  { "include": "#indented" },
+  { "include": "#rule" },
+  { "include": "#list" },
+  { "include": "#block" },
+  { "include": "#inline" }
+ ],
+ "repository": {
+  "frontmatter": {
+   "first": true,
+   "begin": "^---[ \\t]*$",
+   "beginCaptures": {
+    "0": { "name": "keyword.control.directive.markdown" }
+   },
+   "end": "^(?:---|\\.\\.\\.)[ \\t]*$",
+   "endCaptures": {
+    "0": { "name": "keyword.control.directive.markdown" }
+   },
+   "patterns": [
+    {
+     "match": "(?<=^|\\s)#.*$",
+     "name": "comment.line.markdown"
+    },
+    {
+     "match": "^[ \\t]*(?:-[ \\t]+)?([\\w.-]+)(?=:(?:\\s|$))",
+     "captures": {
+      "1": { "name": "keyword.other.key.markdown" }
+     }
+    },
+    {
+     "match": "\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'",
+     "name": "string.quoted.markdown"
+    }
+   ]
+  },
+  "comment": {
+   "begin": "<!--",
+   "end": "-->",
+   "name": "comment.block.markdown"
+  },
+  "fence": {
+   "patterns": [
+    {
+     "begin": "(?<=^[ \\t]*>[ \\t>]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*)(`{3,}|~{3,})[ \\t]*\\{?\\.?([\\w+#.-]*)([^`]*)$",
+     "beginCaptures": {
+      "0": { "name": "markup.raw.fence.markdown" },
+      "2": { "name": "keyword.other.language.markdown" }
+     },
+     "end": "^[ \\t>]*\\1[`~]*[ \\t]*$|(?<!\\n)^(?![ \\t]*>)",
+     "endCaptures": {
+      "0": { "name": "markup.raw.fence.markdown" }
+     },
+     "contentName": "markup.raw.block.markdown",
+     "embed": "$2",
+     "prefix": "^[ \\t]*(?:>[ \\t]?)+",
+     "prefixName": "markup.quote.markdown"
+    },
+    {
+     "begin": "(?<=^[ \\t]*(?:>[ \\t]*)*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*)(`{3,}|~{3,})[ \\t]*\\{?\\.?([\\w+#.-]*)([^`]*)$",
+     "beginCaptures": {
+      "0": { "name": "markup.raw.fence.markdown" },
+      "2": { "name": "keyword.other.language.markdown" }
+     },
+     "end": "^[ \\t>]*\\1[`~]*[ \\t]*$",
+     "endCaptures": {
+      "0": { "name": "markup.raw.fence.markdown" }
+     },
+     "contentName": "markup.raw.block.markdown",
+     "embed": "$2"
+    }
+   ]
+  },
+  "indented": {
+   "begin": "(?<!\\n)^[ \\t]*$\\n?",
+   "end": "(?<!\\n)^(?! {4}|\\t|[ \\t]*$)",
+   "patterns": [
+    {
+     "match": "^(?: {4}|\\t).*\\S.*$",
+     "name": "markup.raw.block.markdown"
+    }
+   ]
+  },
+  "rule": {
+   "match": "^ {0,3}(?:(?:-[ \\t]*){3,}|(?:\\*[ \\t]*){3,}|(?:_[ \\t]*){3,}|=+[ \\t]*)$",
+   "name": "markup.heading.rule.markdown"
+  },
+  "list": {
+   "begin": "^(?= {0,3}(?:[-*+]|\\d{1,9}[.)])[ \\t])",
+   "end": "(?<!\\n)^(?=\\S)(?!(?:[-*+]|\\d{1,9}[.)])[ \\t])",
+   "patterns": [
+    { "include": "#comment" },
+    { "include": "#fence" },
+    { "include": "#rule" },
+    { "include": "#block" },
+    { "include": "#inline" }
+   ]
+  },
+  "block": {
+   "patterns": [
+    {
+     "match": "(?<=^[ \\t>]*)>",
+     "name": "markup.quote.markdown"
+    },
+    {
+     "match": "(?<=^[ \\t]*>[ \\t]*)\\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\](?=[ \\t]*$)",
+     "name": "keyword.other.alert.markdown"
+    },
+    {
+     "match": "(?<=^[ \\t]*(?:>[ \\t]*)*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*)(?:[-*+]|\\d{1,9}[.)])(?=[ \\t]|$)([ \\t]+\\[[ xX]\\](?=[ \\t]))?",
+     "name": "markup.list.markdown"
+    },
+    {
+     "begin": "(?<=^[ \\t]*(?:>[ \\t]*)*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*)#{1,6}(?=[ \\t]|$)",
+     "end": "$",
+     "name": "markup.heading.markdown",
+     "patterns": [
+      { "include": "#inline" }
+     ]
+    },
+    {
+     "match": "(?<=^[ \\t]*(?:>[ \\t]*)*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*)\\[(\\^[^\\]\\s]+)\\]:",
+     "captures": {
+      "1": { "name": "support.function.newdef.markdown" }
+     }
+    },
+    {
+     "match": "(?<=^[ \\t]*(?:>[ \\t]*)*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)*)(\\[)((?:[^\\[\\]\\\\]|\\\\.)+)(\\]:)[ \\t]*(<[^>]*>|[^\\s\"']\\S*)?(?:[ \\t]+(\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?",
+     "captures": {
+      "2": { "name": "support.function.newdef.markdown" },
+      "4": { "name": "markup.link.url.markdown" },
+      "5": { "name": "string.quoted.markdown" }
+     }
+    },
+    {
+     "match": "^[ \\t>]*(?:\\|[ \\t]*:?-+:?[ \\t]*(?:\\|[ \\t]*:?-+:?[ \\t]*)*\\|?|:?-+:?[ \\t]*(?:\\|[ \\t]*:?-+:?[ \\t]*)+\\|?)[ \\t]*$",
+     "name": "markup.list.table.markdown"
+    },
+    {
+     "match": "(?<=^[ \\t>]*\\|.*|^[ \\t>]*)(?<!\\\\)\\|",
+     "name": "markup.list.table.markdown"
+    }
+   ]
+  },
+  "inline": {
+   "patterns": [
+    { "include": "#escape" },
+    { "include": "#code" },
+    { "include": "#comment" },
+    { "include": "#html" },
+    { "include": "#link" },
+    { "include": "#url" },
+    { "include": "#entity" },
+    {
+     "begin": "(?<![\\*\\\\])\\*\\*\\*(?![\\s\\*])(?=.*?[^\\s\\*\\\\]\\*\\*\\*(?!\\*)|(?<=(?:^|[\\s(])\\*\\*\\*)[\\w`\\[][^\\*]*$)",
+     "end": "(?<=\\S)\\*\\*\\*(?!\\*)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    },
+    {
+     "begin": "(?<![\\w_\\\\])___(?![\\s_])(?=.*?[^\\s_\\\\]___(?!\\w)|(?<=(?:^|[\\s(])___)[\\w`\\[][^_]*$)",
+     "end": "(?<=\\S)___(?!\\w)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    },
+    {
+     "begin": "(?<![\\*\\\\])\\*\\*(?![\\s\\*])(?=.*?[^\\s\\*\\\\]\\*\\*(?!\\*)|(?<=(?:^|[\\s(])\\*\\*)[\\w`\\[][^\\*]*$)",
+     "end": "(?<=\\S)\\*\\*(?!\\*)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" },
+      { "include": "#italic-in-bold" }
+     ]
+    },
+    {
+     "begin": "(?<![\\w_\\\\])__(?![\\s_])(?=.*?[^\\s_\\\\]__(?!\\w)|(?<=(?:^|[\\s(])__)[\\w`\\[][^_]*$)",
+     "end": "(?<=\\S)__(?!\\w)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" },
+      { "include": "#italic-in-bold" }
+     ]
+    },
+    {
+     "begin": "(?<![\\*\\\\])\\*(?![\\s\\*])(?=.*?[^\\s\\*\\\\]\\*(?!\\*)|(?<=(?:^|[\\s(])\\*)[\\w`\\[][^\\*]*$)",
+     "end": "(?<=\\S)\\*(?!\\*)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" },
+      { "include": "#bold-in-italic" }
+     ]
+    },
+    {
+     "begin": "(?<![\\w_\\\\])_(?![\\s_])(?=.*?[^\\s_\\\\]_(?!\\w)|(?<=(?:^|[\\s(])_)[\\w`\\[][^_]*$)",
+     "end": "(?<=\\S)_(?!\\w)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" },
+      { "include": "#bold-in-italic" }
+     ]
+    },
+    {
+     "begin": "(?<![~\\\\])~~(?![\\s~])(?=.*?[^\\s~\\\\]~~(?!~))",
+     "end": "(?<=\\S)~~(?!~)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.strikethrough.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    }
+   ]
+  },
+  "italic-in-bold": {
+   "patterns": [
+    {
+     "begin": "(?<![\\*\\\\])\\*(?![\\s\\*])(?=.*?[^\\s\\*\\\\]\\*(?!\\*)|(?<=(?:^|[\\s(])\\*)[\\w`\\[][^\\*]*$)",
+     "end": "(?<=\\S)\\*(?!\\*)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    },
+    {
+     "begin": "(?<![\\w_\\\\])_(?![\\s_])(?=.*?[^\\s_\\\\]_(?!\\w)|(?<=(?:^|[\\s(])_)[\\w`\\[][^_]*$)",
+     "end": "(?<=\\S)_(?!\\w)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    }
+   ]
+  },
+  "bold-in-italic": {
+   "patterns": [
+    {
+     "begin": "(?<![\\*\\\\])\\*\\*(?![\\s\\*])(?=.*?[^\\s\\*\\\\]\\*\\*(?!\\*)|(?<=(?:^|[\\s(])\\*\\*)[\\w`\\[][^\\*]*$)",
+     "end": "(?<=\\S)\\*\\*(?!\\*)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    },
+    {
+     "begin": "(?<![\\w_\\\\])__(?![\\s_])(?=.*?[^\\s_\\\\]__(?!\\w)|(?<=(?:^|[\\s(])__)[\\w`\\[][^_]*$)",
+     "end": "(?<=\\S)__(?!\\w)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.bold.italic.markdown",
+     "patterns": [
+      { "include": "#escape" },
+      { "include": "#code" },
+      { "include": "#comment" },
+      { "include": "#html" },
+      { "include": "#link" },
+      { "include": "#url" },
+      { "include": "#entity" }
+     ]
+    }
+   ]
+  },
+  "escape": {
+   "match": "\\\\[!-/:-@\\[-`{-~]",
+   "name": "constant.character.escape.markdown"
+  },
+  "code": {
+   "patterns": [
+    {
+     "match": "(?<!`)(`+)(?!`)(?:.*?[^`])\\1(?!`)",
+     "name": "markup.raw.inline.markdown"
+    },
+    {
+     "begin": "(?<!`)(`{1,2})(?=[^`\\s][^`]*$)",
+     "end": "(?<!`)\\1(?!`)|(?<!\\n)^(?=[ \\t]*$)|(?<!\\n)^(?=[ \\t]*(?:>|#{1,6}[ \\t]|[-*+][ \\t]|\\d{1,9}[.)][ \\t]|`{3}|~{3}))",
+     "name": "markup.raw.inline.markdown"
+    }
+   ]
+  },
+  "html": {
+   "match": "</?([A-Za-z][\\w-]*)((?:\\s+[\\w:.@-]+(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s\"'<>=`]+))?)*)\\s*/?>",
+   "captures": {
+    "1": { "name": "keyword.other.tag.markdown" },
+    "2": {
+     "patterns": [
+      {
+       "match": "\"[^\"]*\"|'[^']*'",
+       "name": "string.quoted.markdown"
+      }
+     ]
+    }
+   }
+  },
+  "link": {
+   "patterns": [
+    {
+     "match": "!?\\[((?:[^\\[\\]\\\\]|\\\\.|!?\\[[^\\[\\]]*\\](?:\\([^()]*\\))?)*)\\]\\([ \\t]*(<[^<>]*>|(?:[^\\s()\\\\]|\\\\.|\\([^\\s()]*\\))*)(?:[ \\t]+(\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?[ \\t]*\\)",
+     "captures": {
+      "1": {
+       "name": "markup.link.text.markdown",
+       "patterns": [
+        { "include": "#code" },
+        { "include": "#link" }
+       ]
+      },
+      "2": { "name": "markup.link.url.markdown" },
+      "3": { "name": "string.quoted.markdown" }
+     }
+    },
+    {
+     "match": "\\[((?:[^\\[\\]\\\\]|\\\\.|!?\\[[^\\[\\]]*\\])*)\\]\\[((?:[^\\[\\]\\\\]|\\\\.)+)\\]",
+     "captures": {
+      "1": {
+       "name": "markup.link.text.markdown",
+       "patterns": [
+        { "include": "#code" },
+        { "include": "#link" }
+       ]
+      },
+      "2": { "name": "markup.link.reference.markdown" }
+     }
+    },
+    {
+     "match": "\\[(\\^[^\\]\\s]+)\\](?!:)|\\[((?:[^\\[\\]\\\\]|\\\\.)+)\\]\\[\\]",
+     "captures": {
+      "1": { "name": "markup.link.reference.markdown" },
+      "2": { "name": "markup.link.reference.markdown" }
+     }
+    },
+    {
+     "match": "(?<!\\w)\\[(?![ xX]\\])((?:[^\\[\\]\\\\]|\\\\.)+)\\](?![:(\\[])",
+     "captures": {
+      "1": { "name": "markup.other.reference.markdown" }
+     }
+    }
+   ]
+  },
+  "url": {
+   "patterns": [
+    {
+     "match": "<([A-Za-z][\\w+.-]{1,31}:[^\\s<>]*|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+)>",
+     "captures": {
+      "1": { "name": "markup.link.url.markdown" }
+     }
+    },
+    {
+     "match": "(?<!\\w)(?:https?://|www\\.)[^\\s<>]*[^\\s<>?!.,:;*_~'\")\\]|`]",
+     "name": "markup.link.url.markdown"
+    }
+   ]
+  },
+  "entity": {
+   "match": "&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);",
+   "name": "constant.character.entity.markdown"
+  }
+ }
+}

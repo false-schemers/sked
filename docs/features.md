@@ -77,6 +77,11 @@ Ordered by how much work they take, easiest first. `[x]` = done.
   commands for matching brackets
 - [x] C++, Common Lisp, Go, Haskell, Java, JavaScript, Rust and Standard ML, and a converter
   that makes grammar files out of TextMate grammars
+- [x] HTML, CSS and Markdown (as on GitHub), with the scripts, styles and code blocks in them
+  in the colors of their languages
+- [x] View > Preview: what a Markdown or HTML text looks like, in place of the text, without
+  scripts, and with images from the internet only on request; a double-click goes back to that
+  line. View > Open in Browser: the saved HTML file as it really is
 
 ## Set aside
 
@@ -84,6 +89,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - Reorder tabs by dragging; move a tab to a separate window by dragging it out
 - Auto-close brackets and quotes
 - Right-click a tab: Close to the Right
+- Preview beside the text, updated while typing
 - More languages, converted from TextMate grammars (`tools/textmate.js`)
 - Code folding and multiple cursors: the browser's text field supports neither, so they
   would need a new editing core

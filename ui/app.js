@@ -424,7 +424,8 @@
       bracketMatch: null,
       scrollTop: 0, scrollLeft: 0, // the text field itself forgets while it is hidden
       jumpBack: null,
-      ref: null // the reference pane, see openReference()
+      ref: null, // the reference pane, see openReference()
+      preview: null // see openPreview()
     };
 
     tab.savedFormat = fileFormat(tab);
@@ -503,7 +504,7 @@
     });
     ta.addEventListener('focus', function () { if (tab.ref) clearReferenceSelection(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
-    ta.addEventListener('beforeinput', function (e) { if (e.data === '}') typeClosingBrace(tab, e); });
+    ta.addEventListener('beforeinput', function (e) { if (e.data === '}') typeClosingBrace(tab, e); else if (e.data === '/') typeEndTag(tab, e); });
     ta.addEventListener('paste', function (e) { onPaste(tab, e); });
     ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
@@ -549,6 +550,7 @@
   function removeTab(tab) {
     var idx = tabs.indexOf(tab);
     clearTimeout(tab.hlTimer);
+    if (tab.preview) tab.preview.page.close();
     tabs.splice(idx, 1);
     tab.el.remove();
     scheduleRecoverySync();
@@ -609,7 +611,7 @@
       t.select();
       var done = document.execCommand('copy');
       t.remove();
-      if (activeTab) activeTab.textarea.focus();
+      focusTab();
       if (!done) { tell('Could not copy to the clipboard'); return; }
     }
     setMessage(message || 'Copied: ' + text);
@@ -630,7 +632,8 @@
     renderTabBar();
     updateStatus();
     updateTitle();
-    tab.textarea.focus();
+    if (tab.preview) tab.preview.page.back();
+    focusTab();
   }
 
   // Several tabs can show the same file: recovered from different windows, or
@@ -704,12 +707,17 @@
   /* ================= highlighting ================= */
 
   function stateEq(a, b) {
-    if (a === b) return true;
-    if (!a || !b || a.stack.length !== b.stack.length) return false;
-    for (var i = 0; i < a.stack.length; i++) {
-      if (a.stack[i].rule !== b.stack[i].rule || a.stack[i].end !== b.stack[i].end || a.stack[i].atEnd !== b.stack[i].atEnd) return false;
-    }
-    return true;
+    return Highlight.sameState(a, b);
+  }
+
+  // The language at offset pos: that of the tab, or the one of a piece of code in
+  // it, such as a script in HTML or a code block in Markdown.
+  function grammarAt(tab, pos) {
+    var g = grammarForTab(tab), text = tab.textarea.value;
+    if (!g || !g.json.textmate || text.length > MAX_HIGHLIGHT_CHARS) return g;
+    if (tab.hlText !== text || tab.hlGrammar !== g) rehighlight(tab, false); // right after a change
+    var starts = lineStarts(text), line = lineAt(starts, pos);
+    return g.at(g.tokenizeLine(text.slice(starts[line], pos), tab.lineCache[line].stateIn).state).grammar;
   }
 
   /* ================= undo / redo (custom, per tab) =====================
@@ -770,6 +778,7 @@
   }
 
   function undo(tab) {
+    if (closePreview(tab)) return;
     if (tab.undoPos <= 0) { tell('Nothing to undo'); return; }
     tab.undoPos--;
     tab.undoLastType = null;
@@ -777,6 +786,7 @@
   }
 
   function redo(tab) {
+    if (closePreview(tab)) return;
     if (tab.undoPos >= tab.undoStack.length - 1) { tell('Nothing to redo'); return; }
     tab.undoPos++;
     tab.undoLastType = null;
@@ -1001,7 +1011,7 @@
 
   function findBlock(tab, pos) {
     var g = grammarForTab(tab), text = tab.textarea.value;
-    if (!g || !g.json.blockAfter && !g.json.blockFrom || text.length > MAX_HIGHLIGHT_CHARS) return null;
+    if (!g || !g.json.blockAfter && !g.json.blockFrom && g.json.indent !== 'tags' || text.length > MAX_HIGHLIGHT_CHARS) return null;
     if (blockCache.text !== text || blockCache.grammar !== g || blockCache.tabSize !== settings.tabSize) {
       blockCache = { text: text, grammar: g, tabSize: settings.tabSize, list: Indent.blocks(indentDoc(tab, g)) };
     }
@@ -1048,10 +1058,25 @@
     }
     var bars = g.comments().bars && findQuotedExtent(tab, a);
     if (bars && !bars.unmatched && text.charAt(bars.a) === '|') return bars;
-    var word = new RegExp(Search.wordClass(g.wordChars(), true), 'u');
+    if (g.json.nameScopes) { // names with blanks, as in [text][the name]
+      var starts = lineStarts(text), found = scopedToken(tab, g, starts, a, g.json.nameScopes) || scopedToken(tab, g, starts, a - 1, g.json.nameScopes);
+      if (found) return found;
+    }
+    var word = new RegExp(Search.wordClass(grammarAt(tab, a).wordChars(), true), 'u');
     while (a > 0 && word.test(text.charAt(a - 1))) a--;
     while (b < text.length && word.test(text.charAt(b))) b++;
     return a < b ? { a: a, b: b } : null;
+  }
+
+  // The token at offset pos if it has one of these scopes, as {a, b}, or null.
+  function scopedToken(tab, g, starts, pos, scopes) {
+    if (pos < 0 || tab.textarea.value.length > MAX_HIGHLIGHT_CHARS) return null;
+    if (tab.hlText !== tab.textarea.value) rehighlight(tab, false);
+    var line = lineAt(starts, pos), c = tab.lineCache[line];
+    var t = c && g.tokenizeLine(c.text, c.stateIn).tokens.filter(function (t) {
+      return t.start <= pos - starts[line] && pos - starts[line] < t.end && anyScopeIs(t.scope || '', scopes);
+    })[0];
+    return t ? { a: starts[line] + t.start, b: starts[line] + t.end } : null;
   }
 
   // The definition name of the grammar (definitionScopes) at offset pos, as
@@ -1075,12 +1100,13 @@
   // globalDefinitions in the grammar, none is: in C, { A, B } defines B, too.)
   function findDefinitions(tab, g, name, pos) {
     var text = tab.textarea.value, word = new RegExp(Search.wordClass(g.wordChars(), true), 'u');
-    var places = [], hidden = 0, at, starts = lineStarts(text);
+    var places = [], hidden = 0, at, starts = lineStarts(text), whole = !!g.json.nameScopes;
+    if (g.json.ignoreCase && text.toLowerCase().length === text.length) { text = text.toLowerCase(); name = name.toLowerCase(); }
     for (at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + name.length)) {
-      if (at === pos || name.charAt(0) !== '|' &&
+      if (at === pos || !whole && name.charAt(0) !== '|' &&
           (at && word.test(text.charAt(at - 1)) || word.test(text.charAt(at + name.length)))) continue;
       var token = definitionToken(tab, g, starts, at);
-      if (token) places.push({ a: at, token: token, inside: [] });
+      if (token && (!whole || token.a === at && token.b === at + name.length)) places.push({ a: at, token: token, inside: [] });
     }
     if (!places.length) return { list: [], hidden: 0 };
     // the brackets around each of them, and where these end
@@ -1110,6 +1136,7 @@
   // Go > Go to Definition. Pressed again right there, it goes on to the next
   // one, and after the last one back to where it all began.
   function goToDefinition(tab) {
+    closePreview(tab);
     var g = grammarForTab(tab), ta = tab.textarea, text = ta.value, tour = tab.definitions;
     if (!g || !g.json.definitionScopes) { tell('Definitions are not known in this language'); return; }
     var go = function () {
@@ -1208,7 +1235,7 @@
       return c === '(' || c === ')' || c === '[' || c === ']' || c === '{' || c === '}';
     };
     // --- double-click on a marker of a block comment: select all of it ---
-    if (g.blockComments().some(function (k) {
+    if (blockCommentsIn(g).some(function (k) {
       return [k.begin, k.end].some(function (mark) {
         for (var o = 0; o < mark.length; o++) if (s >= o && val.startsWith(mark, s - o)) return true;
         return false;
@@ -1356,7 +1383,7 @@
     if (!kind) {
       // Not a delimiter token: inside the literal if the colorizer's tokenizer
       // state at pos is a string or a pipe symbol (covers content and escapes).
-      var marks = [], rules = stateInCur.stack.map(function (f) { return f.rule; });
+      var marks = [], rules = Highlight.frames(stateInCur).map(function (f) { return f.rule; });
       g.tokenizeLine(lines[lineIdx], stateInCur, marks);
       marks.forEach(function (m) {
         if (m.end > col) return;
@@ -1414,18 +1441,24 @@
     return { a: a, b: infos[bLine].off + bTok.end };
   }
 
+  // The kinds of block comments of a language and of those that can be in it.
+  function blockCommentsIn(g) {
+    var hosts = g.allRules().some(function (r) { return r.embed || (r.patterns || []).some(function (p) { return p.embed; }); });
+    return hosts ? registry.grammars.reduce(function (all, other) { return all.concat(other.blockComments()); }, []) : g.blockComments();
+  }
+
   // The innermost block comment around offset pos, markers included, just as
   // the colorizer sees it: {a, b} like findQuotedExtent(), with the lengths of
   // its markers {begin, end}; {a, begin, unmatched: true} without an end marker.
   // Only comments of its own kind nest in it, brackets and quotes do not count.
   function findBlockComment(tab, pos) {
     var g = grammarForTab(tab), text = tab.textarea.value;
-    var kinds = g ? g.blockComments().filter(function (k) { return text.indexOf(k.begin) !== -1; }) : [];
+    var kinds = g ? blockCommentsIn(g).filter(function (k) { return text.indexOf(k.begin) !== -1; }) : [];
     if (!kinds.length || pos < 0 || pos >= text.length) return null;
     var isBlock = function (x) { return kinds.some(function (k) { return k.rule === x.rule; }); };
     var starts = lineStarts(text), at = lineAt(starts, pos), i = 0, state = EMPTY_STATE;
     if (tab.hlText === text && tab.hlGrammar === g) { // else from the first line
-      for (i = at; tab.lineCache[i].stateIn.stack.some(isBlock); i--);
+      for (i = at; Highlight.frames(tab.lineCache[i].stateIn).some(isBlock); i--);
       state = tab.lineCache[i].stateIn;
     }
     var open = []; // comments not closed yet, the innermost last
@@ -1465,6 +1498,7 @@
   // Ctrl+Shift+[: select the whole string literal, |pipe-quoted symbol| or
   // block comment at/in which the caret sits.
   function selectString(tab) {
+    closePreview(tab);
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
@@ -1512,6 +1546,7 @@
   // Jump (without selecting) to the bracket paired with the one at the caret.
   // Pressing Ctrl+] again returns to the exact position the jump started from.
   function jumpToMatchingBracket(tab) {
+    closePreview(tab);
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
@@ -1542,6 +1577,7 @@
   // caret. Pressing Ctrl+[ again returns to the exact position the jump started
   // from.
   function jumpToMatchingQuote(tab) {
+    closePreview(tab);
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
@@ -1567,6 +1603,7 @@
   }
 
   function selectToMatchingBracket(tab) {
+    closePreview(tab);
     var ta = tab.textarea;
     var m = findMatch(tab, ta.selectionStart);
     if (!m || m.unmatched || m.b == null) {
@@ -1648,6 +1685,7 @@
   // Bring the highlight layer up to date with the text. Only lines that
   // changed are tokenized and redrawn, unless force is set.
   function rehighlight(tab, force) {
+    refreshPreview(tab);
     var text = tab.textarea.value;
     var grammar = grammarForTab(tab);
     var plain = !grammar || text.length > MAX_HIGHLIGHT_CHARS;
@@ -1817,6 +1855,7 @@
   function lineHeightPx() { return Math.round(settings.fontSize * 1.35); }
 
   function toggleReference(tab) {
+    closePreview(tab);
     if (tab.ref) closeReference(tab); else openReference(tab);
   }
 
@@ -2279,6 +2318,7 @@
     document.documentElement.style.setProperty('--editor-line-height',
       Math.round(settings.fontSize * 1.35) + 'px');
     updateSettingsStatus();
+    tabs.forEach(function (t) { if (t.preview) t.preview.page.zoom(previewZoom()); });
   }
 
   // Change the font size, keeping the text at height clientY (default: the
@@ -2391,7 +2431,7 @@
         if (settled) return;
         settled = true;
         veil.remove();
-        if (activeTab) activeTab.textarea.focus();
+        focusTab();
         resolve(result);
         if (diskCheck.again) setTimeout(checkDisk, 0);
       }
@@ -2617,7 +2657,7 @@
       try { v.focus(); } catch (e) {}
     } else {
       v.style.display = 'none';
-      if (activeTab) activeTab.textarea.focus();
+      focusTab();
       if (diskCheck.again) setTimeout(checkDisk, 0);
     }
   }
@@ -3032,6 +3072,192 @@
     ta.scrollLeft = left;
   }
 
+  /* ================= preview ================= */
+
+  /* View > Preview covers the text of a Markdown or HTML tab with what it
+     looks like (preview.js); the text field is hidden meanwhile, so nothing
+     can be typed into it unseen. Commands for the text bring it back first,
+     and those that would change it do no more than that.
+     tab.preview: { el, page, text, grammar: what is shown, remote: also images
+                    from the internet, wait } */
+
+  var markdownRenderer = null; // loaded with the first preview
+
+  function previewKind(tab) {
+    var g = tab && grammarForTab(tab);
+    return g && (g.id === 'markdown' || g.id === 'html') ? g.id : null;
+  }
+
+  // The keyboard goes to the text, or to what covers it.
+  function focusTab() {
+    if (!activeTab) return;
+    if (activeTab.preview) activeTab.preview.page.focus(); else activeTab.textarea.focus();
+  }
+
+  async function loadMarkdown() {
+    if (markdownRenderer) return true;
+    if (!window.markdownit) {
+      await new Promise(function (resolve) {
+        var script = document.createElement('script');
+        script.src = rootUrl('vendor/markdown-it/markdown-it.min.js');
+        script.onload = script.onerror = resolve;
+        document.head.appendChild(script);
+      });
+    }
+    if (!window.markdownit) return false;
+    markdownRenderer = Preview.createRenderer(window.markdownit, function (code, language) {
+      var g = registry.byName(language);
+      return g && code.length <= MAX_HIGHLIGHT_CHARS ? g.renderHtml(code) : '';
+    });
+    return true;
+  }
+
+  // The rules of the theme for colored text
+  function themeCss() {
+    try {
+      return Array.from(document.getElementById('theme-link').sheet.cssRules).map(function (r) { return r.cssText; })
+        .filter(function (css) { return css.indexOf('.tok-') === 0; }).join('\n');
+    } catch (e) { return ''; }
+  }
+
+  function togglePreview(tab) {
+    if (tab.preview) closePreview(tab);
+    else if (previewKind(tab)) openPreview(tab);
+    else tell('Only Markdown and HTML have a preview');
+  }
+
+  function openPreview(tab) {
+    closeFind();
+    var el = document.createElement('div'), bar = document.createElement('div');
+    el.className = 'preview';
+    bar.className = 'preview-bar';
+    bar.hidden = true;
+    bar.appendChild(document.createElement('span')).textContent = 'Images or styles from the internet are not shown';
+    var button = function (label, parent, run) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', run);
+      return parent.appendChild(b);
+    };
+    button('Load images', bar, function () { p.remote = true; drawPreview(tab); page.focus(); });
+    var frames = document.createElement('div');
+    frames.className = 'preview-page';
+    el.appendChild(bar);
+    el.appendChild(frames);
+    var close = button('\u00D7', frames, function () { closePreview(tab); });
+    close.className = 'preview-close';
+    close.title = 'Back to the text (Esc)';
+
+    // events in the frame, for the handlers of the page around it
+    var handOver = function (e, type, more) {
+      var init = {};
+      for (var k in e) if (/^(string|number|boolean)$/.test(typeof e[k])) init[k] = e[k];
+      var copy = new type(e.type, Object.assign(init, { bubbles: true, cancelable: true }, more));
+      window.dispatchEvent(copy);
+      if (copy.defaultPrevented) e.preventDefault();
+    };
+    var place = function (e) {
+      var box = page.frame.getBoundingClientRect();
+      return { clientX: e.clientX + box.left, clientY: e.clientY + box.top };
+    };
+    var page = new Preview.Page(frames, {
+      read: async function (path) { var f = await Bridge.openByPath(path); return f && f.bytes; },
+      css: themeCss,
+      remote: function (left) { bar.hidden = !left; },
+      link: function (address) { tell(address); },
+      go: function (line) {
+        var ta = tab.textarea, starts = lineStarts(ta.value), pos = starts[Math.min(line, starts.length - 1)];
+        closePreview(tab);
+        ta.setSelectionRange(pos, pos);
+        scrollCaretIntoView(tab);
+        updateStatus();
+      },
+      key: function (e) { handOver(e, KeyboardEvent, { modifierAltGraph: e.getModifierState('AltGraph') }); },
+      wheel: function (e) { if (e.ctrlKey) handOver(e, WheelEvent, place(e)); },
+      drop: function (e) { handOver(e, DragEvent, { dataTransfer: e.dataTransfer }); },
+      pressed: function () { closeMenus(); document.getElementById('popup').hidden = true; },
+      menu: function (e) {
+        var selected = String(page.frame.contentDocument.getSelection()), at = place(e);
+        showContextMenu({ clientX: at.clientX, clientY: at.clientY, preventDefault: function () { e.preventDefault(); },
+                          stopPropagation: function () {} }, [
+          { label: 'Copy', shortcut: 'Ctrl+C', disabled: !selected, run: function () { runCommand('copy'); } },
+          { label: 'Select All', shortcut: 'Ctrl+A', run: function () { runCommand('selectall'); } },
+          null,
+          { label: 'Close Preview', shortcut: 'Esc', run: function () { closePreview(tab); } }
+        ]);
+      }
+    });
+    var p = tab.preview = { el: el, page: page, text: null, grammar: null, remote: false, wait: 0 };
+
+    // the line of the caret stays at its height, if it is in view
+    var ta = tab.textarea, starts = lineStarts(ta.value), view = linesInView(tab, starts.length);
+    var line = lineAt(starts, ta.selectionStart), y = view ? (line - view.at(ta.scrollTop)) * lineHeightPx() : 0;
+    page.at = { line: line, y: y >= 0 && y < tab.el.clientHeight - 40 ? y : Math.round(tab.el.clientHeight / 3) };
+    tab.el.appendChild(el);
+    tab.el.classList.add('has-preview');
+    ta.blur();
+    drawPreview(tab);
+  }
+
+  async function drawPreview(tab) {
+    var p = tab.preview, kind = previewKind(tab);
+    clearTimeout(p.wait);
+    if (!kind) { closePreview(tab); return; }
+    p.text = tab.textarea.value;
+    p.grammar = kind;
+    p.theme = settings.theme;
+    if (kind === 'markdown' && !await loadMarkdown()) {
+      if (tab.preview === p) { closePreview(tab); tell('Could not load vendor/markdown-it'); }
+      return;
+    }
+    if (tab.preview !== p) return;
+    var focused = tab === activeTab && !p.page.frame;
+    await p.page.show(kind === 'markdown' ? markdownRenderer.render(p.text) : Preview.markLines(p.text), {
+      markdown: kind === 'markdown', dark: /dark/i.test(settings.theme), zoom: previewZoom(),
+      base: tab.path ? Preview.fileUrl(tab.path) : '', remote: p.remote
+    });
+    if (focused && tab.preview === p && tab === activeTab && !modalOpen()) p.page.focus();
+  }
+
+  function previewZoom() { return settings.fontSize / 14; }
+
+  // The text has changed, for instance by reading the file again.
+  function refreshPreview(tab) {
+    var p = tab.preview;
+    if (!p || p.text === null || p.text === tab.textarea.value && p.grammar === previewKind(tab)) return;
+    clearTimeout(p.wait);
+    p.wait = setTimeout(function () { drawPreview(tab); }, 0);
+  }
+
+  // The style sheet of another theme has been loaded.
+  function themeLoaded() {
+    tabs.forEach(function (t) { if (t.preview && t.preview.theme !== settings.theme) drawPreview(t); });
+  }
+
+  // Bring the text back. Tells whether it was covered.
+  function closePreview(tab) {
+    var p = tab.preview;
+    if (!p) return false;
+    clearTimeout(p.wait);
+    tab.preview = null;
+    p.page.close();
+    p.el.remove();
+    tab.el.classList.remove('has-preview');
+    if (tab === activeTab) tab.textarea.focus({ preventScroll: true });
+    return true;
+  }
+
+  // View > Open in Browser: the file as it is saved, with its scripts.
+  async function openInBrowser(tab) {
+    if (previewKind(tab) !== 'html') { tell('Only HTML files can be opened in the browser'); return; }
+    if (!tab.path) { tell('Save the file first'); return; }
+    var result = await Bridge.openInBrowser(tab.path);
+    if (result === 'gone') tell(tab.path + ' does not exist any more');
+    else if (result !== 'ok') tell('Could not open the browser');
+    else if (tab.dirty) tell('The browser shows the file without your unsaved changes');
+  }
+
   /* ================= printing ================= */
 
   // The browser prints #paper instead of the page (see @media print in
@@ -3405,6 +3631,7 @@
   function openFind(withReplace) {
     var tab = activeTab;
     if (!tab) return;
+    closePreview(tab);
     var bar = document.getElementById('findbar');
     var input = document.getElementById('find-text');
     var ta = tab.textarea;
@@ -3429,7 +3656,7 @@
     findState.timer = null;
     document.getElementById('findbar').classList.remove('visible');
     tabs.forEach(drawMarks);
-    if (activeTab) activeTab.textarea.focus();
+    focusTab();
   }
 
   // What the bar asks for. Which characters make a word depends on the
@@ -3777,6 +4004,7 @@
     var tab = activeTab;
     var needle = document.getElementById('find-text').value;
     if (!tab || !needle) return;
+    closePreview(tab);
     withResults(tab, function (r) {
       var ta = tab.textarea;
       if (tab !== activeTab || r.text !== ta.value) return;
@@ -3802,7 +4030,7 @@
   // Replace the selected match and go to the next; select one first if none is.
   function replaceOne() {
     var tab = activeTab;
-    if (!tab) return;
+    if (!tab || closePreview(tab)) return;
     withResults(tab, function (r) {
       var ta = tab.textarea;
       if (tab !== activeTab || r.text !== ta.value) return;
@@ -3818,7 +4046,7 @@
 
   function replaceAll() {
     var tab = activeTab;
-    if (!tab) return;
+    if (!tab || closePreview(tab)) return;
     var ta = tab.textarea, text = ta.value, query = findQuery(tab);
     if (!query.needle) return;
     runSearch({ op: 'replace', query: query, text: text, pos: ta.selectionStart,
@@ -3916,6 +4144,18 @@
     scrollCaretIntoView(tab);
   }
 
+  // The / of an end tag of HTML that starts a line.
+  function typeEndTag(tab, e) {
+    var ta = tab.textarea, a = ta.selectionStart, from = a ? ta.value.lastIndexOf('\n', a - 1) + 1 : 0;
+    var doc = a === ta.selectionEnd && /^[ \t]+<$/.test(ta.value.slice(from, a)) && !e.isComposing && autoIndentDoc(tab);
+    var indent = doc ? Indent.endTag(doc, a) : null;
+    if (indent === null) return;
+    e.preventDefault();
+    ta.setRangeText(indent + '</', from, a, 'end');
+    onTabInput(tab);
+    scrollCaretIntoView(tab);
+  }
+
   // Ctrl+Backspace and Ctrl+Delete delete as far as Ctrl+Left and Ctrl+Right
   // go, but from within the indentation only back to the start of the line. A
   // selection, and words in plain text, are left to the browser.
@@ -4005,6 +4245,7 @@
   // start of the line, so that nothing moves on the screen. A single space
   // between words stays a space, even if it ends at a tab stop.
   function convertBlanks(tab, toTabs) {
+    if (closePreview(tab)) return;
     var ta = tab.textarea, text = ta.value, size = settings.tabSize;
     var start = ta.selectionStart, end = ta.selectionEnd;
     if (start === end) return;
@@ -4082,6 +4323,7 @@
   // that starts further left than the selection loses all its indentation.
   // Tabs become spaces where the shift would change their width.
   function copyIndented(tab) {
+    if (closePreview(tab)) return;
     var ta = tab.textarea, text = ta.value, start = ta.selectionStart, end = ta.selectionEnd;
     if (start === end) { tell('Nothing is selected'); return; }
     var col = columnOfOffset(text, start), lines = text.slice(start, end).split('\n');
@@ -4128,6 +4370,7 @@
 
   // Paste and Paste and Indent from the menus
   function pasteCommand(tab, indented) {
+    if (closePreview(tab)) return;
     var ta = tab.textarea;
     var byBrowser = function () {
       indentPasteUntil = indented ? Date.now() + 1000 : 0;
@@ -4215,13 +4458,23 @@
     return at + marker.length <= line.end && text.startsWith(marker, at) ? at : -1;
   }
 
+  // The marker of line comments in the language of the first line with text that
+  // the selection touches, or ''.
+  function lineCommentAt(tab) {
+    var text = tab.textarea.value, lines = touchedLines(tab.textarea);
+    var line = lines.filter(function (l) { return /\S/.test(text.slice(l.start, l.end)); })[0] || lines[0];
+    var g = grammarAt(tab, line.start);
+    return g ? g.lineComment() : '';
+  }
+
   // Edit > Insert Line Comment, Remove Line Comment. Insert puts one marker in
   // front of all the lines, at the smallest indentation of them, with a space
   // unless another marker follows: ; then ;; then ;;; and Remove takes one away
   // again where there is one. Lines without text are skipped, unless there are
   // no others. The selection or caret stays on the same text.
   function commentLines(tab, insert) {
-    var g = grammarForTab(tab), marker = g && g.lineComment(), ta = tab.textarea;
+    if (closePreview(tab)) return;
+    var ta = tab.textarea, g = grammarForTab(tab), marker = lineCommentAt(tab);
     if (!marker) { tell('This language has no line comments'); return; }
     var text = ta.value, lines = touchedLines(ta);
     if (tab.hlText !== null && tab.hlText !== text) rehighlight(tab, false);
@@ -4296,7 +4549,7 @@
   // which the colorizer decides: whether one can start there, and whether it
   // ends where it should.
   function blockCommentToInsert(tab) {
-    var g = grammarForTab(tab), kind = g && g.blockComments()[0];
+    var g = grammarForTab(tab), here = grammarAt(tab, tab.textarea.selectionStart), kind = here && here.blockComments()[0];
     if (!kind) return { problem: 'This language has no block comments' };
     var ta = tab.textarea, text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
     if (b - a > 1 && text.charAt(b - 1) === '\n') b--; // whole lines: the end marker stays on the last one
@@ -4330,7 +4583,7 @@
   // or the whole selection loses its markers, each with one space inside.
   function blockCommentToRemove(tab) {
     var g = grammarForTab(tab);
-    if (!g || !g.blockComments().length) return { problem: 'This language has no block comments' };
+    if (!g || !blockCommentsIn(g).length) return { problem: 'This language has no block comments' };
     var ta = tab.textarea, text = ta.value, s = ta.selectionStart, e = ta.selectionEnd, m;
     if (s === e) {
       m = findEnclosing(tab, s);
@@ -4356,6 +4609,7 @@
 
   // Edit > Insert Block Comment, Remove Block Comment.
   function commentBlock(tab, insert) {
+    if (closePreview(tab)) return;
     var ta = tab.textarea, dir = ta.selectionDirection;
     var edit = insert ? blockCommentToInsert(tab) : blockCommentToRemove(tab);
     if (edit.problem) { tell(edit.problem); return; }
@@ -4366,6 +4620,7 @@
   }
 
   function insertDateTime(tab) {
+    if (closePreview(tab)) return;
     var d = new Date();
     var ta = tab.textarea;
     var s = d.toLocaleTimeString() + ' ' + d.toLocaleDateString();
@@ -4383,6 +4638,7 @@
     var answer = await showPrompt('Line, or line:column', (at + 1) + ':' + (caret - starts[at] + 1),
                                   'Go', 'Go to Line');
     if (!answer || !answer.trim()) return;
+    closePreview(tab);
     var m = /^\s*(\d+)\s*(?::\s*(\d*)\s*)?$/.exec(answer);
     var line = m ? parseInt(m[1], 10) : 0;
     if (!line) { tell('Not a line number: ' + answer.trim()); return; }
@@ -4415,9 +4671,9 @@
   // The menu bar and the status bar share them.
   var MENU_BUILDERS = {
     edit: function (menu) {
-      var g = activeTab && grammarForTab(activeTab), none = !g || !g.lineComment();
+      var g = activeTab && grammarForTab(activeTab), none = !g || !lineCommentAt(activeTab);
       menu.querySelector('[data-cmd=comment]').disabled = menu.querySelector('[data-cmd=uncomment]').disabled = none;
-      none = !g || !g.blockComments().length;
+      none = !g || !blockCommentsIn(g).length;
       menu.querySelector('[data-cmd=blockcomment]').disabled = menu.querySelector('[data-cmd=unblockcomment]').disabled = none;
     },
     go: function (menu) {
@@ -4607,12 +4863,12 @@
                disabled: disabled, run: function () { runCommand(cmd); } };
     }
     var items = [item('undo', tab.undoPos <= 0), item('redo', tab.undoPos >= tab.undoStack.length - 1)];
-    var g = grammarForTab(tab), marker = g && g.lineComment(), comments = [];
+    var g = grammarForTab(tab), marker = g && lineCommentAt(tab), comments = [];
     if (marker) {
       comments.push(item('comment'));
       if (touchedLines(ta).some(function (l) { return commentAt(ta.value, l, marker) !== -1; })) comments.push(item('uncomment'));
     }
-    if (g && g.blockComments().length) {
+    if (g && blockCommentsIn(g).length) {
       // checking takes too long in a text too large for colors
       if (tab.hlText !== ta.value || !blockCommentToInsert(tab).problem) comments.push(item('blockcomment'));
       if (!blockCommentToRemove(tab).problem) comments.push(item('unblockcomment'));
@@ -4805,6 +5061,11 @@
     add('reference', 'Reference Pane', !!(activeTab && activeTab.ref));
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
     add('selembell', 'Selection Embellishment', settings.selectionEmbellishment);
+    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
+    add('preview', 'Preview', !!(activeTab && activeTab.preview));
+    dd.lastChild.disabled = !previewKind(activeTab);
+    add('openinbrowser', 'Open in Browser', false);
+    dd.lastChild.disabled = previewKind(activeTab) !== 'html' || !activeTab.path || !Bridge.isNative();
   }
 
   function buildFormatMenu(menu) {
@@ -5259,6 +5520,7 @@
   }
 
   function runSelectionCommand(idx) {
+    if (activeTab && closePreview(activeTab)) return;
     var tab = activeTab;
     var c = selectionCommands[idx];
     if (!tab || !c) return;
@@ -5417,8 +5679,10 @@
       case 'untabify': convertBlanks(tab, false); break;
       case 'jumpmatch': jumpToMatchingBracket(tab); break;
       case 'jumpstring': jumpToMatchingQuote(tab); break;
-      case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
-      case 'copy': tab.textarea.focus(); document.execCommand('copy'); break;
+      case 'cut': if (closePreview(tab)) break; tab.textarea.focus(); document.execCommand('cut'); break;
+      case 'copy':
+        if (tab.preview) { tab.preview.page.frame.contentDocument.execCommand('copy'); break; }
+        tab.textarea.focus(); document.execCommand('copy'); break;
       case 'paste': pasteCommand(tab, false); break;
       case 'copyindent': copyIndented(tab); break;
       case 'pasteindent': pasteCommand(tab, true); break;
@@ -5426,7 +5690,9 @@
       case 'replace': openFind(true); break;
       case 'goto': gotoLine(); break;
       case 'definition': goToDefinition(tab); break;
-      case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
+      case 'selectall':
+        if (tab.preview) { tab.preview.page.frame.contentDocument.execCommand('selectAll'); break; }
+        tab.textarea.focus(); tab.textarea.select(); break;
       case 'datetime': insertDateTime(tab); break;
       case 'comment': commentLines(tab, true); break;
       case 'uncomment': commentLines(tab, false); break;
@@ -5450,6 +5716,8 @@
         setMessage('White space is ' + (settings.showWhiteSpace ? 'shown' : 'not shown'));
         break;
       case 'reference': toggleReference(tab); break;
+      case 'preview': togglePreview(tab); break;
+      case 'openinbrowser': openInBrowser(tab); break;
       case 'nonascii': // the text may have none, hence the messages
         settings.showNonAscii = !settings.showNonAscii;
         applySettings();
@@ -5554,6 +5822,7 @@
       else if (mod && !e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) jumpToMatchingQuote(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
+      else if (e.key === 'Escape' && activeTab && activeTab.preview) { e.preventDefault(); closePreview(activeTab); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
     });
   }
@@ -5614,6 +5883,7 @@
   }
 
   function initDragDrop() {
+    document.getElementById('theme-link').addEventListener('load', themeLoaded);
     window.addEventListener('dragover', function (e) { e.preventDefault(); });
     window.addEventListener('drop', async function (e) {
       e.preventDefault();
@@ -5686,7 +5956,7 @@
     document.querySelector('#recoverybar button').addEventListener('click', function () {
       recovery.hidden = true;
       renderRecoveryBar();
-      if (activeTab) activeTab.textarea.focus();
+      focusTab();
     });
     initDragDrop();
     initLayoutResync();

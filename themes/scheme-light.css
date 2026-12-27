@@ -49,5 +49,15 @@
 /* Punctuation */
 .tok-punctuation { color: #222222; }
 
+/* Documents (Markdown). Bold and italic letters are as wide as others */
+.tok-markup-heading { color: #7f0b8b; font-weight: bold; }
+.tok-markup-heading-rule { font-weight: normal; }
+.tok-markup-bold { font-weight: bold; }
+.tok-markup-italic, .tok-markup-bold-italic { font-style: italic; }
+.tok-markup-strikethrough { text-decoration: line-through; }
+.tok-markup-raw { color: #a94417; }
+.tok-markup-link { color: #004dc0; }
+.tok-markup-list, .tok-markup-quote { color: #7568c0; }
+
 /* Illegal */
 .tok-invalid { color: #ffffff; background: #c86a44; }

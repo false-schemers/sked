@@ -6,6 +6,9 @@
  ],
  "textmate": true,
  "source": "https://github.com/worlpaker/go-syntax",
+ "aliases": [
+  "golang"
+ ],
  "lineComment": "//",
  "quotes": "\"'",
  "indent": "braces",

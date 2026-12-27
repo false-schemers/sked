@@ -21,18 +21,26 @@
  *             "restartAfter", after how many empty lines column 0 is next;
  *             "blockFrom", how statements start that have a block after a :
  * Except for the last, outside of all brackets a line starts at column 0.
+ *   "tags"    for HTML: where the line before starts, or one indent more if that
+ *             line ends with the start tag of an element (not of those that hold
+ *             the whole page); inside a tag, below its first attribute
+ *   "text"    where the line before starts
+ * Code in another language, as in HTML and Markdown, follows the rules of that.
  *
  * All functions take a document:
  *   { text, starts: offsets of its lines, real: which characters are real
  *     brackets, state: function (line) -> state of the colorizer at its start,
  *     grammar, size: spaces per indent, tabSize }
  * and return blanks for the start of a line, or null: do nothing special;
- * only blocks() returns what blocks without brackets there are.
+ * only blocks() returns what blocks without brackets there are (in HTML, all
+ * elements with an end tag).
  *
  * Works in the browser (window.Indent) and in Node (module.exports).
  */
 (function (global) {
   'use strict';
+
+  var Highlight = typeof module !== 'undefined' && module.exports ? require('./highlight.js') : global.Highlight;
 
   var CLOSERS = ')]}';
 
@@ -68,9 +76,10 @@
   // 'string' or 'comment' if the colorizer is in one that goes on, or ''.
   // Strings with """ (string.quoted... .block) are mostly text, like comments.
   function inside(state) {
-    for (var i = state.stack.length - 1; i >= 0; i--) {
-      if (/^source/.test(state.stack[i].rule.name || '')) return ''; // code in a string, as in `${x}`
-      var kind = /^(string|comment)(?:.*\.(block))?/.exec(state.stack[i].rule.name || '');
+    var stack = Highlight.frames(state);
+    for (var i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].embed || /^source/.test(stack[i].rule.name || '')) return ''; // code in a string, as in `${x}`
+      var kind = /^(string|comment)(?:.*\.(block))?/.exec(stack[i].rule.name || '');
       if (kind) return kind[2] ? 'comment' : kind[1];
     }
     return '';
@@ -143,14 +152,49 @@
     return a.line === -1 ? blanks : lead(doc, a.line);
   }
 
+  // If offset pos is in code of another language, that code as a document of
+  // its own, with its offset, and base: the blanks where its lines start; or null.
+  function embedded(doc, pos) {
+    var line = lineAt(doc, pos), around = function (state) { // its frame on the stack
+      var top = state && state.stack[state.stack.length - 1];
+      return top && top.embed ? top : null;
+    };
+    var here = around(doc.grammar.tokenizeLine(lineText(doc, line).slice(0, pos - doc.starts[line]), doc.state(line)).state);
+    if (!here) return null;
+    // the line where it began: the last one that does not start inside of it
+    var first = line, marks = [];
+    while (first > 0 && around(doc.state(first))) first--;
+    if (around(doc.state(first))) return null;
+    doc.grammar.tokenizeLine(lineText(doc, first).slice(0, first === line ? pos - doc.starts[first] : undefined), doc.state(first), marks);
+    var open = marks.filter(function (m) { return m.open && m.rule === here.rule; }).pop();
+    if (!open) return null;
+    var from = doc.starts[first] + open.end, starts = [0], real = doc.real.subarray(from), last = line;
+    while (last + 1 < doc.starts.length && around(doc.state(last + 1))) last++;
+    for (var l = first + 1; l <= last; l++) starts.push(doc.starts[l] - from);
+    var text = doc.text.slice(from, last + 1 < doc.starts.length ? doc.starts[last + 1] - 1 : undefined);
+    var base = null;
+    for (l = first + 1; l <= line && base === null; l++) {
+      if (doc.starts[l] < pos && /\S/.test(doc.text.slice(doc.starts[l], Math.min(pos, doc.starts[l] + lineText(doc, l).length)))) base = lead(doc, l);
+    }
+    if (base === null) base = doc.grammar.json.indent === 'tags' ? deeper(doc, lead(doc, first)) : lead(doc, first);
+    return { text: text, starts: starts, real: real, grammar: here.embed, from: from, base: base, size: doc.size, tabSize: doc.tabSize,
+             state: function (l) { return l && around(doc.state(first + l)).inner || { stack: [] }; } };
+  }
+
   // For a new line after offset pos; rest: what will be in it.
   function newLine(doc, pos, rest) {
+    if (!doc.grammar.json.indent) return doc.base !== undefined ? lead(doc, lineAt(doc, pos)) || (lineAt(doc, pos) ? '' : doc.base) : '';
+    var code2 = embedded(doc, pos);
+    if (code2) return newLine(code2, pos - code2.from, rest); // the lines of a quotation all start with >
+
+    if (doc.grammar.json.indent === 'text') return lead(doc, lineAt(doc, pos));
+    if (doc.grammar.json.indent === 'tags') return nextTag(doc, pos);
     var line = lineAt(doc, pos), before = lineText(doc, line).slice(0, pos - doc.starts[line]);
     var where = inside(doc.grammar.tokenizeLine(before, doc.state(line)).state);
     if (where) return where === 'string' ? '' : lead(doc, line);
     if (doc.grammar.json.indent !== 'lisp' && continued(code(doc, line, before.length))) return lead(doc, line); // #define ... \
     var a = around(doc, pos);
-    if (a.open === -1 && !lines(doc)) return '';
+    if (a.open === -1 && !lines(doc)) return doc.base || '';
     if (a.open !== -1 && doc.grammar.json.indent !== 'lisp' && /^\s*\}/.test(rest || '') && doc.text.charAt(a.open) === '{') return owner(doc, a.open);
     if (lines(doc)) return nextLine(doc, pos, a);
     if (a.line !== -1) return lead(doc, a.line);
@@ -205,7 +249,7 @@
   // newLine() for "lines", with what is around().
   function nextLine(doc, pos, a) {
     var json = doc.grammar.json, line = lineAt(doc, pos), first = a.line, empty = 0;
-    if (first === -1 && a.open === -1) return '';
+    if (first === -1 && a.open === -1) return doc.base || '';
     if (first === -1) first = lineAt(doc, a.open);
     // the statement: its first line, and if there are more, the last
     var from = a.line !== -1 ? 0 : a.open - doc.starts[first] + 1;
@@ -214,7 +258,7 @@
       if (!/\S/.test(lineText(doc, line).slice(0, pos - doc.starts[line]))) empty++;
       last = code(doc, --line, Infinity);
     }
-    if (a.open === -1 && json.restartAfter && empty >= json.restartAfter) return '';
+    if (a.open === -1 && json.restartAfter && empty >= json.restartAfter) return doc.base || '';
     var said = line === first ? last.slice(from) : code(doc, first, Infinity).slice(from) + ' ' + last;
     said = said.replace(/\s+$/, '');
     var blanks = lead(doc, first), item = /\S/.exec(said);
@@ -230,13 +274,94 @@
     for (var i = first - 1; i >= 0; i--) {
       if (/\S/.test(lineText(doc, i)) && !skipped(doc, i) && width(doc, lead(doc, i)) < width(doc, blanks)) return lead(doc, i);
     }
-    return '';
+    return doc.base || '';
+  }
+
+  /* HTML */
+
+  var VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/;
+  var PAGE = /^(?:html|head|body)$/;
+
+  // The tags in the lines from first to last, up to offset end: { name, close:
+  // is it an end tag, a: offset of the <, b: offset behind the >, or -1 }.
+  function tags(doc, first, last, end) {
+    var found = [], tag = null;
+    for (var l = first; l <= last; l++) {
+      var text = lineText(doc, l), start = doc.starts[l];
+      if (start + text.length > end) text = text.slice(0, end - start);
+      doc.grammar.tokenizeLine(text, doc.state(l)).tokens.forEach(function (t) {
+        if (/^keyword\.other\.tag\.html/.test(t.scope)) {
+          var close = text.charAt(t.start - 1) === '/';
+          found.push(tag = { name: t.text.toLowerCase(), close: close, a: start + t.start - (close ? 2 : 1), b: -1 });
+        } else if (tag && tag.b === -1 && !t.scope) {
+          var at = t.text.indexOf('>');
+          if (at === -1) return;
+          tag.b = start + t.start + at + 1;
+          if (doc.text.charAt(tag.b - 2) === '/') tag.name = 'br'; // <path/>
+        }
+      });
+    }
+    return found;
+  }
+
+  // The start tags among these whose element is still open, and with ends the
+  // elements that are not, as [start tag, end tag].
+  function openTags(list, ends) {
+    var open = [];
+    list.forEach(function (t) {
+      if (!t.close) { if (!VOID.test(t.name)) open.push(t); return; }
+      for (var i = open.length - 1; i >= 0; i--) {
+        if (open[i].name !== t.name) continue;
+        if (ends) ends.push([open[i], t]);
+        open.length = i; // those inside have no end tag, as <li>
+        return;
+      }
+    });
+    return open;
+  }
+
+  // Is the start of this line inside of a tag?
+  function inTag(doc, line) {
+    return doc.state(line).stack.some(function (f) { return f.rule.beginCaptures && /\.tag\./.test((f.rule.beginCaptures[1] || {}).name) && !/</.test(f.rule.end.slice(0, 1)); });
+  }
+
+  // newLine() for "tags".
+  function nextTag(doc, pos) {
+    var line = lineAt(doc, pos);
+    while (line > 0 && !/\S/.test(doc.text.slice(doc.starts[line], pos))) { pos = doc.starts[line] - 1; line--; }
+    var first = line;
+    while (first > 0 && inTag(doc, first)) first--;
+    var list = tags(doc, first, line, pos), last = list[list.length - 1];
+    if (last && last.b === -1) { // more attributes
+      if (first < line) return lead(doc, line);
+      var from = last.a - doc.starts[line], m = /^<\/?[^\s>]+\s+(?=\S)/.exec(lineText(doc, line).slice(from, pos - doc.starts[line]));
+      return m ? blank(lineText(doc, line).slice(0, from + m[0].length)) : deeper(doc, lead(doc, line));
+    }
+    var open = openTags(list), top = open[open.length - 1];
+    return top && !PAGE.test(top.name) && !/\S/.test(doc.text.slice(top.b, pos)) ? deeper(doc, lead(doc, first)) : lead(doc, first);
+  }
+
+  // For the / of an end tag typed at offset pos, behind blanks and a <: below
+  // the start of the innermost element, but never further right than it is.
+  function endTag(doc, pos) {
+    var line = lineAt(doc, pos);
+    var code2 = embedded(doc, pos), html = doc.grammar.json.indent === 'tags';
+    if (code2 && !html) return endTag(code2, pos - code2.from);
+    if (!html || !/^[ \t]*<$/.test(doc.text.slice(doc.starts[line], pos)) || inside(doc.state(line))) return null;
+    // in a script, it is the end of that, whatever is open there
+    var open = code2 ? [{ a: code2.from }] : openTags(tags(doc, 0, line, pos - 1)), top = open[open.length - 1];
+    if (!top) return null;
+    var blanks = lead(doc, lineAt(doc, top.a));
+    return width(doc, blanks) < width(doc, lead(doc, line)) ? blanks : null;
   }
 
   // For a } typed at offset pos with only blanks before it: below the
   // statement it ends, but never further right than it is.
   function closing(doc, pos) {
+    var code2 = embedded(doc, pos);
+    if (code2) return closing(code2, pos - code2.from);
     var line = lineAt(doc, pos);
+    if (/^(?:tags|text)$/.test(doc.grammar.json.indent || 'text')) return null;
     if (doc.grammar.json.indent === 'lisp' || inside(doc.state(line))) return null;
     var a = around(doc, pos);
     if (a.open === -1 || doc.text.charAt(a.open) !== '{') return null;
@@ -263,6 +388,13 @@
   // offset of the : before the block, or -1 }. Those in brackets end there.
   function blocks(doc) {
     var json = doc.grammar.json, found = [];
+    if (json.indent === 'tags') {
+      var ends = [];
+      openTags(tags(doc, 0, doc.starts.length - 1, doc.text.length), ends);
+      return ends.filter(function (e) { return e[1].b !== -1; }).map(function (e) {
+        return { a: e[0].a, head: e[0].name.length + 1, b: e[1].b, colon: -1 };
+      }).sort(function (x, y) { return x.a - y.a; });
+    }
     if (!json.blockAfter && !json.blockFrom) return found;
     var add = function (a, head, b, colon) { if (b > a + head) found.push({ a: a, head: head, b: b, colon: colon }); };
     var words = json.blockAfter && new RegExp(json.blockAfter, 'g'), from = json.blockFrom && new RegExp(json.blockFrom);
@@ -328,7 +460,7 @@
     });
   }
 
-  var api = { blocks: blocks, newLine: newLine, closing: closing, back: back };
+  var api = { blocks: blocks, newLine: newLine, closing: closing, endTag: endTag, back: back };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.Indent = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -320,8 +320,16 @@ int main(int argc, char **argv) {
     /* --- show in folder (without opening one on Windows) --- */
     ok(strcmp(call(cb_show_in_folder, in_dir("nowhere.txt"), NULL, NULL, NULL), "gone") == 0, "a missing file is not shown in its folder");
     ok(strcmp(call(cb_show_in_folder, "", NULL, NULL, NULL), "failed") == 0, "nor nothing at all");
+    ok(strcmp(call(cb_open_in_browser, in_dir("nowhere.html"), NULL, NULL, NULL), "gone") == 0, "a missing file is not opened in the browser");
     put(in_dir("a, b.txt"), "one");
 #ifdef _WIN32
+    {
+        char uri[PATH_MAX * 3];
+        wchar_t exe[PATH_MAX];
+        ok(file_uri("C:\\a b\\\xC3\xA9#%.html", uri, sizeof uri) && strcmp(uri, "file:///C:/a%20b/%C3%A9%23%25.html") == 0, "a path becomes a URI");
+        ok(file_uri("\\\\srv\\x\\a.html", uri, sizeof uri) && strcmp(uri, "file://srv/x/a.html") == 0, "also one on another computer");
+        if (browser_path(exe, PATH_MAX)) printf("     the browser: %ls\n", wcsrchr(exe, L'\\') + 1);
+    }
     {
         LPITEMIDLIST item;
         wchar_t back[MAX_PATH], want[PATH_MAX], full[PATH_MAX];
@@ -349,6 +357,16 @@ int main(int argc, char **argv) {
         file_uri(in_dir("a, b.txt"), uri, sizeof uri);
         snprintf(path, sizeof path, "array:string:%s\n", uri);
         ok(holds(in_dir("asked"), path), "by its URI");
+        /* and so does an xdg-open */
+        put(in_dir("xdg-open"), "#!/bin/sh\necho \"$1\" > \"$HOME/opened\"\n");
+        chmod(in_dir("xdg-open"), 0700);
+        r = call(cb_open_in_browser, in_dir("a, b.txt"), NULL, NULL, NULL);
+        for (int i = 0; i < 40 && !exists(in_dir("opened")); i++) usleep_50ms();
+        usleep_50ms();
+        snprintf(path, sizeof path, "%s\n", uri);
+        ok(strcmp(r, "ok") == 0 && holds(in_dir("opened"), path), "the browser gets the URI of the file");
+        remove_utf8(in_dir("xdg-open"));
+        remove_utf8(in_dir("opened"));
         remove_utf8(in_dir("dbus-send"));
         remove_utf8(in_dir("asked"));
     }
