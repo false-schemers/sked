@@ -43,7 +43,9 @@
     findCase: false,
     findWord: false,
     findRegexp: false,
-    findMarkAll: true
+    findMarkAll: true,
+    previewSync: true,
+    autoPreview: false // see autoPreview()
   };
   var INDENT_SIZES = [1, 2, 4, 8]; // what indentSize can be
   var TAB_SIZES = [1, 2, 4, 8];    // likewise tabSize
@@ -118,7 +120,7 @@
     }
     if (key === 'wordWrap' || key === 'lineNumbers' || key === 'statusBar' ||
         key === 'selectionEmbellishment' || key === 'findCase' || key === 'findWord' ||
-        key === 'findRegexp' || key === 'findMarkAll' || key === 'showRightMargin' ||
+        key === 'findRegexp' || key === 'findMarkAll' || key === 'previewSync' || key === 'autoPreview' || key === 'showRightMargin' ||
         key === 'showWhiteSpace' || key === 'showNonAscii' || key === 'autoIndent') {
       if (raw === 'true' || raw === '1') return true;
       if (raw === 'false' || raw === '0') return false;
@@ -425,7 +427,7 @@
       scrollTop: 0, scrollLeft: 0, // the text field itself forgets while it is hidden
       jumpBack: null,
       ref: null, // the reference pane, see openReference()
-      preview: null // see openPreview()
+      preview: null // the pane that takes its place, see openPreview()
     };
 
     tab.savedFormat = fileFormat(tab);
@@ -501,10 +503,11 @@
       syncScroll(tab);
       if (scrolledAway(tab, tab.marksDrawn)) drawMarks(tab);
       if (scrolledAway(tab, tab.signsDrawn)) drawSigns(tab);
+      if (tab.preview) textScrolled(tab);
     });
     ta.addEventListener('focus', function () { if (tab.ref) clearReferenceSelection(tab); });
     ta.addEventListener('keydown', function (e) { onEditorKeydown(e, tab); });
-    ta.addEventListener('beforeinput', function (e) { if (e.data === '}') typeClosingBrace(tab, e); else if (e.data === '/') typeEndTag(tab, e); });
+    ta.addEventListener('beforeinput', function (e) { noteCaret(tab); if (e.data === '}') typeClosingBrace(tab, e); else if (e.data === '/') typeEndTag(tab, e); });
     ta.addEventListener('paste', function (e) { onPaste(tab, e); });
     ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
@@ -632,7 +635,8 @@
     renderTabBar();
     updateStatus();
     updateTitle();
-    if (tab.preview) tab.preview.page.back();
+    if (tab.preview) { tab.preview.page.back(); checkPreview(tab); }
+    showDuePreview();
     focusTab();
   }
 
@@ -724,7 +728,8 @@
    * Native textarea undo proved unreliable inside the WebUI window, so each
    * tab carries its own snapshot stack. Entries are {text, s, e}; consecutive
    * typing coalesces into one entry, discrete actions (paste, indent,
-   * replace...) always start a new one. */
+   * replace...) always start a new one. An entry can also have before: the
+   * selection just before the change that made it, for undo. */
   var UNDO_LIMIT = 500;
   var UNDO_GROUP_MS = 600;
 
@@ -740,11 +745,18 @@
     tab.undoLastTime = 0;
   }
 
+  // Called before anything that may change the text.
+  function noteCaret(tab) {
+    var ta = tab.textarea;
+    tab.caretBefore = { s: ta.selectionStart, e: ta.selectionEnd, length: ta.textLength };
+  }
+
   // Record the CURRENT state as an undo entry; call AFTER a change.
   function commitUndo(tab, kind) {
     var now = Date.now();
     var cur = snapState(tab);
-    var top = tab.undoStack[tab.undoPos];
+    var top = tab.undoStack[tab.undoPos], noted = tab.caretBefore;
+    tab.caretBefore = null;
     if (top && top.text === cur.text) { // no textual change: refresh caret
       top.s = cur.s; top.e = cur.e;
       return;
@@ -753,8 +765,10 @@
                    (now - tab.undoLastTime) < UNDO_GROUP_MS &&
                    tab.undoPos === tab.undoStack.length - 1;
     if (coalesce) {
+      cur.before = top.before;
       tab.undoStack[tab.undoPos] = cur;
     } else {
+      if (top && noted && noted.length === top.text.length) cur.before = noted;
       tab.undoStack.length = tab.undoPos + 1; // drop redo tail
       tab.undoStack.push(cur);
       if (tab.undoStack.length > UNDO_LIMIT) tab.undoStack.shift();
@@ -764,33 +778,44 @@
     tab.undoLastTime = now;
   }
 
-  function applyUndoState(tab, st) {
+  // The selection after undoing `change`, back to `old`: the one before the
+  // change; if it is not known (or was elsewhere) the last one of the old text
+  // if it is there, else the place of the change. Never a place far from it:
+  // the last one may be the start of the file, where it was when it was opened.
+  function selectionBefore(old, change) {
+    var text = old.text, same = commonEnds(text, change.text), end = text.length - same.tail;
+    var from = same.head ? text.lastIndexOf('\n', same.head - 1) + 1 : 0, to = text.indexOf('\n', end);
+    if (to === -1) to = text.length;
+    return [change.before, old].filter(function (c) { return c && c.e >= from && c.s <= to; })[0] || { s: end, e: end };
+  }
+
+  function applyUndoState(tab, st, sel) {
     var ta = tab.textarea;
     ta.value = st.text;
-    ta.setSelectionRange(Math.min(st.s, st.text.length), Math.min(st.e, st.text.length));
+    ta.setSelectionRange(Math.min(sel.s, st.text.length), Math.min(sel.e, st.text.length));
     tab.changed = Date.now();
     updateDirty(tab);
     scheduleRecoverySync(); // undo and redo change unsaved work, too
     rehighlight(tab, false);
     updateGutter(tab);
+    scrollCaretIntoView(tab);
     updateBracketMatch(tab);
     updateStatus();
   }
 
   function undo(tab) {
-    if (closePreview(tab)) return;
     if (tab.undoPos <= 0) { tell('Nothing to undo'); return; }
     tab.undoPos--;
     tab.undoLastType = null;
-    applyUndoState(tab, tab.undoStack[tab.undoPos]);
+    var st = tab.undoStack[tab.undoPos];
+    applyUndoState(tab, st, selectionBefore(st, tab.undoStack[tab.undoPos + 1]));
   }
 
   function redo(tab) {
-    if (closePreview(tab)) return;
     if (tab.undoPos >= tab.undoStack.length - 1) { tell('Nothing to redo'); return; }
     tab.undoPos++;
     tab.undoLastType = null;
-    applyUndoState(tab, tab.undoStack[tab.undoPos]);
+    applyUndoState(tab, tab.undoStack[tab.undoPos], tab.undoStack[tab.undoPos]);
   }
 
   function isDirty(tab) {
@@ -1136,7 +1161,6 @@
   // Go > Go to Definition. Pressed again right there, it goes on to the next
   // one, and after the last one back to where it all began.
   function goToDefinition(tab) {
-    closePreview(tab);
     var g = grammarForTab(tab), ta = tab.textarea, text = ta.value, tour = tab.definitions;
     if (!g || !g.json.definitionScopes) { tell('Definitions are not known in this language'); return; }
     var go = function () {
@@ -1498,7 +1522,6 @@
   // Ctrl+Shift+[: select the whole string literal, |pipe-quoted symbol| or
   // block comment at/in which the caret sits.
   function selectString(tab) {
-    closePreview(tab);
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
@@ -1546,7 +1569,6 @@
   // Jump (without selecting) to the bracket paired with the one at the caret.
   // Pressing Ctrl+] again returns to the exact position the jump started from.
   function jumpToMatchingBracket(tab) {
-    closePreview(tab);
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
@@ -1577,7 +1599,6 @@
   // caret. Pressing Ctrl+[ again returns to the exact position the jump started
   // from.
   function jumpToMatchingQuote(tab) {
-    closePreview(tab);
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
@@ -1603,7 +1624,6 @@
   }
 
   function selectToMatchingBracket(tab) {
-    closePreview(tab);
     var ta = tab.textarea;
     var m = findMatch(tab, ta.selectionStart);
     if (!m || m.unmatched || m.b == null) {
@@ -1685,7 +1705,7 @@
   // Bring the highlight layer up to date with the text. Only lines that
   // changed are tokenized and redrawn, unless force is set.
   function rehighlight(tab, force) {
-    refreshPreview(tab);
+    checkPreview(tab);
     var text = tab.textarea.value;
     var grammar = grammarForTab(tab);
     var plain = !grammar || text.length > MAX_HIGHLIGHT_CHARS;
@@ -1855,11 +1875,55 @@
   function lineHeightPx() { return Math.round(settings.fontSize * 1.35); }
 
   function toggleReference(tab) {
-    closePreview(tab);
-    if (tab.ref) closeReference(tab); else openReference(tab);
+    if (tab.ref) closePane(tab); else switchPane(tab, openReference);
   }
 
-  function openReference(tab) {
+  /* The part above the text shows one of two panes, the reference pane
+     (tab.ref) or the preview (tab.preview). Both have an element `pane` with
+     a `border` to drag at the bottom, and a `height`. */
+
+  // Show this pane, in place of the other one if that is there.
+  function switchPane(tab, open) {
+    var other = tab.ref || tab.preview, top = tab.textarea.scrollTop;
+    if (other) closePane(tab);
+    open(tab, other ? other.height : Math.round(tab.el.clientHeight / 3));
+    if (other) { tab.textarea.scrollTop = top; viewResized(tab); }
+    if (tab.preview) tab.preview.ownTop = tab.textarea.scrollTop;
+  }
+
+  function addPane(tab, p) {
+    p.border = document.createElement('div');
+    p.border.className = 'ref-border';
+    p.border.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    p.border.addEventListener('pointerdown', function (e) { resizePane(tab, e); });
+    p.pane.appendChild(p.border);
+    tab.el.style.setProperty('--ref-height', p.height + 'px');
+    tab.el.insertBefore(p.pane, tab.el.firstChild);
+    tab.el.classList.add('has-ref');
+  }
+
+  // The text below stays where it is on the screen.
+  function paneAdded(tab, p) {
+    tab.textarea.scrollTop += p.pane.offsetHeight;
+    scrollCaretIntoView(tab);
+    viewResized(tab);
+    tab.textarea.focus({ preventScroll: true });
+  }
+
+  function closePane(tab) {
+    var p = tab.ref || tab.preview;
+    if (!p) return;
+    var height = p.pane.offsetHeight, top = tab.textarea.scrollTop;
+    if (tab.preview) tab.preview.page.close();
+    p.pane.remove();
+    tab.ref = tab.preview = null;
+    tab.el.classList.remove('has-ref');
+    tab.textarea.scrollTop = Math.max(0, top - height);
+    viewResized(tab);
+    if (tab === activeTab) tab.textarea.focus({ preventScroll: true });
+  }
+
+  function openReference(tab, height) {
     var make = function (name, parent, cls) {
       var el = document.createElement(name);
       el.className = cls;
@@ -1869,7 +1933,7 @@
     var ta = tab.textarea, view = linesInView(tab, lineStarts(ta.value).length);
     var ref = { lines: [], html: [], from: 0, left: 0, width: 0, lineHeight: 0,
                 top: view ? Math.max(0, view.at(ta.scrollTop)) : 0,
-                height: Math.round(tab.el.clientHeight / 3) };
+                height: height };
     ref.pane = document.createElement('div');
     ref.pane.className = 'refpane';
     ref.scroll = make('div', ref.pane, 'ref-scroll');
@@ -1879,15 +1943,12 @@
     ref.numbers = make('div', ref.rows, 'ref-numbers');
     ref.boxes = make('div', ref.rows, 'ref-boxes');
     ref.text = make('div', ref.rows, 'ref-lines');
-    ref.border = make('div', ref.pane, 'ref-border');
     var close = make('button', ref.pane, 'ref-close');
     close.type = 'button';
     close.textContent = '\u00D7';
     close.title = 'Close the reference pane';
     tab.ref = ref;
-    tab.el.style.setProperty('--ref-height', ref.height + 'px');
-    tab.el.insertBefore(ref.pane, tab.el.firstChild);
-    tab.el.classList.add('has-ref');
+    addPane(tab, ref);
 
     ref.scroll.addEventListener('scroll', function () {
       if (tab !== activeTab) return;
@@ -1933,31 +1994,14 @@
         { label: 'Copy', shortcut: 'Ctrl+C', disabled: !text, run: function () { copyText(text, 'Copied'); } },
         { label: 'Go to This Line', run: function () { goToReferenceLine(tab, y); } },
         null,
-        { label: 'Close Reference Pane', run: function () { closeReference(tab); } }
+        { label: 'Close Reference Pane', run: function () { closePane(tab); } }
       ]);
     });
     close.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    close.addEventListener('click', function () { closeReference(tab); });
-    ref.border.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    ref.border.addEventListener('pointerdown', function (e) { resizeReference(tab, e); });
+    close.addEventListener('click', function () { closePane(tab); });
 
     refreshReference(tab);
-    // the text below stays where it is on the screen
-    ta.scrollTop += ref.pane.offsetHeight;
-    scrollCaretIntoView(tab);
-    viewResized(tab);
-    ta.focus({ preventScroll: true });
-  }
-
-  function closeReference(tab) {
-    if (!tab.ref) return;
-    var height = tab.ref.pane.offsetHeight, top = tab.textarea.scrollTop;
-    tab.ref.pane.remove();
-    tab.ref = null;
-    tab.el.classList.remove('has-ref');
-    tab.textarea.scrollTop = Math.max(0, top - height);
-    viewResized(tab);
-    tab.textarea.focus({ preventScroll: true });
+    paneAdded(tab, ref);
   }
 
   // The part of the text in view has become larger or smaller.
@@ -1967,14 +2011,14 @@
     drawSigns(tab);
   }
 
-  function resizeReference(tab, e) {
+  function resizePane(tab, e) {
     if (e.button !== 0 || !e.isPrimary) return;
-    var ref = tab.ref, border = ref.border, grip = e.clientY - ref.pane.getBoundingClientRect().bottom;
+    var ref = tab.ref || tab.preview, border = ref.border, grip = e.clientY - ref.pane.getBoundingClientRect().bottom;
     var move = function (ev) {
       var area = tab.el.getBoundingClientRect();
       ref.height = Math.round(Math.max(3 * lineHeightPx(), Math.min(area.height - 100, ev.clientY - grip - area.top)));
       tab.el.style.setProperty('--ref-height', ref.height + 'px');
-      drawReference(tab, false);
+      if (tab.ref) drawReference(tab, false);
       viewResized(tab);
     };
     var ENDS = ['pointerup', 'pointercancel', 'lostpointercapture'];
@@ -2720,6 +2764,7 @@
       tab = createTab({ title: f.name, path: f.path, handle: f.handle, text: dec.text, encoding: dec.encoding,
                         eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol, stamp: f.stamp });
     }
+    autoPreview(tab);
     setMessage('Opened ' + f.name + openNote(dec));
     return tab;
   }
@@ -3074,12 +3119,14 @@
 
   /* ================= preview ================= */
 
-  /* View > Preview covers the text of a Markdown or HTML tab with what it
-     looks like (preview.js); the text field is hidden meanwhile, so nothing
-     can be typed into it unseen. Commands for the text bring it back first,
-     and those that would change it do no more than that.
-     tab.preview: { el, page, text, grammar: what is shown, remote: also images
-                    from the internet, wait } */
+  /* View > Preview Pane: the pane above the text shows what Markdown or HTML
+     looks like (preview.js). It is drawn anew when the text stays the same for
+     a moment, unless that takes too long: then the Reload button stands out.
+     Reload also reads the images and styles again.
+     tab.preview: { pane, border, height: see switchPane(), page, reload: the button,
+                    text: what is shown, theme, remote: also images from the internet,
+                    timer, cost: how long drawing took, in ms,
+                    sync: the button, ownTop: where Sked has scrolled the text to } */
 
   var markdownRenderer = null; // loaded with the first preview
 
@@ -3088,10 +3135,8 @@
     return g && (g.id === 'markdown' || g.id === 'html') ? g.id : null;
   }
 
-  // The keyboard goes to the text, or to what covers it.
   function focusTab() {
-    if (!activeTab) return;
-    if (activeTab.preview) activeTab.preview.page.focus(); else activeTab.textarea.focus();
+    if (activeTab) activeTab.textarea.focus();
   }
 
   async function loadMarkdown() {
@@ -3121,33 +3166,70 @@
   }
 
   function togglePreview(tab) {
-    if (tab.preview) closePreview(tab);
-    else if (previewKind(tab)) openPreview(tab);
+    if (tab.preview) closePane(tab);
+    else if (previewKind(tab)) switchPane(tab, openPreview);
     else tell('Only Markdown and HTML have a preview');
   }
 
-  function openPreview(tab) {
-    closeFind();
-    var el = document.createElement('div'), bar = document.createElement('div');
+  /* View > Auto Preview: a document that has just been opened gets its preview
+     when its tab is in front. Of several opened together the others wait until
+     they are looked at. */
+  function autoPreview(tab) {
+    tab.previewDue = settings.autoPreview;
+    setTimeout(showDuePreview, 0);
+  }
+
+  function showDuePreview() {
+    var tab = activeTab;
+    if (!tab || !tab.previewDue) return;
+    tab.previewDue = false;
+    if (tab.ref || tab.preview || !previewKind(tab)) return;
+    var ta = tab.textarea, top = ta.scrollTop, focused = document.activeElement;
+    var y = lineAt(lineStarts(ta.value), ta.selectionStart) * lineHeightPx();
+    var inView = settings.wordWrap || y >= top && y < top + ta.clientHeight;
+    switchPane(tab, openPreview);
+    ta.scrollTop = top; // the text stays where it was, unless this hides the caret
+    if (inView) scrollCaretIntoView(tab);
+    tab.preview.ownTop = ta.scrollTop;
+    if (focused && focused !== document.body && focused !== ta) focused.focus({ preventScroll: true }); // the find bar, a dialog
+  }
+
+  function openPreview(tab, height) {
+    var ta = tab.textarea, p = { pane: document.createElement('div'), height: height, text: null, remote: false, timer: null, cost: 0 };
+    p.pane.className = 'refpane';
+    var el = p.pane.appendChild(document.createElement('div')), bar = el.appendChild(document.createElement('div'));
     el.className = 'preview';
     bar.className = 'preview-bar';
     bar.hidden = true;
     bar.appendChild(document.createElement('span')).textContent = 'Images or styles from the internet are not shown';
-    var button = function (label, parent, run) {
+    var button = function (html, parent, run) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.textContent = label;
+      b.innerHTML = html;
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); }); // the text keeps the keyboard
       b.addEventListener('click', run);
       return parent.appendChild(b);
     };
-    button('Load images', bar, function () { p.remote = true; drawPreview(tab); page.focus(); });
-    var frames = document.createElement('div');
+    button('Load images', bar, function () { p.remote = true; drawPreview(tab); });
+    var frames = el.appendChild(document.createElement('div'));
     frames.className = 'preview-page';
-    el.appendChild(bar);
-    el.appendChild(frames);
-    var close = button('\u00D7', frames, function () { closePreview(tab); });
-    close.className = 'preview-close';
-    close.title = 'Back to the text (Esc)';
+    p.reload = button('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13.4 1.6v3.6H9.8"/></svg>', frames, function () { drawPreview(tab, true); });
+    p.sync = button('<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.6"><path d="M5 13.5V3M2.2 5.6 5 2.8l2.8 2.8M11 2.5V13M8.2 10.4 11 13.2l2.8-2.8"/></svg>', frames, function () {
+      settings.previewSync = !settings.previewSync;
+      saveSettings();
+      tabs.forEach(showSync);
+      if (settings.previewSync) syncPreview(tab);
+    });
+    p.sync.className = 'ref-close preview-sync';
+    p.sync.setAttribute('aria-label', 'Scroll the text and the preview together');
+    p.reload.className = 'ref-close preview-reload';
+    p.reload.title = 'Reload the preview';
+    p.reload.setAttribute('aria-label', 'Reload the preview');
+    var close = button('\u00D7', frames, function () { closePane(tab); });
+    close.className = 'ref-close';
+    close.title = 'Close the preview pane';
 
     // events in the frame, for the handlers of the page around it
     var handOver = function (e, type, more) {
@@ -3161,91 +3243,183 @@
       var box = page.frame.getBoundingClientRect();
       return { clientX: e.clientX + box.left, clientY: e.clientY + box.top };
     };
-    var page = new Preview.Page(frames, {
+    var toText = function () { ta.focus({ preventScroll: true }); };
+    var go = function (line) {
+      var starts = lineStarts(ta.value), pos = starts[Math.min(line, starts.length - 1)];
+      toText();
+      ta.setSelectionRange(pos, pos);
+      scrollCaretIntoView(tab);
+      p.ownTop = ta.scrollTop; // what was clicked stays where it is
+      updateStatus();
+    };
+    var page = p.page = new Preview.Page(frames, {
       read: async function (path) { var f = await Bridge.openByPath(path); return f && f.bytes; },
       css: themeCss,
       remote: function (left) { bar.hidden = !left; },
       link: function (address) { tell(address); },
       go: function (line) {
-        var ta = tab.textarea, starts = lineStarts(ta.value), pos = starts[Math.min(line, starts.length - 1)];
-        closePreview(tab);
-        ta.setSelectionRange(pos, pos);
-        scrollCaretIntoView(tab);
-        updateStatus();
+        page.frame.contentDocument.getSelection().removeAllRanges(); // the word
+        go(lineNow(tab, line));
       },
-      key: function (e) { handOver(e, KeyboardEvent, { modifierAltGraph: e.getModifierState('AltGraph') }); },
+      clicked: toText,
+      scrolled: function () { previewScrolled(tab); },
+      key: function (e) {
+        if (e.key === 'Escape' && !document.querySelector('.menu.open, #context-menu')) {
+          e.preventDefault();
+          page.frame.contentDocument.getSelection().removeAllRanges();
+          toText();
+        } else handOver(e, KeyboardEvent, { modifierAltGraph: e.getModifierState('AltGraph') });
+      },
       wheel: function (e) { if (e.ctrlKey) handOver(e, WheelEvent, place(e)); },
       drop: function (e) { handOver(e, DragEvent, { dataTransfer: e.dataTransfer }); },
       pressed: function () { closeMenus(); document.getElementById('popup').hidden = true; },
       menu: function (e) {
-        var selected = String(page.frame.contentDocument.getSelection()), at = place(e);
+        var doc = page.frame.contentDocument, at = place(e), line = page.lineOf(e.target);
         showContextMenu({ clientX: at.clientX, clientY: at.clientY, preventDefault: function () { e.preventDefault(); },
                           stopPropagation: function () {} }, [
-          { label: 'Copy', shortcut: 'Ctrl+C', disabled: !selected, run: function () { runCommand('copy'); } },
-          { label: 'Select All', shortcut: 'Ctrl+A', run: function () { runCommand('selectall'); } },
+          { label: 'Copy', shortcut: 'Ctrl+C', disabled: !String(doc.getSelection()), run: function () { copyFromPreview(tab, false); } },
+          { label: 'Select All', shortcut: 'Ctrl+A', run: function () { page.focus(); doc.execCommand('selectAll'); } },
+          { label: 'Go to This Line', disabled: line === null, run: function () { go(lineNow(tab, line)); } },
           null,
-          { label: 'Close Preview', shortcut: 'Esc', run: function () { closePreview(tab); } }
+          { label: 'Reload', run: function () { drawPreview(tab, true); } },
+          { label: 'Close Preview Pane', run: function () { closePane(tab); } }
         ]);
       }
     });
-    var p = tab.preview = { el: el, page: page, text: null, grammar: null, remote: false, wait: 0 };
-
-    // the line of the caret stays at its height, if it is in view
-    var ta = tab.textarea, starts = lineStarts(ta.value), view = linesInView(tab, starts.length);
-    var line = lineAt(starts, ta.selectionStart), y = view ? (line - view.at(ta.scrollTop)) * lineHeightPx() : 0;
-    page.at = { line: line, y: y >= 0 && y < tab.el.clientHeight - 40 ? y : Math.round(tab.el.clientHeight / 3) };
-    tab.el.appendChild(el);
-    tab.el.classList.add('has-preview');
-    ta.blur();
+    tab.preview = p;
+    showSync(tab);
+    page.at = { line: lineAt(lineStarts(ta.value), ta.selectionStart), y: Math.round(height / 4) };
+    addPane(tab, p);
+    paneAdded(tab, p);
     drawPreview(tab);
   }
 
-  async function drawPreview(tab) {
+  function showSync(tab) {
+    if (!tab.preview) return;
+    var b = tab.preview.sync, on = settings.previewSync;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.title = 'Scroll the text and the preview together: ' + (on ? 'on' : 'off');
+  }
+
+  /* Scrolling both: what is at the same height in both views, measured in
+     their parts, belongs together. So the starts meet at the top and the ends
+     at the bottom, however long the preview is. */
+
+  // The line (with a fraction) there in the text, or the scroll position that
+  // puts `line` there. null if it cannot be told.
+  function textPosition(tab, line) {
+    var ta = tab.textarea, n = lineStarts(ta.value).length, view = linesInView(tab, n);
+    var room = ta.scrollHeight - ta.clientHeight;
+    if (!view || room <= 0) return null;
+    var end = view.rows ? view.top(n - 1) + view.rows[n - 1].offsetHeight : view.top(n);
+    var top = function (i) { return i < n ? view.top(i) : end; };
+    var i;
+    if (line === undefined) {
+      var y = ta.scrollTop / room * end;
+      i = view.at(y);
+      return Math.min(n, i + (y - top(i)) / (top(i + 1) - top(i)));
+    }
+    i = Math.max(0, Math.min(n - 1, Math.floor(line)));
+    return (top(i) + Math.min(1, line - i) * (top(i + 1) - top(i))) / end * room;
+  }
+
+  function syncPreview(tab) {
+    var line = textPosition(tab);
+    if (line !== null) tab.preview.page.showLine(line, lineStarts(tab.textarea.value).length);
+  }
+
+  function textScrolled(tab) {
+    var p = tab.preview, ta = tab.textarea;
+    if (Math.abs(ta.scrollTop - p.ownTop) < 1.5) return;
+    p.ownTop = NaN; // null would count as 0
+    // while typing the preview goes to what is typed, see drawPreview()
+    if (settings.previewSync && tab === activeTab && Date.now() - tab.changed > 300) syncPreview(tab);
+  }
+
+  function previewScrolled(tab) {
+    if (!settings.previewSync || tab !== activeTab) return;
+    var line = tab.preview.page.lineShown(lineStarts(tab.textarea.value).length);
+    var top = line === null ? null : textPosition(tab, line);
+    if (top === null) return;
+    tab.textarea.scrollTop = top;
+    tab.preview.ownTop = tab.textarea.scrollTop;
+  }
+
+  // The text selected in the preview, if there is any. inUse: only if the
+  // preview has the keyboard
+  function copyFromPreview(tab, inUse) {
+    var frame = tab.preview && tab.preview.page.frame;
+    if (!frame || inUse && document.activeElement !== frame || !String(frame.contentDocument.getSelection())) return false;
+    frame.contentDocument.execCommand('copy');
+    return true;
+  }
+
+  // Where a line of the text in the preview is by now
+  function lineNow(tab, line) {
+    var old = tab.preview.text, text = tab.textarea.value;
+    if (old === text || old === null) return line;
+    var same = commonEnds(old, text), starts = lineStarts(old), pos = starts[Math.min(line, starts.length - 1)];
+    if (pos > same.head) pos = Math.max(same.head, pos + text.length - old.length);
+    return lineAt(lineStarts(text), pos);
+  }
+
+  // reload: also the files beside the text
+  async function drawPreview(tab, reload) {
     var p = tab.preview, kind = previewKind(tab);
-    clearTimeout(p.wait);
-    if (!kind) { closePreview(tab); return; }
-    p.text = tab.textarea.value;
-    p.grammar = kind;
-    p.theme = settings.theme;
+    clearTimeout(p.timer);
+    if (!kind) { closePane(tab); return; }
     if (kind === 'markdown' && !await loadMarkdown()) {
-      if (tab.preview === p) { closePreview(tab); tell('Could not load vendor/markdown-it'); }
+      if (tab.preview === p) { closePane(tab); tell('Could not load vendor/markdown-it'); }
       return;
     }
     if (tab.preview !== p) return;
-    var focused = tab === activeTab && !p.page.frame;
-    await p.page.show(kind === 'markdown' ? markdownRenderer.render(p.text) : Preview.markLines(p.text), {
+    var ta = tab.textarea, text = ta.value, old = p.text;
+    if (old !== null) {
+      p.page.remember();
+      p.page.at.line = lineNow(tab, p.page.at.line);
+    }
+    p.text = text;
+    p.theme = settings.theme;
+    checkPreview(tab);
+    var start = performance.now(), html = kind === 'markdown' ? markdownRenderer.render(text) : Preview.markLines(text);
+    var rendered = performance.now() - start;
+    await p.page.show(html, {
+      reload: reload,
       markdown: kind === 'markdown', dark: /dark/i.test(settings.theme), zoom: previewZoom(),
-      base: tab.path ? Preview.fileUrl(tab.path) : '', remote: p.remote
+      base: tab.path ? Preview.fileUrl(tab.path) : '', remote: p.remote,
+      // what has been edited comes into view
+      reveal: old !== null && old !== text ? lineAt(lineStarts(text), ta.selectionStart) : null
     });
-    if (focused && tab.preview === p && tab === activeTab && !modalOpen()) p.page.focus();
+    p.cost = rendered + p.page.cost;
   }
 
   function previewZoom() { return settings.fontSize / 14; }
 
-  // The text has changed, for instance by reading the file again.
-  function refreshPreview(tab) {
+  var PREVIEW_PAUSE = 500, PREVIEW_MAX_COST = 1000; // ms
+
+  // The text or its language has changed.
+  function checkPreview(tab) {
     var p = tab.preview;
-    if (!p || p.text === null || p.text === tab.textarea.value && p.grammar === previewKind(tab)) return;
-    clearTimeout(p.wait);
-    p.wait = setTimeout(function () { drawPreview(tab); }, 0);
+    if (!p || p.text === null) return;
+    if (!previewKind(tab)) { closePane(tab); return; }
+    var other = p.text !== tab.textarea.value, slow = p.cost > PREVIEW_MAX_COST;
+    clearTimeout(p.timer);
+    p.reload.classList.toggle('stale', other && slow);
+    p.reload.title = 'Reload the preview' + (other && slow ? ': the text has changed' : '');
+    if (!other || slow || tab !== activeTab) return; // done when it is activated
+    var draw = function () {
+      if (tab.preview !== p || tab !== activeTab) return;
+      // not while something is selected there, perhaps to be copied
+      if (p.page.selected()) p.timer = setTimeout(draw, PREVIEW_PAUSE);
+      else drawPreview(tab);
+    };
+    p.timer = setTimeout(draw, Math.max(PREVIEW_PAUSE, 10 * p.cost));
   }
 
   // The style sheet of another theme has been loaded.
   function themeLoaded() {
     tabs.forEach(function (t) { if (t.preview && t.preview.theme !== settings.theme) drawPreview(t); });
-  }
-
-  // Bring the text back. Tells whether it was covered.
-  function closePreview(tab) {
-    var p = tab.preview;
-    if (!p) return false;
-    clearTimeout(p.wait);
-    tab.preview = null;
-    p.page.close();
-    p.el.remove();
-    tab.el.classList.remove('has-preview');
-    if (tab === activeTab) tab.textarea.focus({ preventScroll: true });
-    return true;
   }
 
   // View > Open in Browser: the file as it is saved, with its scripts.
@@ -3622,6 +3796,7 @@
       return false;
     }
     restoreView(tab, d.view);
+    autoPreview(tab);
     return true;
   }
 
@@ -3631,7 +3806,6 @@
   function openFind(withReplace) {
     var tab = activeTab;
     if (!tab) return;
-    closePreview(tab);
     var bar = document.getElementById('findbar');
     var input = document.getElementById('find-text');
     var ta = tab.textarea;
@@ -4004,7 +4178,6 @@
     var tab = activeTab;
     var needle = document.getElementById('find-text').value;
     if (!tab || !needle) return;
-    closePreview(tab);
     withResults(tab, function (r) {
       var ta = tab.textarea;
       if (tab !== activeTab || r.text !== ta.value) return;
@@ -4030,7 +4203,7 @@
   // Replace the selected match and go to the next; select one first if none is.
   function replaceOne() {
     var tab = activeTab;
-    if (!tab || closePreview(tab)) return;
+    if (!tab) return;
     withResults(tab, function (r) {
       var ta = tab.textarea;
       if (tab !== activeTab || r.text !== ta.value) return;
@@ -4046,7 +4219,7 @@
 
   function replaceAll() {
     var tab = activeTab;
-    if (!tab || closePreview(tab)) return;
+    if (!tab) return;
     var ta = tab.textarea, text = ta.value, query = findQuery(tab);
     if (!query.needle) return;
     runSearch({ op: 'replace', query: query, text: text, pos: ta.selectionStart,
@@ -4068,6 +4241,7 @@
   /* ================= editor key handling ================= */
 
   function onEditorKeydown(e, tab) {
+    noteCaret(tab);
     if (e.key === 'Tab') {
       e.preventDefault();
       handleTabKey(tab, e.shiftKey);
@@ -4245,7 +4419,6 @@
   // start of the line, so that nothing moves on the screen. A single space
   // between words stays a space, even if it ends at a tab stop.
   function convertBlanks(tab, toTabs) {
-    if (closePreview(tab)) return;
     var ta = tab.textarea, text = ta.value, size = settings.tabSize;
     var start = ta.selectionStart, end = ta.selectionEnd;
     if (start === end) return;
@@ -4323,7 +4496,6 @@
   // that starts further left than the selection loses all its indentation.
   // Tabs become spaces where the shift would change their width.
   function copyIndented(tab) {
-    if (closePreview(tab)) return;
     var ta = tab.textarea, text = ta.value, start = ta.selectionStart, end = ta.selectionEnd;
     if (start === end) { tell('Nothing is selected'); return; }
     var col = columnOfOffset(text, start), lines = text.slice(start, end).split('\n');
@@ -4370,7 +4542,6 @@
 
   // Paste and Paste and Indent from the menus
   function pasteCommand(tab, indented) {
-    if (closePreview(tab)) return;
     var ta = tab.textarea;
     var byBrowser = function () {
       indentPasteUntil = indented ? Date.now() + 1000 : 0;
@@ -4473,7 +4644,6 @@
   // again where there is one. Lines without text are skipped, unless there are
   // no others. The selection or caret stays on the same text.
   function commentLines(tab, insert) {
-    if (closePreview(tab)) return;
     var ta = tab.textarea, g = grammarForTab(tab), marker = lineCommentAt(tab);
     if (!marker) { tell('This language has no line comments'); return; }
     var text = ta.value, lines = touchedLines(ta);
@@ -4609,7 +4779,6 @@
 
   // Edit > Insert Block Comment, Remove Block Comment.
   function commentBlock(tab, insert) {
-    if (closePreview(tab)) return;
     var ta = tab.textarea, dir = ta.selectionDirection;
     var edit = insert ? blockCommentToInsert(tab) : blockCommentToRemove(tab);
     if (edit.problem) { tell(edit.problem); return; }
@@ -4620,7 +4789,6 @@
   }
 
   function insertDateTime(tab) {
-    if (closePreview(tab)) return;
     var d = new Date();
     var ta = tab.textarea;
     var s = d.toLocaleTimeString() + ' ' + d.toLocaleDateString();
@@ -4638,7 +4806,6 @@
     var answer = await showPrompt('Line, or line:column', (at + 1) + ':' + (caret - starts[at] + 1),
                                   'Go', 'Go to Line');
     if (!answer || !answer.trim()) return;
-    closePreview(tab);
     var m = /^\s*(\d+)\s*(?::\s*(\d*)\s*)?$/.exec(answer);
     var line = m ? parseInt(m[1], 10) : 0;
     if (!line) { tell('Not a line number: ' + answer.trim()); return; }
@@ -5058,12 +5225,13 @@
     add('margincolumn', 'Right Margin Column…', false, String(settings.rightMargin));
     add('whitespace', 'White Space', settings.showWhiteSpace, 'Ctrl+Alt+T');
     add('nonascii', 'Non-ASCII Characters', settings.showNonAscii, 'Ctrl+Alt+A');
-    add('reference', 'Reference Pane', !!(activeTab && activeTab.ref));
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
     add('selembell', 'Selection Embellishment', settings.selectionEmbellishment);
     dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
-    add('preview', 'Preview', !!(activeTab && activeTab.preview));
+    add('reference', 'Reference Pane', !!(activeTab && activeTab.ref), 'Ctrl+\\');
+    add('preview', 'Preview Pane', !!(activeTab && activeTab.preview), 'Ctrl+Shift+\\');
     dd.lastChild.disabled = !previewKind(activeTab);
+    add('autopreview', 'Auto Preview', settings.autoPreview);
     add('openinbrowser', 'Open in Browser', false);
     dd.lastChild.disabled = previewKind(activeTab) !== 'html' || !activeTab.path || !Bridge.isNative();
   }
@@ -5231,6 +5399,7 @@
     var tab = createTab({ title: d.file.name, path: d.file.path, text: dec.text, encoding: dec.encoding, eol: dec.eol,
                           bom: dec.bom, mixedEol: dec.mixedEol, stamp: d.file.stamp, grammarOverride: d.grammarOverride || null });
     try { restoreView(tab, d.view); } catch (e) { /* only the caret */ }
+    autoPreview(tab);
     return tab;
   }
 
@@ -5277,6 +5446,7 @@
         unpackSaved(tab, d.saved, unpackUndo(tab, d.undo));
         restoreView(tab, d.view);
       } catch (e) { /* the text is what matters */ }
+      autoPreview(tab);
     }
     recovery.docs += out.restored;
     if (out.restored) recovery.hidden = false;
@@ -5520,7 +5690,6 @@
   }
 
   function runSelectionCommand(idx) {
-    if (activeTab && closePreview(activeTab)) return;
     var tab = activeTab;
     var c = selectionCommands[idx];
     if (!tab || !c) return;
@@ -5608,6 +5777,7 @@
 
   function runCommand(cmd) {
     var tab = activeTab;
+    if (tab) noteCaret(tab);
     if (!tab && ['new', 'open', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
                  'linenumbers', 'statusbar', 'margin', 'margincolumn',
                  'whitespace', 'nonascii', 'autoindent'].indexOf(cmd) === -1 &&
@@ -5679,9 +5849,9 @@
       case 'untabify': convertBlanks(tab, false); break;
       case 'jumpmatch': jumpToMatchingBracket(tab); break;
       case 'jumpstring': jumpToMatchingQuote(tab); break;
-      case 'cut': if (closePreview(tab)) break; tab.textarea.focus(); document.execCommand('cut'); break;
+      case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
       case 'copy':
-        if (tab.preview) { tab.preview.page.frame.contentDocument.execCommand('copy'); break; }
+        if (copyFromPreview(tab, true)) break;
         tab.textarea.focus(); document.execCommand('copy'); break;
       case 'paste': pasteCommand(tab, false); break;
       case 'copyindent': copyIndented(tab); break;
@@ -5690,9 +5860,7 @@
       case 'replace': openFind(true); break;
       case 'goto': gotoLine(); break;
       case 'definition': goToDefinition(tab); break;
-      case 'selectall':
-        if (tab.preview) { tab.preview.page.frame.contentDocument.execCommand('selectAll'); break; }
-        tab.textarea.focus(); tab.textarea.select(); break;
+      case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
       case 'datetime': insertDateTime(tab); break;
       case 'comment': commentLines(tab, true); break;
       case 'uncomment': commentLines(tab, false); break;
@@ -5717,6 +5885,7 @@
         break;
       case 'reference': toggleReference(tab); break;
       case 'preview': togglePreview(tab); break;
+      case 'autopreview': settings.autoPreview = !settings.autoPreview; saveSettings(); break;
       case 'openinbrowser': openInBrowser(tab); break;
       case 'nonascii': // the text may have none, hence the messages
         settings.showNonAscii = !settings.showNonAscii;
@@ -5790,6 +5959,11 @@
         e.preventDefault();
         runCommand((e.key === ':' || e.key !== ';' && e.shiftKey ? 'un' : '') + (e.altKey ? 'block' : '') + 'comment');
       }
+      // \ or the key that has it on US keyboards: elsewhere it may need AltGr
+      else if (mod && (e.key === '\\' || e.key === '|' || e.code === 'Backslash')) {
+        e.preventDefault();
+        if (!e.repeat) runCommand(e.shiftKey ? 'preview' : 'reference');
+      }
       else if (mod && (e.key === '.' || e.code === 'Period' && /[^\x00-\x7F]/.test(e.key))) {
         e.preventDefault();
         if (!e.repeat) runCommand('definition');
@@ -5822,7 +5996,6 @@
       else if (mod && !e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) jumpToMatchingQuote(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
-      else if (e.key === 'Escape' && activeTab && activeTab.preview) { e.preventDefault(); closePreview(activeTab); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
     });
   }
@@ -5896,8 +6069,8 @@
       read.forEach(function (buf, i) {
         if (!buf) { failed.push(files[i].name); return; }
         var dec = decodeBytes(new Uint8Array(buf));
-        createTab({ title: files[i].name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom,
-                    mixedEol: dec.mixedEol });
+        autoPreview(createTab({ title: files[i].name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom,
+                                mixedEol: dec.mixedEol }));
         opened++;
         note = files[i].name + openNote(dec);
       });
@@ -5985,8 +6158,8 @@
       var open = findTabByPath(files[i].path);
       if (open) { activateTab(open); continue; } // e.g. just recovered
       var dec = decodeBytes(files[i].bytes);
-      createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding,
-                  eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol, stamp: files[i].stamp });
+      autoPreview(createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding,
+                              eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol, stamp: files[i].stamp }));
       if (openNote(dec)) notes = files[i].name + openNote(dec);
       if (files[i].path) Bridge.recentTouch(files[i].path);
     }

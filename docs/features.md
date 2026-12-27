@@ -68,7 +68,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Reopen the files of the last session if it ended suddenly: by the close button of the
   window or a reboot, not by File > Exit
 - [x] C99 grammar for .c and .h, with the easy parts of C11, C17 and C23
-- [x] View > Reference Pane: a read-only view of the same text above the editor, with its
+- [x] View > Reference Pane (Ctrl+\): a read-only view of the same text above the editor, with its
   own scrolling (instead of a split view with editing in both parts)
 - [x] Auto Indent, first for Scheme and C: the least indentation that makes sense, and easy to switch
   off (`Spaces` in the status bar); which rules a language follows is in its grammar file
@@ -79,9 +79,14 @@ Ordered by how much work they take, easiest first. `[x]` = done.
   that makes grammar files out of TextMate grammars
 - [x] HTML, CSS and Markdown (as on GitHub), with the scripts, styles and code blocks in them
   in the colors of their languages
-- [x] View > Preview: what a Markdown or HTML text looks like, in place of the text, without
-  scripts, and with images from the internet only on request; a double-click goes back to that
-  line. View > Open in Browser: the saved HTML file as it really is
+- [x] View > Preview Pane (Ctrl+Shift+\): what a Markdown or HTML text looks like, in the
+  place of the reference pane; without scripts, and with images from the internet only on
+  request; a double-click goes to that line of the text
+- [x] The preview follows the edits by itself, with a Reload button for changed images and styles
+- [x] The text and the preview scroll together (a button in the pane, on at first)
+- [x] View > Auto Preview: open the preview pane with each Markdown or HTML document (off at first)
+- [x] View > Open in Browser: the saved HTML file as it really is
+- [x] Undo and redo put the caret where the change was and bring it into view
 
 ## Set aside
 
@@ -89,7 +94,6 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - Reorder tabs by dragging; move a tab to a separate window by dragging it out
 - Auto-close brackets and quotes
 - Right-click a tab: Close to the Right
-- Preview beside the text, updated while typing
 - More languages, converted from TextMate grammars (`tools/textmate.js`)
 - Code folding and multiple cursors: the browser's text field supports neither, so they
   would need a new editing core

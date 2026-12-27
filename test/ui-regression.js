@@ -1602,7 +1602,7 @@
     enterKey();
     ok(ta().value.includes('{\n  \n```'), 'Enter in a code block follows its language');
 
-    // --- View > Preview ---
+    // --- View > Preview Pane ---
     {
       const shown = () => q('.editor-surface.active .preview iframe');
       const inside = s => shown().contentDocument.querySelector(s);
@@ -1614,7 +1614,9 @@
       await inLang('markdown', source, source.indexOf('Text 50.'));
       await openPreview();
       ok(inside('h1').textContent === 'Title' && inside('strong') && inside('pre .tok-keyword, pre .tok-storage'), 'Preview shows what Markdown looks like');
-      ok(w.getComputedStyle(ta()).visibility === 'hidden' && w.document.activeElement === shown(), 'and has the keyboard, the text is hidden');
+      const pane = q('.editor-surface.active .refpane');
+      ok(w.document.activeElement === ta() && ta().getBoundingClientRect().top >= pane.getBoundingClientRect().bottom - 1 &&
+         Math.abs(pane.offsetHeight / q('.editor-surface.active').offsetHeight - 1 / 3) < 0.02, 'in a pane above the text, which keeps the keyboard');
       const para = Array.from(shown().contentDocument.querySelectorAll('p')).find(e => e.textContent === 'Text 50.');
       const paraTop = para.getBoundingClientRect().top;
       ok(paraTop >= 0 && paraTop < shown().offsetHeight, 'it opens at the paragraph of the caret (' + Math.round(paraTop) + ')');
@@ -1622,19 +1624,88 @@
       inside('a').click();
       ok(shown() && q('#popup').textContent === 'http://127.0.0.1:9/', 'a link only tells where it goes');
       const keyIn = (k, opts) => shown().contentDocument.dispatchEvent(new (shown().contentWindow.KeyboardEvent)('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, opts)));
-      keyIn('z', { ctrlKey: true });
-      ok(!shown() && ta().value === source && w.document.activeElement === ta(), 'undo brings the text back first, and changes nothing yet');
-      await openPreview();
+      const reload = () => q('.editor-surface.active .preview-reload');
+      const paras = () => Array.from(shown().contentDocument.querySelectorAll('p'));
+      const edit = (text, a, b) => { ta().setRangeText(text, a, b, 'end'); ta().dispatchEvent(new w.Event('input', { bubbles: true })); };
+      let frameWas = shown();
+      edit('New text.\n\nText 50', source.indexOf('Text 50'), source.indexOf('Text 50') + 7);
+      ok(shown() === frameWas && !paras().some(e => e.textContent === 'New text.'), 'an edit is not shown at once');
+      await until(() => shown() !== frameWas && qa('.editor-surface.active .preview iframe').length === 1);
+      ok(paras().some(e => e.textContent === 'New text.') && qa('.editor-surface.active .preview iframe').length === 1 &&
+         !reload().classList.contains('stale') && w.document.activeElement === ta(), 'but soon after, by itself');
+      shown().contentDocument.getSelection().selectAllChildren(paras()[0]);
+      frameWas = shown();
+      ta().setSelectionRange(ta().value.length, ta().value.length);
+      typed('The end');
+      await sleep(900);
+      ok(shown() === frameWas, 'not while something is selected in the preview');
+      shown().contentDocument.getSelection().removeAllRanges();
+      await until(() => shown() !== frameWas && qa('.editor-surface.active .preview iframe').length === 1);
+      const endTop = paras().pop().getBoundingClientRect().top;
+      ok(paras().pop().textContent.endsWith('The end') && endTop >= 0 && endTop < shown().offsetHeight, 'what was edited comes into view (' + Math.round(endTop) + ')');
+      paras().find(e => e.textContent === 'Text 60.').dispatchEvent(new (shown().contentWindow.MouseEvent)('dblclick', { bubbles: true }));
+      ok(shown() && ta().selectionStart === ta().value.indexOf('Text 60.'), 'a double-click goes to that line of the text');
+      shown().contentWindow.focus();
       keyIn('Escape');
-      ok(!shown() && ta().selectionStart === source.indexOf('Text 50.'), 'Escape brings the text back, too');
-      await openPreview();
-      const last = Array.from(shown().contentDocument.querySelectorAll('p')).find(e => e.textContent === 'Text 60.');
-      last.dispatchEvent(new (shown().contentWindow.MouseEvent)('dblclick', { bubbles: true }));
-      ok(!shown() && ta().selectionStart === source.indexOf('Text 60.'), 'a double-click goes to that line of the text');
-      await openPreview();
-      ctrl('f');
-      ok(!shown() && q('#findbar').classList.contains('visible'), 'Find is for the text');
+      ok(shown() && w.document.activeElement === ta(), 'Escape goes back to the text, the pane stays');
+      keyIn('f', { ctrlKey: true });
+      ok(shown() && q('#findbar').classList.contains('visible'), 'Find works while the pane is there');
       key(w, 'Escape');
+      // scrolling both
+      const syncButton = q('.editor-surface.active .preview-sync'), inner = () => shown().contentWindow;
+      const lineAtTop = () => { const e = paras().find(x => x.getBoundingClientRect().top >= 0); return e ? Number(e.getAttribute('data-sked-line')) : -1; };
+      const farDown = el => el.scrollTop / (el.scrollHeight - el.clientHeight);
+      ok(syncButton.classList.contains('on') && syncButton.getAttribute('aria-pressed') === 'true', 'scroll sync is on at first');
+      await sleep(350); // not while typing
+      ta().scrollTop = ta().scrollHeight;
+      await until(() => farDown(shown().contentDocument.scrollingElement) > 0.99);
+      ok(farDown(shown().contentDocument.scrollingElement) > 0.99, 'the preview goes to the end with the text');
+      ta().scrollTop = 0;
+      await until(() => inner().scrollY === 0);
+      ok(inner().scrollY === 0, 'and to the start');
+      ta().scrollTop = (ta().scrollHeight - ta().clientHeight) / 2;
+      await until(() => inner().scrollY > 0);
+      await sleep(100);
+      const midText = Math.round((ta().scrollTop + ta().clientHeight / 2) / parseFloat(w.getComputedStyle(ta()).lineHeight));
+      ok(Math.abs(lineAtTop() - midText) < 8, 'the same lines are in view (' + lineAtTop() + ', ' + midText + ')');
+      const textStays = ta().scrollTop;
+      await sleep(150);
+      ok(ta().scrollTop === textStays, 'the text is not pushed back');
+      inner().scrollTo({ top: 1e6, behavior: 'instant' });
+      await until(() => farDown(ta()) > 0.99);
+      ok(farDown(ta()) > 0.99, 'scrolling the preview scrolls the text');
+      const setWas = w.Bridge.setSetting, saved = [];
+      w.Bridge.setSetting = function (k, v) { if (k === 'previewSync') saved.push(String(v)); return setWas.apply(this, arguments); };
+      syncButton.click();
+      const previewStays = inner().scrollY;
+      ta().scrollTop = 0;
+      await sleep(200);
+      ok(!syncButton.classList.contains('on') && inner().scrollY === previewStays, 'switched off, each scrolls alone');
+      syncButton.click();
+      await until(() => inner().scrollY === 0);
+      ok(inner().scrollY === 0 && syncButton.classList.contains('on'), 'switched on, the preview comes along at once');
+      await sleep(400);
+      ok(saved.pop() === 'true' && saved.includes('false'), 'the choice is saved (' + saved.join() + ')');
+      w.Bridge.setSetting = setWas;
+      const paneHeight = pane.offsetHeight, topWas = ta().scrollTop;
+      await menu('view', 'reference');
+      ok(!shown() && q('.editor-surface.active .ref-lines') && qa('.editor-surface.active .refpane').length === 1 &&
+         q('.editor-surface.active .refpane').offsetHeight === paneHeight && Math.abs(ta().scrollTop - topWas) < 1, 'the reference pane takes its place');
+      await openPreview();
+      ok(shown() && !q('.editor-surface.active .ref-lines') && qa('.editor-surface.active .refpane').length === 1, 'and the preview that of the reference pane');
+      const backslash = (shift, k) => key(ta(), k || (shift ? '|' : '\\'), { ctrlKey: true, shiftKey: shift, code: 'Backslash' });
+      backslash(false);
+      ok(!q('.editor-surface.active .preview') && q('.editor-surface.active .ref-lines'), 'Ctrl+\\ switches to the reference pane');
+      backslash(false, '#'); // German keyboard
+      ok(!q('.editor-surface.active .refpane'), 'and closes it');
+      backslash(true);
+      await until(shown);
+      ok(shown(), 'Ctrl+Shift+\\ opens the preview');
+      keyIn('|', { ctrlKey: true, shiftKey: true, code: 'Backslash' });
+      ok(!q('.editor-surface.active .refpane'), 'and closes it, also from inside');
+      await openPreview();
+      await menu('view', 'preview');
+      ok(!q('.editor-surface.active .refpane') && !q('.editor-surface.active.has-ref'), 'the same command closes it');
 
       const files = { 'C:\\p\\s.css': '@import "s.css"; h1 { color: rgb(1, 2, 3); }', 'C:\\p\\i.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>' };
       const page = '<!DOCTYPE html>\n<link rel="stylesheet" href="s.css"><h1>A</h1>\n<script>parent.PWN = 2</scr' + 'ipt>\n<img src="i.svg">';
@@ -1646,17 +1717,104 @@
       await until(() => inside('img').naturalWidth);
       ok(shown().contentWindow.getComputedStyle(inside('h1')).color === 'rgb(1, 2, 3)' && inside('img').naturalWidth === 30, 'HTML has its styles and images from the files beside it');
       ok(!w.PWN && !inside('script') && q('.editor-surface.active .preview-bar').hidden, 'but no scripts');
+      const reads = [], readWas = w.Bridge.openByPath;
+      w.Bridge.openByPath = p => { reads.push(p); return readWas(p); };
+      let before = shown();
+      ta().setRangeText('<h1>B', ta().value.indexOf('<h1>A'), ta().value.indexOf('<h1>A') + 5, 'end');
+      ta().dispatchEvent(new w.Event('input', { bubbles: true }));
+      await until(() => shown() !== before && inside('h1').textContent === 'B');
+      ok(inside('h1').textContent === 'B' && inside('img').naturalWidth === 30 && !reads.length, 'its files are not read again after each edit');
+      before = shown();
+      q('.editor-surface.active .preview-reload').click();
+      await until(() => shown() !== before && inside('img').naturalWidth);
+      ok(reads.includes('C:\\p\\i.svg') && reads.includes('C:\\p\\s.css') && inside('img').naturalWidth === 30, 'but by Reload');
       const asked = [];
       w.Bridge.isNative = () => true;
       w.Bridge.openInBrowser = async p => { asked.push(p); return 'gone'; };
       await menu('view', 'openinbrowser');
       ok(asked.join() === 'C:\\p\\p.html' && /does not exist any more/.test(q('#popup').textContent), 'Open in Browser is for the file');
-      await menu('view', 'preview');
-      ok(!shown() && w.document.activeElement === ta(), 'the command closes the preview, too');
+      await pick('language', 'lang:plain');
+      ok(!shown() && !q('.editor-surface.active .refpane'), 'the pane closes if the language has no preview');
       ctrl('n');
       q('#menubar .menu[data-menu=view] > button').click();
       ok(q('#menubar [data-cmd=preview]').disabled && q('#menubar [data-cmd=openinbrowser]').disabled, 'plain text has none of this');
       key(w, 'Escape');
+      // undo leaves the text and the preview where the change was
+      w.Bridge.openFile = async () => ({ name: 'undo.md', path: 'C:\\p\\undo.md', bytes: new TextEncoder().encode(many), stamp: '1' });
+      ctrl('o');
+      await sleep(60);
+      await openPreview();
+      const far = ta().value.indexOf('Text 60.');
+      ta().setSelectionRange(far, far + 4);
+      key(ta(), 'x');
+      let drawn = shown();
+      const redrawn = () => shown() !== drawn && qa('.editor-surface.active .preview iframe').length === 1;
+      edit('Word', far, far + 4);
+      await until(redrawn);
+      drawn = shown();
+      ctrl('z');
+      ok(ta().value === many && ta().selectionStart === far && ta().selectionEnd === far + 4, 'undo selects what was selected before the first edit');
+      await until(redrawn);
+      const undone = paras().find(e => e.textContent === 'Text 60.').getBoundingClientRect();
+      ok(undone.top >= 0 && undone.bottom <= shown().clientHeight, 'and the preview shows it, not the start');
+      ctrl('y');
+      ok(ta().selectionStart === far + 4 && ta().value.includes('Word 60.'), 'redo goes there, too');
+      ctrl('z');
+      ta().setSelectionRange(0, 0);
+      key(ta(), 'ArrowUp');
+      edit('Phrase', far, far + 4); // by something that is not known
+      ctrl('z');
+      ok(ta().selectionStart === far + 4, 'without a known selection the caret goes to the change');
+      await menu('view', 'preview');
+      // Auto Preview
+      let given = null;
+      w.Bridge.openFile = async () => given;
+      const openNamed = async (name, text) => {
+        given = { name: name, path: 'C:\\p\\' + name, bytes: new TextEncoder().encode(text), stamp: '1' };
+        ctrl('o');
+        await sleep(60);
+      };
+      const hasPane = () => !!q('.editor-surface.active .refpane');
+      const longText = Array.from({ length: 90 }, (_, i) => 'Row ' + i).join('\n\n');
+      await openNamed('off.md', longText);
+      ok(!hasPane(), 'Auto Preview is off at first');
+      await menu('view', 'autopreview');
+      await sleep(400);
+      ok((await api('config')).settings.autoPreview === 'true' && !hasPane(), 'switched on, it is saved, and is for documents opened from now on');
+      await openNamed('auto.md', longText);
+      await until(shown);
+      ok(shown() && w.document.activeElement === ta() && ta().scrollTop === 0, 'a Markdown document opens with its preview, the keyboard in the text');
+      ctrl('\\'); // a pane that has been closed or switched stays so
+      ctrl('\\');
+      qa('.tab').find(t => /off\.md/.test(t.textContent)).click();
+      await sleep(60);
+      ok(!hasPane(), 'other tabs stay as they are');
+      qa('.tab').find(t => /auto\.md/.test(t.textContent)).click();
+      await sleep(60);
+      ok(!hasPane(), 'a closed preview stays closed');
+      await openNamed('auto.html', '<p>Hello</p>');
+      await until(shown);
+      ok(shown(), 'so does an HTML document');
+      await openNamed('auto.c', 'int x;');
+      ok(!hasPane(), 'but no other');
+      await pick('language', 'lang:markdown');
+      ctrl('n');
+      await pick('language', 'lang:markdown');
+      await sleep(60);
+      ok(!hasPane(), 'nor a new one');
+      { // several at once: the one in front, the others when looked at
+        const e = new w.Event('drop', { bubbles: true, cancelable: true });
+        e.dataTransfer = { files: ['m1.md', 'm2.md'].map(n => new w.File(['# ' + n], n)), types: ['Files'] };
+        w.dispatchEvent(e);
+        await until(shown);
+        ok(shown() && qa('.preview').length === 2, 'of several opened together the one in front has a preview');
+        qa('.tab').find(t => /m1\.md/.test(t.textContent)).click();
+        await until(shown);
+        ok(shown(), 'the others get it when they are looked at');
+      }
+      await menu('view', 'autopreview');
+      await sleep(100);
+      ok((await api('config')).settings.autoPreview === 'false', 'and off again');
       Object.assign(w.Bridge, { openByPath: readFile, openFile: openFileOld, isNative: nativeOld, openInBrowser: inBrowser });
     }
     await inLang('scan11', 'val f(x) =\n  do g(x)');
@@ -1681,6 +1839,17 @@
     await pick('indent', 'autoindent');
     await inLang('c', 'f() {');
     ok(enterKey() && ta().value === 'f() {\n  ', 'and on again');
+
+    // --- Auto Preview for documents that come back ---
+    await menu('view', 'autopreview');
+    await sleep(1500); // this window saves its own unsaved documents first
+    await api('recovery', JSON.stringify(['# One', '# Two'].map((t, i) => ({ title: 'back' + i + '.md', path: null, text: t, encoding: 'UTF-8', eol: 'LF' }))));
+    w = await env.launch();
+    d = w.document;
+    for (let i = 0; i < 40 && !q('.editor-surface.active .preview iframe'); i++) await sleep(50);
+    ok(q('.editor-surface.active .preview iframe') && qa('.preview').length === 1, 'documents of the last session get their preview, too, when they are in front');
+    await menu('view', 'autopreview');
+    await sleep(400);
 
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');

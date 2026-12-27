@@ -47,11 +47,14 @@ eq('tags GitHub does not allow', html('<b>x</b> <script>y</script> <TITLE >'), '
 // ---- HTML ----
 eq('lines of tags', P.markLines('<p>a\n<b title="x\n>y"><br/>\n<!-- <i>\n--><script>\n"<u>"</script><i>').replace(/data-sked-line/g, 'L'),
   '<p L="0">a\n<b L="1" title="x\n>y"><br L="2"/>\n<!-- <i>\n--><script L="4">\n"<u>"</script><i L="5">');
+eq('tags in attributes are none', P.markLines('<a title="a <script> b">\n<b>').replace(/data-sked-line/g, 'L'), '<a L="0" title="a <script> b">\n<b L="1">');
 eq('no tags', P.markLines('a < b <3 </p> <!DOCTYPE html>'), 'a < b <3 </p> <!DOCTYPE html>');
 {
   const t = Date.now();
   P.markLines('<a "'.repeat(20000));
   P.markLines('<script>'.repeat(20000));
+  P.markLines('<a "x>"'.repeat(20000));
+  P.markLines('<p>\n'.repeat(100000));
   eq('broken HTML takes no longer', Date.now() - t < 3000, true);
 }
 
@@ -68,6 +71,12 @@ eq('on a server', at('i.png', '\\\\srv\\share\\a.md'), '\\\\srv\\share\\i.png');
 eq('but no other computer', ['file://evil/x/i.png', '\\\\evil\\x\\i.png', '/%5C%5Cevil/x/i.png', '%2F%2Fevil/i.png'].map(a => at(a, win)), [null, null, null, null]);
 eq('only pictures, styles and fonts', ['a.exe', 'a', 'a.html', 'con.png', 'x/', 'data:image/png,x', 'javascript:x'].map(a => at(a, win)), [null, null, null, null, null, null, null]);
 eq('the internet', [at('https://a.org/x', win), at('//a.org/x', ''), at('x.png', '')], ['https://a.org/x', 'https://a.org/x', null]);
+eq('elements out of order do not count', P.rising([[1, 5], [2, 900], [3, 20], [3, 25], [4, 30], [6, 10], [7, 40]]), [[1, 5], [3, 20], [4, 30], [7, 40]]);
+{
+  const course = [[0, 0], [10, 0.5], [20, 0.6], [40, 1]];
+  eq('from a line to its place', [0, 5, 10, 30, 40, 50].map(x => P.between(course, x, 0)), [0, 0.25, 0.5, 0.8, 1, 1]);
+  eq('and back', [0, 0.25, 0.5, 0.8, 1].map(x => Math.round(P.between(course, x, 1))), [0, 5, 10, 30, 40]);
+}
 P.mapCss('@import "a.css"; b{c:url( \'d.png\' )} e{f:url(g.png) url(#h) url(gone)} @import url(i.css) print;', async u => u === 'gone' ? null : 'U:' + u).then(css => {
   eq('addresses in styles', css, '@import url("U:a.css"); b{c:url("U:d.png")} e{f:url("U:g.png") url(#h) url(gone)} @import url("U:i.css") print;');
   console.log('\n' + (checks - failures) + '/' + checks + ' preview checks passed');

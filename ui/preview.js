@@ -1,5 +1,5 @@
 /*
- * preview.js — how a Markdown or HTML text looks (View > Preview).
+ * preview.js — how a Markdown or HTML text looks (View > Preview Pane).
  *
  *  - render(text): Markdown to HTML, by markdown-it (vendor/markdown-it) and
  *    what GitHub adds to it: task lists, alerts, footnotes, ~single tildes~,
@@ -234,15 +234,43 @@
 
   // Every start tag gets the number of its line.
   function markLines(html) {
-    var re = /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp)(?=[\s\/>])((?:"[^"]*"|'[^']*'|[^"'>])*>)([\s\S]*?)(?=<\/\1[\s\/>]|$(?![\s\S]))|<[a-z][^\s\/>]*(?=(?:"[^"]*"|'[^']*'|[^"'>])*>)|\n/gi;
-    var line = 0, m, out = '', done = 0;
-    while ((m = re.exec(html))) {
-      if (m[0] !== '\n' && m[0].charAt(1) !== '!') {
-        var at = m.index + (m[1] ? m[1].length + 1 : m[0].length);
-        out += html.slice(done, at) + ' ' + LINE + '="' + line + '"';
-        done = at;
+    var start = /<!--|<([a-z][^\s\/>]*)/gi, part = /["'>]/g, m, out = '', done = 0, line = 0, counted = 0, broken = 0;
+
+    // Where the tag ends that has its name before `pos`, or -1
+    function tagEnd(pos) {
+      part.lastIndex = pos;
+      for (var p = part.exec(html); p; p = part.exec(html)) {
+        if (p[0] === '>') return part.lastIndex;
+        var quote = html.indexOf(p[0], part.lastIndex);
+        if (quote === -1) return -1;
+        part.lastIndex = quote + 1;
       }
-      for (var p = m[0].indexOf('\n'); p !== -1; p = m[0].indexOf('\n', p + 1)) line++;
+      return -1;
+    }
+
+    while ((m = start.exec(html))) {
+      if (!m[1]) {
+        var close = html.indexOf('-->', m.index + 4);
+        if (close === -1) break;
+        start.lastIndex = close + 3;
+        continue;
+      }
+      var named = start.lastIndex, end = tagEnd(named);
+      if (end === -1) { // each such tag has been read to the end of the text
+        if (++broken > 50) break;
+        continue;
+      }
+      for (var n = html.indexOf('\n', counted); n !== -1 && n < m.index; n = html.indexOf('\n', n + 1)) { line++; counted = n + 1; }
+      out += html.slice(done, named) + ' ' + LINE + '="' + line + '"';
+      done = named;
+      start.lastIndex = end;
+      if (/^(?:script|style|textarea|title|xmp)$/i.test(m[1])) { // no tags in these
+        var last = new RegExp('</' + m[1] + '[\\s/>]', 'gi');
+        last.lastIndex = end;
+        var found = last.exec(html);
+        if (!found) break;
+        start.lastIndex = found.index;
+      }
     }
     return out + html.slice(done);
   }
@@ -308,6 +336,31 @@
     return out + css.slice(done);
   }
 
+  /* ================= scrolling with the text ================= */
+
+  // The longest part of these [line, y] in which both grow.
+  function rising(points) {
+    points = points.slice().sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
+    var ends = [], before = []; // ends[k]: the lowest end of a series of k + 1
+    points.forEach(function (p, i) {
+      var lo = 0, hi = ends.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (points[ends[mid]][1] < p[1]) lo = mid + 1; else hi = mid; }
+      before[i] = lo ? ends[lo - 1] : -1;
+      ends[lo] = i;
+    });
+    var out = [];
+    for (var i = ends.length ? ends[ends.length - 1] : -1; i !== -1; i = before[i]) out.push(points[i]);
+    return out.reverse();
+  }
+
+  // Points sorted by both: the other coordinate where coordinate k is x
+  function between(points, x, k) {
+    var lo = 0, hi = points.length - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (points[mid][k] <= x) lo = mid; else hi = mid; }
+    var a = points[lo], b = points[hi], part = b[k] > a[k] ? Math.max(0, Math.min(1, (x - a[k]) / (b[k] - a[k]))) : 0;
+    return a[1 - k] + part * (b[1 - k] - a[1 - k]);
+  }
+
   /* ================= the frame ================= */
 
   var MARKDOWN_CSS =
@@ -337,31 +390,35 @@
 
   /* box: the element the frame fills. host: what the page needs of the app:
        read(path) -> bytes or null, css() -> the colors of code,
-       key(event), wheel(event), pressed(), menu(event), go(line), link(address),
+       key(event), wheel(event), pressed(), clicked(): nothing is selected,
+       scrolled(): by the user, menu(event), go(line), link(address),
        remote(found): whether something on the internet was left out */
   function Page(box, host) {
     this.box = box;
     this.host = host;
     this.frame = null;
-    this.blobs = [];
+    this.blobs = [];     // of the page in the frame
+    this.files = {};     // path -> what has been read, until the next reload
+    this.urls = {};      // path -> its blob
+    this.cost = 0;       // time the last page took, without waiting for files, in ms
+    this.own = 0;        // where Sked has scrolled the frame to
     this.at = { line: 0, y: 0 }; // this line of the text stands y pixels below the top
     this.shown = 0;
   }
 
   // html: with line numbers. options: { markdown, dark, zoom, base: address of
-  // the file or '', remote: also what is on the internet }
+  // the file or '', remote: also what is on the internet, reload: read all
+  // files again, reveal: a line that has to be in view }
   Page.prototype.show = async function (html, options) {
-    var page = this, turn = ++this.shown, host = this.host, blobs = [], files = Object.create(null), urls = Object.create(null), left = false;
+    var page = this, turn = ++this.shown, host = this.host, blobs = [], left = false, start = performance.now();
+    if (options.reload) this.forget();
+    var files = this.files, urls = this.urls;
     var doc = new DOMParser().parseFromString(html, 'text/html');
     var base = options.base, own = doc.querySelector('base[href]');
     if (own) try { base = new URL(own.getAttribute('href'), base || undefined).href; } catch (e) {}
     doc.querySelectorAll('base, meta[http-equiv], script, link[rel~=preload], link[rel~=prefetch]').forEach(function (el) { el.remove(); });
 
-    function blob(data, type) {
-      var url = URL.createObjectURL(new Blob([data], { type: type }));
-      blobs.push(url);
-      return url;
-    }
+    function blob(data, type) { return URL.createObjectURL(new Blob([data], { type: type })); }
     // What the frame can load instead of this address: null if it stays as it
     // is, '' if there is no such file.
     function load(address, from, chain) {
@@ -371,20 +428,34 @@
         if (!options.remote) left = true;
         return Promise.resolve(what.remote);
       }
-      if (!files[what.path]) files[what.path] = Promise.resolve(host.read(what.path));
+      if (!files[what.path]) {
+        files[what.path] = Promise.resolve(host.read(what.path)).then(function (bytes) {
+          if (!bytes) delete files[what.path]; // it may be there next time
+          return bytes;
+        });
+      }
       return files[what.path].then(async function (bytes) {
-        if (!bytes || turn !== page.shown) return '';
+        if (!bytes || files !== page.files) return '';
         if (what.type !== 'text/css') return urls[what.path] || (urls[what.path] = blob(bytes, what.type));
         // style sheets can import each other
         if (chain.length > 5 || chain.indexOf(what.path) !== -1) return '';
-        return blob(await style(new TextDecoder().decode(bytes), fileUrl(what.path), chain.concat(what.path)), what.type);
+        var url = blob(await style(new TextDecoder().decode(bytes), fileUrl(what.path), chain.concat(what.path)), what.type);
+        blobs.push(url);
+        return url;
       });
     }
     function style(css, from, chain) {
       return mapCss(css, function (address) { return load(address, from, chain); });
     }
 
+    // the same for a picture that has been read already, else null
+    function known(address) {
+      var what = resolve(address, base);
+      return what && what.path && urls[what.path] || null;
+    }
+
     // styles first: without them the page would jump about
+    var parsed = performance.now() - start;
     await Promise.all([].concat(
       Array.from(doc.querySelectorAll('link[rel~=stylesheet][href]')).map(async function (el) {
         var url = await load(el.getAttribute('href'), base, []);
@@ -397,6 +468,7 @@
       })
     ));
     if (turn !== this.shown) { blobs.forEach(URL.revokeObjectURL); return; }
+    start = performance.now();
 
     // images when the page is there already
     var images = [];
@@ -405,6 +477,7 @@
         var address = el.getAttribute(name), what = address && resolve(address, base);
         if (!what || el.localName === 'video' && name === 'src') return;
         if (what.remote) { el.setAttribute(name, what.remote); if (!options.remote) left = true; }
+        else if (known(address)) el.setAttribute(name, known(address));
         else images.push({ name: name, address: address, mark: images.length, el: el });
       });
     });
@@ -412,6 +485,8 @@
       var set = el.getAttribute('srcset').split(/,\s+/).map(function (s) { return s.trim().split(/\s+/); });
       if (set.some(function (s) { var what = resolve(s[0], base); return what && what.remote; })) {
         if (!options.remote) left = true;
+      } else if (set.every(function (s) { return known(s[0]); })) {
+        el.setAttribute('srcset', set.map(function (s) { return [known(s[0])].concat(s.slice(1)).join(' '); }).join(', '));
       } else images.push({ name: 'srcset', set: set, mark: images.length, el: el });
     });
     images.forEach(function (image) {
@@ -437,9 +512,9 @@
     }
 
     var old = this.frame, frame = document.createElement('iframe');
-    if (old) this.remember();
     frame.setAttribute('sandbox', 'allow-same-origin'); // no scripts, forms, windows, navigation of the app
     frame.title = 'Preview';
+    if (old) frame.style.visibility = 'hidden';
     this.box.appendChild(frame);
     this.frame = frame;
     var live = frame.contentDocument;
@@ -451,11 +526,9 @@
     this.settled = false;
     this.scrolled = null;
     this.place();
-    if (old) {
-      if (document.activeElement === old) this.focus();
-      old.remove();
-    }
-    this.blobs.forEach(URL.revokeObjectURL);
+    if (options.reveal != null) this.reveal(options.reveal);
+    this.cost = parsed + performance.now() - start;
+    var before = this.blobs;
     this.blobs = blobs;
     host.remote(left);
 
@@ -469,14 +542,40 @@
         }))).filter(Boolean).join(', ');
       } else value = await load(image.address, base, []);
       if (turn === page.shown) el.setAttribute(image.name, value || 'about:blank');
-      else blobs.forEach(URL.revokeObjectURL);
     });
+
+    // The new page takes the place of the old one when its images are there,
+    // so that nothing flickers, but does not wait long for them.
+    if (old) {
+      var pending = Array.from(live.images).filter(function (i) { return !i.complete && i.loading !== 'lazy'; });
+      await Promise.race([
+        Promise.all(pending.map(function (i) { return new Promise(function (done) { i.onload = i.onerror = done; }); })),
+        new Promise(function (done) { setTimeout(done, 300); })
+      ]);
+      if (turn === this.shown) {
+        var focused = this.box.contains(document.activeElement) && document.activeElement.localName === 'iframe';
+        frame.style.visibility = '';
+        if (focused) this.focus();
+        this.box.querySelectorAll('iframe').forEach(function (f) { if (f !== frame) f.remove(); });
+      }
+    }
+    before.forEach(URL.revokeObjectURL);
   };
+
+  Page.prototype.forget = function () {
+    Object.values(this.urls).forEach(URL.revokeObjectURL);
+    this.files = {};
+    this.urls = {};
+  };
+
+  // Is text selected in it?
+  Page.prototype.selected = function () { return !!this.frame && !!String(this.frame.contentDocument.getSelection()); };
 
   Page.prototype.listen = function () {
     var page = this, host = this.host, frame = this.frame, doc = frame.contentDocument;
     var on = function (name, fn, options) { doc.addEventListener(name, fn, options); };
     on('click', function (e) {
+      if (!String(doc.getSelection())) host.clicked();
       var a = e.target.closest && e.target.closest('a, area');
       var address = a && (a.getAttribute('href') || a.getAttribute('xlink:href'));
       if (a) e.preventDefault();
@@ -492,9 +591,9 @@
     on('auxclick', function (e) { if (e.target.closest && e.target.closest('a, area')) e.preventDefault(); });
     on('submit', function (e) { e.preventDefault(); });
     on('dblclick', function (e) {
-      var el = e.target.closest && e.target.closest('[' + LINE + ']');
-      if (!el || e.target.closest('a, input, button, select, textarea, summary')) return;
-      var line = Number(el.getAttribute(LINE));
+      var line = page.lineOf(e.target);
+      if (line === null || e.target.closest('a, input, button, select, textarea, summary')) return;
+      var el = e.target.closest('[' + LINE + ']');
       if (el.localName === 'pre') { // which line of the code?
         var selected = doc.getSelection(), code = el.querySelector('code');
         if (code && selected.rangeCount && code.contains(selected.getRangeAt(0).startContainer)) {
@@ -514,7 +613,13 @@
     on('dragover', function (e) { e.preventDefault(); });
     on('drop', host.drop);
     on('scroll', function () {
-      if (frame.offsetParent) page.scrolled = [frame.contentWindow.scrollX, frame.contentWindow.scrollY];
+      var win = frame.contentWindow;
+      if (!frame.offsetParent) return;
+      page.scrolled = [win.scrollX, win.scrollY];
+      if (page.frame !== frame || Math.abs(win.scrollY - page.own) < 1.5) return; // not by the user
+      page.own = NaN; // null would count as 0
+      page.settled = true;
+      host.scrolled();
     });
     // images take their place later; the text stays where it was
     on('load', function () { page.place(); }, true);
@@ -526,16 +631,39 @@
     });
   };
 
+  // The line of the text an element comes from, or null
+  Page.prototype.lineOf = function (target) {
+    var el = target.closest && target.closest('[' + LINE + ']');
+    return el ? Number(el.getAttribute(LINE)) : null;
+  };
+
+  // What shows this line of the text, or null
+  Page.prototype.elementAt = function (at) {
+    var best = null, line = -1;
+    this.marked().forEach(function (el) {
+      var n = Number(el.getAttribute(LINE));
+      if (n <= at && n > line) { best = el; line = n; }
+    });
+    return best;
+  };
+
+  // Bring this line into view if it is not there.
+  Page.prototype.reveal = function (line) {
+    var el = this.elementAt(line), height = this.frame.clientHeight;
+    if (!el) return;
+    var box = el.getBoundingClientRect();
+    if (box.bottom > 0 && box.top < height - 20) return;
+    this.at = { line: line, y: Math.round(height / 4) };
+    this.place();
+  };
+
   // Scroll so that this.at holds, unless the user has scrolled.
   Page.prototype.place = function () {
     if (this.settled || !this.frame) return;
-    var best = null, line = -1, at = this.at;
-    this.marked().forEach(function (el) {
-      var n = Number(el.getAttribute(LINE));
-      if (n <= at.line && n > line) { best = el; line = n; }
-    });
-    if (at.line === 0) this.frame.contentWindow.scrollTo({ top: 0, behavior: 'instant' });
+    var at = this.at, best = this.elementAt(at.line);
+    if (at.line === 0) this.frame.contentWindow.scrollTo({ top: at.scroll || 0, behavior: 'instant' });
     else if (best) this.scrollTo(best, at.y);
+    this.own = this.frame.contentWindow.scrollY;
   };
 
   // Bring an element to this height. (scrollIntoView() would scroll the app
@@ -549,20 +677,62 @@
     }
   };
 
+  // Lines of the text and how far down the page they are, from [0, 0] to
+  // [lines, 1]. Elements can be anywhere on a page, beside each other or
+  // out of order: the longest series that goes down in both is taken.
+  Page.prototype.course = function (lines) {
+    var root = this.frame.contentDocument.documentElement, box = root.getBoundingClientRect();
+    var key = [lines, box.width, box.height].join(), c = this.courseKnown;
+    if (c && c.frame === this.frame && c.key === key) return c.points;
+    var points = [], height = box.height, seen = -1;
+    this.marked().forEach(function (el) {
+      var line = Number(el.getAttribute(LINE)), r = el.getBoundingClientRect();
+      height = Math.max(height, r.bottom - box.top);
+      if (line !== seen && line > 0 && line < lines) points.push([line, r.top - box.top]);
+      seen = line;
+    });
+    points = rising(points).map(function (p) { return [p[0], Math.min(1, p[1] / height)]; });
+    points.unshift([0, 0]);
+    points.push([lines, 1]);
+    this.courseKnown = { frame: this.frame, key: key, points: points };
+    return points;
+  };
+
+  function room(frame) {
+    var doc = frame.contentDocument.scrollingElement || frame.contentDocument.documentElement;
+    return doc.scrollHeight - doc.clientHeight;
+  }
+
+  // The view and the page are compared by parts: see textPosition() in app.js.
+  Page.prototype.showLine = function (line, lines) {
+    if (!this.frame || room(this.frame) <= 0) return;
+    this.frame.contentWindow.scrollTo({ top: between(this.course(lines), line, 0) * room(this.frame), behavior: 'instant' });
+    this.own = this.frame.contentWindow.scrollY;
+    this.settled = true;
+  };
+
+  Page.prototype.lineShown = function (lines) {
+    if (!this.frame || room(this.frame) <= 0) return null;
+    return between(this.course(lines), this.frame.contentWindow.scrollY / room(this.frame), 1);
+  };
+
   // Note what is in view, for a new version of the page.
   Page.prototype.remember = function () {
-    if (!this.settled) return; // this.at still holds
+    if (!this.settled || !this.frame) return; // this.at still holds
     var el = this.marked().find(function (e) { return e.getBoundingClientRect().top >= 0; });
-    if (el) this.at = { line: Number(el.getAttribute(LINE)), y: el.getBoundingClientRect().top };
+    if (el) this.at = { line: Number(el.getAttribute(LINE)), y: el.getBoundingClientRect().top,
+                         scroll: this.frame.contentWindow.scrollY };
   };
 
   Page.prototype.zoom = function (factor) {
     if (this.frame) this.frame.contentDocument.documentElement.style.zoom = factor === 1 ? '' : factor;
+    if (this.frame) this.own = this.frame.contentWindow.scrollY;
   };
 
   // The tab is in front again: the frame forgets its position while it is hidden.
   Page.prototype.back = function () {
     if (this.frame && this.scrolled) this.frame.contentWindow.scrollTo({ left: this.scrolled[0], top: this.scrolled[1], behavior: 'instant' });
+    if (this.frame) this.own = this.frame.contentWindow.scrollY;
   };
 
   Page.prototype.focus = function () { if (this.frame) this.frame.contentWindow.focus(); };
@@ -570,11 +740,12 @@
   Page.prototype.close = function () {
     this.shown++;
     this.blobs.forEach(URL.revokeObjectURL);
+    this.forget();
     if (this.frame) this.frame.remove();
     this.frame = null;
   };
 
-  var api = { createRenderer: createRenderer, markLines: markLines, resolve: resolve, fileUrl: fileUrl, mapCss: mapCss, Page: Page };
+  var api = { createRenderer: createRenderer, markLines: markLines, resolve: resolve, fileUrl: fileUrl, mapCss: mapCss, rising: rising, between: between, Page: Page };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Preview = api;
 })(typeof window !== 'undefined' ? window : this);

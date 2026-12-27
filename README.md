@@ -16,7 +16,8 @@ Sked is a portable text editor prototype:
   sessions, re-opening an already-open file just switches tabs, and entries
   whose file has disappeared remove themselves — undo/redo
   (custom per-tab
-  undo history that survives tab switches), cut/copy/paste, find & replace,
+  undo history that survives tab switches; undo and redo also bring the place
+  of the change into view), cut/copy/paste, find & replace,
   go-to-line, word wrap, time/date (F5), status bar with Ln/Col, encoding
   (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF/CR) preservation. Files that are
   not valid Unicode open as Windows-1252 and are saved back unharmed; files
@@ -176,7 +177,7 @@ Sked is a portable text editor prototype:
   Right Margin Column… moves it (80 at first); both are in the gear menu of the
   status bar, too. The line changes nothing in the text. External commands get
   the column as `${MARGIN}`, even while the line is hidden.
-- **Reference pane**: View → Reference Pane shows the text of the tab a second
+- **Reference pane**: View → Reference Pane (`Ctrl+\`) shows the text of the tab a second
   time above the editor, to look at one part while editing another. It is for
   reading only and scrolls by itself, without word wrap; edits below appear in it,
   and the lines it shows stay in place when others are added or removed above
@@ -185,14 +186,27 @@ Sked is a portable text editor prototype:
   double-click on a line number, or Go to This Line in the right-click menu, takes
   the editor to that line. Drag the border below the pane to resize it; × or the
   same command closes it. Each tab has its own pane, until the tab is closed.
-- **Preview**: View → Preview shows what a Markdown or HTML text looks like, in place of the
-  text, with your unsaved changes. The same command, `Esc` or × brings the text back, and so do
-  commands for the text, such as Find or Undo. The preview opens at the caret's paragraph; a double-click
-  goes to that place in the text. Images and styles are read from the folders beside
-  the file. Those from the internet are left out until you click Load images. Scripts and forms do
-  not work, and links only tell their address, except those within the page. Markdown
-  looks similar to GitHub: tables, task lists, alerts, footnotes, code in colors, in the light or
-  dark theme. The font size of the editor makes the preview larger or smaller, too.
+- **Preview pane**: View → Preview Pane (`Ctrl+Shift+\`) shows what a Markdown or HTML
+  text looks like, in the place of the reference pane: a tab shows one of the two, and
+  asking for the other switches. × or the same command closes it.
+  - It follows your edits, saved or not, half a second after you stop typing, and what you
+    edited comes into view. In very long texts it waits longer, and while text is selected
+    in the pane it waits, too. If drawing takes more than a second, it does not refresh by
+    itself, but the round arrow in its corner turns blue.
+  - The round arrow reloads the pane, also with images and styles that have changed on the
+    disk.
+  - The button with two arrows makes the text and the preview scroll together, whichever of
+    them you scroll. It is on (blue) at first; Sked remembers your choice.
+  - View → Auto Preview, off at first, opens the pane by itself with each Markdown or HTML
+    document you open, also with those of the last session. A pane you close stays closed.
+  - A double-click, or Go to This Line in the right-click menu, takes the editor to that
+    place in the text. Text can be selected and copied.
+
+  Images and styles are read from the folders beside the file. Those from the internet are left
+  out until you click Load images. Scripts and forms do not work, and links only tell their
+  address, except those within the page. Markdown looks similar to GitHub: tables, task lists,
+  alerts, footnotes, code in colors, in the light or dark theme. The font size of the editor
+  makes the preview larger or smaller, too.
 - **Open in Browser** (View menu) opens the saved HTML file in your default browser, scripts
   and all. A message reminds you of unsaved changes, which are not in it.
 - **White space and non-ASCII characters**: View → White Space (`Ctrl+Alt+T`)
@@ -284,7 +298,7 @@ Sked is a portable text editor prototype:
   Go to Definition finds functions, classes and other types; in Haskell, functions with
   a type signature; in Go, also variables and constants declared in the first column,
   but not those in a `const ( )` or `var ( )` group.
-- **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
+- **Tabs**, with an undo history for each tab, dirty markers, middle-click close.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
   replacement), all matches marked in pale orange and counted. Words are
@@ -420,6 +434,8 @@ findCase = false           # options of the find bar: match case,
 findWord = false           # whole word,
 findRegexp = false         # regular expression,
 findMarkAll = true         # mark all matches, in the text and beside the scroll bar
+previewSync = true         # the preview pane and the text scroll together
+autoPreview = false        # open the preview pane with each Markdown or HTML document
 selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
@@ -561,7 +577,7 @@ node test/run-tests.js     # 242 tokenizer/grammar checks, exits non-zero on fai
 node test/search-test.js   # 38 checks of the search engine
 node test/indent-test.js   # 112 checks of Auto Indent and blocks
 node test/textmate-test.js # 86 checks of converted grammars and the converter
-node test/preview-test.js  # 31 checks of the preview: Markdown, addresses of files
+node test/preview-test.js  # 35 checks of the preview: Markdown, addresses of files
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -581,11 +597,11 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
 `Ctrl+Shift+]` select to matching bracket, or a block · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket or other end of a block / string quote or `|`
-(press again to jump back) · `Esc` close the preview or the find bar · `F5` insert time/date ·
+(press again to jump back) · `Esc` close the find bar, or go back to the text from a pane · `F5` insert time/date ·
 `Ctrl+;`/`Ctrl+Shift+;` insert/remove line comment ·
 `Ctrl+Alt+;`/`Ctrl+Shift+Alt+;` insert/remove block comment ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·
-`Ctrl+Alt+T` white space · `Ctrl+Alt+A` non-ASCII characters · `Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
+`Ctrl+\`/`Ctrl+Shift+\` reference pane/preview pane · `Ctrl+Alt+T` white space · `Ctrl+Alt+A` non-ASCII characters · `Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
 indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status bar);
 `Shift+Enter` new line without indentation;
 `Tab` without a selection inserts the same number of spaces.
