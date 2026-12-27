@@ -1646,7 +1646,7 @@
     ctrl('z');
     ok(!dirty(), 'also after several restarts');
     await sleep(900);
-    ok(!(await api('recovery')).data, 'then there is nothing to recover');
+    ok((await api('recovery')).data.every(t => t.open && t.text === undefined), 'then there is no unsaved work to recover');
     ctrl('y');
     stored = await again(t => { t.undo = null; });
     ctrl('z');
@@ -1666,6 +1666,46 @@
     await start([{ title: 's.txt', path: '/x/s.txt', text: 'same', encoding: 'UTF-8', eol: 'LF', stamp: 's1',
                    undo: null, saved: { diff: [4, 0, ''], format: 'UTF-8|LF' } }]);
     ok(dirty(), 'recovered work never starts as saved');
+
+    // --- the files of the last session (real ones) ---
+    await start();
+    const openReal = async p => { w.Bridge.openFile = () => w.Bridge.openByPath(p); ctrl('o'); await sleep(150); };
+    const cleanTabs = () => qa('.tab').map(t => t.querySelector('.title').textContent + (t.querySelector('.dirty') ? '*' : '')).join();
+    await openReal('test/test.scm');
+    ta().setSelectionRange(10, 14);
+    await openReal('VERSION');
+    newTab('not saved');
+    await openReal('test/latin1.txt');
+    qa('.tab')[0].click();
+    await sleep(900);
+    const wasOpen = cleanTabs(), session = (await api('recovery')).data;
+    ok(session.length === 4 && session.filter(t => t.open).length === 3 && session.every(t => !t.open || t.text === undefined), 'open files are remembered without their text');
+    const restartWith = async data => { await api('recovery', JSON.stringify(data)); w = await env.launch(); d = w.document; };
+    await restartWith(session);
+    ok(cleanTabs() === wasOpen && /^test.scm,VERSION,untitled-\d+\*,latin1.txt$/.test(wasOpen), 'they come back in the same order, together with unsaved work: ' + cleanTabs());
+    ok(q('.tab.active').title === 'test/test.scm' && ta().selectionStart === 10 && ta().selectionEnd === 14 && ta().value.length > 100,
+       'the same one is in front, with its selection');
+    ok(/Recovered 1 unsaved document from the last session/.test(q('#recoverybar').textContent), 'the bar counts only unsaved work');
+    await sleep(900);
+    const next = (await api('recovery')).data;
+    ok(next.map(t => t.title).join() === session.map(t => t.title).join(), 'and all are remembered again');
+    await restartWith([{ window: 'A', open: true, front: true, title: 'VERSION', path: 'VERSION' },
+                       { window: 'A', open: true, title: 'gone.txt', path: 'test/gone.txt' },
+                       { window: 'B', open: true, title: 'VERSION', path: 'VERSION' },
+                       { window: 'B', open: true, title: 'latin1.txt', path: 'test/latin1.txt' }]);
+    ok(cleanTabs() === 'VERSION,latin1.txt' && q('#recoverybar').hidden && /Could not reopen test\/gone.txt/.test(q('#popup').textContent),
+       'files of several windows open once, and it tells which are gone: ' + cleanTabs());
+    let closedIt = 0;
+    w.close = () => { closedIt++; };
+    ctrl('q');
+    await sleep(300);
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    await sleep(900);
+    ok(closedIt === 1 && !dialogs() && !(await api('recovery')).data, 'after File > Exit nothing comes back');
+    await openReal('test/test.scm');
+    await sleep(900);
+    ok(((await api('recovery')).data || []).length === 3, 'if the window stays open after all, it goes on remembering');
+    await start();
 
     // --- unsaved work of several windows ---
     const left = (window, title, path, text, changed) =>

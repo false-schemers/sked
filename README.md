@@ -45,6 +45,10 @@ Sked is a portable text editor prototype:
   in one window. A bar above the text tells how much was recovered, the tooltip
   of a tab where it comes from. Different versions of the same file get numbers,
   and saving one of them asks first.
+- **Files of the last session**: if Sked ended by the close button of its window,
+  a crash or a reboot, the files that were open come back as well, in the same
+  order and at the same place in the text. **File → Exit** ends the session: the
+  next start is empty.
 - **File → Save All** saves every document with unsaved changes and asks for a
   file name where there is none yet.
 - **Move Tab to Separate Window** (right-click a tab) opens another Sked window
@@ -434,7 +438,7 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 ## Known prototype limits (honest list)
 
 - Coloring disables itself above 1 MB.
-- No drag-a-tab-to-reorder, no session restore.
+- No drag-a-tab-to-reorder.
 - Bracket highlighting is invisible in Plain Text mode (the highlight layer
   is off there); the matching and Ctrl+Shift+] still work.
 - In files above 1 MB with word wrap on, the find bar counts and selects

@@ -523,6 +523,7 @@
   }
 
   function activateTab(tab) {
+    if (activeTab !== tab) scheduleRecoverySync(); // it also knows the open files
     activeTab = tab;
     for (var i = 0; i < tabs.length; i++) {
       tabs[i].el.classList.toggle('active', tabs[i] === tab);
@@ -1994,7 +1995,8 @@
       }
     }
     // Nothing unsaved remains: the recovery store empties. Wait for it, or
-    // discarded buffers could come back on the next launch.
+    // discarded buffers and the open files could come back on the next launch.
+    recovery.ended = true;
     await Promise.race([recoverySyncNow(), new Promise(function (r) { setTimeout(r, 2000); })]);
     exiting = true;    // static mode: skip the browser's Leave-site guard
     window.close();
@@ -4035,10 +4037,16 @@
      so starting several Sked editors never duplicates a running one's
      unsaved buffers.
      If several windows were closed, the unsaved buffers of all of them come
-     back in one window. Each buffer carries the id of its window. */
+     back in one window. Each buffer carries the id of its window.
+     The store also lists the open files without changes ({ open: true }), but
+     not their text: they are opened again, unless the session was ended by
+     File > Exit, which empties the store. */
 
   var windowId = Date.now().toString(36) + Math.random().toString(36).slice(2);
-  var recovery = { docs: 0, windows: [], hidden: false }; // restored so far
+  var recovery = { docs: 0, windows: [], hidden: false, // restored so far
+                   ended: false,     // by File > Exit: nothing is to come back
+                   claiming: false }; // what was claimed is not in tabs yet
+  var REOPEN_WAIT_MS = 4000; // for one file, which may be on a drive that is gone
   var RECOVERY_DELAY_MS = 600;
   var recoveryTimer = null;
 
@@ -4048,11 +4056,16 @@
 
   function buildRecoveryData() {
     var out = [];
+    if (recovery.ended) return out;
     for (var i = 0; i < tabs.length; i++) {
       var t = tabs[i];
-      if (!t.dirty) continue;
+      if (!t.dirty) {
+        if (t.path) out.push({ window: windowId, open: true, front: t === activeTab, title: t.title, path: t.path,
+                               grammarOverride: t.grammarOverride, view: packView(t) });
+        continue;
+      }
       var undo = packUndo(t, PACK_RECOVERY);
-      out.push({ window: windowId, changed: t.changed, title: t.title, path: t.path, text: t.textarea.value,
+      out.push({ window: windowId, front: t === activeTab, changed: t.changed, title: t.title, path: t.path, text: t.textarea.value,
                  encoding: t.encoding, eol: t.eol, bom: t.bom, mixedEol: t.mixedEol,
                  grammarOverride: t.grammarOverride, stamp: t.stamp,
                  undo: undo, saved: packSaved(t, undo), view: packView(t) });
@@ -4062,13 +4075,14 @@
 
   function recoverySyncNow() {
     if (recoveryTimer) { clearTimeout(recoveryTimer); recoveryTimer = null; }
-    if (!hasRecoveryStore()) return Promise.resolve();
+    if (!hasRecoveryStore() || recovery.claiming) return Promise.resolve();
     var data = buildRecoveryData();
     return Bridge.recoveryStore(data.length ? JSON.stringify(data) : '');
   }
 
   function scheduleRecoverySync() {
     if (!hasRecoveryStore()) return;
+    recovery.ended = false; // still in use: a browser may refuse to close the window
     if (recoveryTimer) clearTimeout(recoveryTimer);
     recoveryTimer = setTimeout(recoverySyncNow, RECOVERY_DELAY_MS);
   }
@@ -4119,26 +4133,59 @@
       if (rec.restored) {
         setMessage('Restored ' + rec.restored + ' more unsaved document(s)');
         checkDisk();
+      } else if (rec.reopened) {
+        setMessage('Reopened ' + rec.reopened + ' more file(s) of the last session');
       }
       if (!rec.skipped) return;
     }
   }
 
   async function restoreFromRecovery() {
-    var claim = await Bridge.recoveryClaim();
-    var out = { restored: 0, skipped: 0, kept: 0 };
+    recovery.claiming = true;
+    try {
+      var claim = await Bridge.recoveryClaim();
+      // the files are read first, so that all tabs appear at once and in order
+      await Promise.all((claim && claim.tabs || []).map(async function (d) {
+        if (!d.open || d.window === windowId || findTabByPath(d.path)) return;
+        d.file = await Promise.race([Bridge.openByPath(d.path),
+                                     new Promise(function (r) { setTimeout(r, REOPEN_WAIT_MS, null); })]);
+      }));
+    } finally {
+      recovery.claiming = false;
+    }
+    return restoreTabs(claim);
+  }
+
+  // A file that was open without changes. Returns its tab.
+  function reopenFile(d) {
+    var dec = decodeBytes(d.file.bytes);
+    var tab = createTab({ title: d.file.name, path: d.file.path, text: dec.text, encoding: dec.encoding, eol: dec.eol,
+                          bom: dec.bom, mixedEol: dec.mixedEol, stamp: d.file.stamp, grammarOverride: d.grammarOverride || null });
+    try { restoreView(tab, d.view); } catch (e) { /* only the caret */ }
+    return tab;
+  }
+
+  function restoreTabs(claim) {
+    var out = { restored: 0, reopened: 0, skipped: 0, kept: 0 };
     if (!claim) return out;
     out.skipped = claim.skipped || 0;
     out.kept = claim.kept || 0;
     // (a later claim returns the buffers of this window, too)
     var data = (claim.tabs || []).filter(function (d) { return d.window !== windowId; });
     if (!data.length) return out;
-    var front = activeTab;
+    var front = activeTab, wasFront = null, missing = [];
     data.forEach(function (d) {
-      if (recovery.windows.indexOf(d.window) === -1) recovery.windows.push(d.window);
+      if (!d.open && recovery.windows.indexOf(d.window) === -1) recovery.windows.push(d.window);
     });
     for (var i = 0; i < data.length; i++) {
       var d = data[i];
+      if (d.open) {
+        var same = findTabByPath(d.path);
+        if (!same && d.file) { same = reopenFile(d); out.reopened++; }
+        if (!same) missing.push(d.path);
+        else if (d.front) wasFront = same;
+        continue;
+      }
       if (isOpenAlready(d)) continue;
       var clean = tabs.filter(function (t) { return !t.dirty && !t.recovered && d.path && t.path && samePath(t.path, d.path); })[0];
       var tab = createTab({ title: freeTitle(d), changed: d.changed, path: d.path || null, text: d.text || '',
@@ -4151,9 +4198,11 @@
       out.restored++;
       if (clean) { // the unsaved text takes the place of what is on disk
         if (clean === front) front = tab;
+        if (clean === wasFront) wasFront = tab;
         removeTab(clean);
         activateTab(tab);
       }
+      if (d.front) wasFront = tab;
       rehighlight(tab, true);
       try {
         unpackSaved(tab, d.saved, unpackUndo(tab, d.undo));
@@ -4162,7 +4211,8 @@
     }
     recovery.docs += out.restored;
     if (out.restored) recovery.hidden = false;
-    if (front) activateTab(front); // later on: do not disturb
+    if (front || wasFront) activateTab(front || wasFront); // later on: do not disturb
+    if (missing.length) tell('Could not reopen ' + missing.join(', '));
     renderTabBar();
     updateTitle();
     // This instance is the buffers' owner now: mirror them into its own
@@ -4838,7 +4888,7 @@
     // Unsaved work comes back first, whether or not files were given on the
     // command line; those open after it and end up in front. A window opened
     // for a tab of another one shows only this tab.
-    var rec = { restored: 0, skipped: 0, kept: 0 };
+    var rec = { restored: 0, reopened: 0, skipped: 0, kept: 0 };
     var moved = await Bridge.movedClaim();
     if (moved === undefined) rec = await restoreFromRecovery();
     else if (!await takeMovedTab(moved)) { exiting = true; window.close(); }
@@ -4864,8 +4914,10 @@
                (configFilePath ? ' — ' + configFilePath : ''));
     if (restored) {
       setMessage('Restored ' + restored + ' unsaved buffer(s) from the previous session — not yet saved');
+    } else if (rec.reopened) {
+      setMessage('Reopened ' + rec.reopened + ' file(s) of the last session');
     } else if (skippedLive) {
-      setMessage('Unsaved work of ' + skippedLive + ' other Sked window(s) stays there');
+      setMessage('The documents of ' + skippedLive + ' other Sked window(s) stay there');
     }
     if (notes) setMessage(notes);
     if (rec.kept) {
