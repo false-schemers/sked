@@ -1,0 +1,49 @@
+/* nord-dark.css — the colors of Nord (https://www.nordtheme.com, MIT license),
+ * used as in its theme for VS Code. Order matters: more specific rules come later. */
+
+/* The window. A theme with "dark" in its name starts from the dark window in
+ * ui/style.css and changes what it wants. */
+body.dark {
+  --ui-bg: #2e3440; --ui-border: #4c566a; --ui-text: #d8dee9; --ui-active: #3b4252;
+  --ui-menu: #3b4252; --ui-hover: #434c5e; --ui-tab: #2e3440; --ui-tab-hover: #434c5e;
+  --ui-accent: #5e81ac;
+  --gutter-bg: #2e3440; --gutter-text: #6c7a96; --gutter-border: #3b4252;
+}
+body.dark .bracket-match { background: #434c5e; outline-color: #88c0d0; }
+body.dark .bracket-unmatched { background: #6b3f4a; outline-color: #bf616a; }
+body.dark .preview-sync.on { border-color: #88c0d0; color: #88c0d0; }
+/* The preview of Markdown */
+html.dark { background: #2e3440; color: #d8dee9; --line: #4c566a; --soft: #3b4252; --link: #88c0d0; }
+
+.editor-surface {
+  background: #2e3440;
+  color: #d8dee9;
+  caret-color: #d8dee9;
+}
+.tok-comment { color: #616e88; }
+.tok-keyword { color: #81a1c1; }
+.tok-keyword-control-directive { color: #5e81ac; }
+.tok-constant { color: #81a1c1; }
+.tok-constant-language-quoted, .tok-constant-other { color: #8fbcbb; }
+.tok-constant-numeric { color: #b48ead; }
+.tok-constant-character { color: #ebcb8b; }
+.tok-string { color: #a3be8c; }
+.tok-string-regexp { color: #ebcb8b; }
+.tok-constant-character-escape { color: #ebcb8b; }
+.tok-variable { color: #d8dee9; }
+.tok-variable-other-attribute { color: #8fbcbb; }
+.tok-support-function-newdef { color: #88c0d0; font-weight: bold; }
+.tok-punctuation { color: #eceff4; }
+
+/* Documents (Markdown). Bold and italic letters are as wide as others */
+.tok-markup-heading { color: #88c0d0; font-weight: bold; }
+.tok-markup-heading-rule { font-weight: normal; }
+.tok-markup-bold { font-weight: bold; }
+.tok-markup-italic, .tok-markup-bold-italic { font-style: italic; }
+.tok-markup-strikethrough { text-decoration: line-through; }
+.tok-markup-raw { color: #8fbcbb; }
+.tok-markup-link { color: #88c0d0; }
+.tok-markup-list { color: #81a1c1; }
+.tok-markup-quote { color: #8fbcbb; }
+
+.tok-invalid { color: #eceff4; background: #bf616a; }

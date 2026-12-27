@@ -25,7 +25,8 @@
   var activeTab = null;
   var untitledCounter = 0;
   var settings = {
-    theme: 'scheme-light.css',
+    theme: 'sked-light.css',
+    editorFont: 'auto', // see applyFont()
     fontSize: 14,
     wordWrap: false,
     lineNumbers: true,
@@ -127,6 +128,7 @@
       return undefined;
     }
     if (key === 'theme') return String(raw);
+    if (key === 'editorFont') return String(raw).replace(/["'\\]/g, '').trim() || 'auto';
     return undefined;
   }
 
@@ -366,9 +368,15 @@
       }
     }
     var tfiles = await Bridge.listDir('themes');
-    themeNames = tfiles.filter(function (f) { return /\.css$/i.test(f); });
-    if (themeNames.indexOf(settings.theme) === -1 && themeNames.length) {
-      settings.theme = themeNames[0];
+    themeNames = tfiles.filter(function (f) { return /\.css$/i.test(f); }).sort();
+    var has = function (name) { return themeNames.indexOf(name) !== -1; };
+    if (!has(settings.theme) && themeNames.length) {
+      // up to version 1.1.6 the names were scheme-light and scheme-dark
+      var renamed = settings.theme.replace(/^scheme-/, 'sked-');
+      if (has(renamed)) {
+        settings.theme = renamed;
+        Bridge.setSetting('theme', renamed);
+      } else settings.theme = has('sked-light.css') ? 'sked-light.css' : themeNames[0];
     }
   }
 
@@ -388,7 +396,7 @@
   function applyTheme() {
     var dark = /dark/i.test(settings.theme);
     document.getElementById('theme-link').href = rootUrl('themes/' + settings.theme);
-    document.getElementById('print-theme-link').href = rootUrl('themes/' + (dark ? 'scheme-light.css' : settings.theme));
+    document.getElementById('print-theme-link').href = rootUrl('themes/' + (dark ? 'sked-light.css' : settings.theme));
     document.body.classList.toggle('dark', dark);
     document.body.classList.toggle('show-margin', settings.showRightMargin);
     document.documentElement.style.setProperty('--right-margin', settings.rightMargin);
@@ -2359,6 +2367,37 @@
     tab.pre.style.paddingRight = tab.marks.style.paddingRight = (8 + sbw) + 'px';
   }
 
+  // Why a font cannot be used, or ''. The text is drawn beneath a text field
+  // with invisible text, so every character, bold or not, must be as wide as
+  // the others.
+  function fontProblem(name) {
+    var ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return '';
+    var width = function (text, style, other) {
+      ctx.font = style + ' 100px "' + name + '", ' + other;
+      return ctx.measureText(text).width;
+    };
+    // a missing font leaves the text to the other one
+    if (width('mmiiWW00', '', 'serif') !== width('mmiiWW00', '', 'monospace')) return 'is not available';
+    var one = width('0', '', 'serif');
+    var same = ['', 'bold', 'italic', 'italic bold'].every(function (style) {
+      return ['i', 'm', 'W', '.'].every(function (c) { return Math.abs(width(c, style, 'serif') - one) < 0.5; });
+    });
+    return same ? '' : 'has characters of different widths';
+  }
+
+  // The setting editorFont: 'auto' is --auto-font in style.css, which also
+  // stands in for a font that cannot be used, and for characters it lacks.
+  function applyFont() {
+    var name = settings.editorFont;
+    if (name === applyFont.last) return;
+    applyFont.last = name;
+    var root = document.documentElement.style, problem = /^auto$/i.test(name) ? '' : fontProblem(name);
+    if (problem || /^auto$/i.test(name)) root.removeProperty('--editor-font');
+    else root.setProperty('--editor-font', '"' + name + '", var(--auto-font)');
+    if (problem) tell('The font ' + name + ' ' + problem + '; Sked uses its own', 6000);
+  }
+
   function applyFontSize() {
     document.documentElement.style.setProperty('--editor-font-size', settings.fontSize + 'px');
     // Integer line height keeps the textarea, the highlight layer and the
@@ -2410,6 +2449,7 @@
   }
 
   function applySettings() {
+    applyFont();
     applyFontSize();
     document.documentElement.style.setProperty('--tab-size', settings.tabSize);
     document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
@@ -3165,7 +3205,7 @@
   function themeCss() {
     try {
       return Array.from(document.getElementById('theme-link').sheet.cssRules).map(function (r) { return r.cssText; })
-        .filter(function (css) { return css.indexOf('.tok-') === 0; }).join('\n');
+        .filter(function (css) { return /^(\.tok-|html\.dark)/.test(css); }).join('\n');
     } catch (e) { return ''; }
   }
 
@@ -6074,7 +6114,7 @@
       case 'about':
         skedDialog({ kind: 'alert', logo: true, message:
                   'Sked' + (appVersion ? ' ' + appVersion : '') +
-                  ' — a simple tabbed editor with syntax coloring.\n\n' +
+                  ' — a simple editor with syntax coloring.\n\n' +
                   'C99 + WebUI shell, zero-dependency JS frontend.\n' +
                   'Grammars are data-only JSON files in grammars/.\n' +
                   'Running mode: ' + Bridge.mode() +

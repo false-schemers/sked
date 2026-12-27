@@ -42,9 +42,9 @@ int main(void) {
        config_recent_get(-1) == NULL, "fresh recent list is empty, get is range-safe");
 
     /* settings basics */
-    config_set("theme", "scheme-dark.css");
+    config_set("theme", "sked-dark.css");
     config_set("fontSize", "16");
-    ok(config_get("theme") && strcmp(config_get("theme"), "scheme-dark.css") == 0,
+    ok(config_get("theme") && strcmp(config_get("theme"), "sked-dark.css") == 0,
        "set/get setting round-trips");
     ok(config_get("fontSize") && strcmp(config_get("fontSize"), "16") == 0,
        "second setting stored independently");
@@ -57,9 +57,9 @@ int main(void) {
     ok(1, "empty/NULL keys are ignored without crashing");
 
     /* file format: human-editable sections */
-    config_set("theme", "scheme-light.css");
+    config_set("theme", "sked-light.css");
     ok(file_contains(tmp, "[settings]"), "file has a [settings] section");
-    ok(file_contains(tmp, "theme = scheme-light.css"), "settings written as 'key = value'");
+    ok(file_contains(tmp, "theme = sked-light.css"), "settings written as 'key = value'");
     ok(file_contains(tmp, "[recent]"), "file has a [recent] section");
     ok(file_contains(tmp, "# Sked configuration file"), "file starts with a comment header");
 
@@ -92,7 +92,7 @@ int main(void) {
     config_set("indentSize", "4");
     ok(config_init(tmp) == 1, "re-init reports an existing file");
     ok(config_get("indentSize") && strcmp(config_get("indentSize"), "4") == 0 &&
-       config_get("theme") && strcmp(config_get("theme"), "scheme-light.css") == 0,
+       config_get("theme") && strcmp(config_get("theme"), "sked-light.css") == 0,
        "settings survive a reload");
     ok(config_recent_count() == 10 &&
        config_recent_get(0) && strcmp(config_recent_get(0), "/f/14.txt") == 0 &&
@@ -112,9 +112,9 @@ int main(void) {
         FILE *f = fopen(tmp, "wb");
         fputs("# my own comment\r\n"
               "[settings]\r\n"
-              "  theme=scheme-dark.css  \r\n"
+              "  theme=sked-dark.css  \r\n"
               "customKey = custom Value With Spaces\r\n"
-              "theme = scheme-light.css\r\n"
+              "theme = sked-light.css\r\n"
               "[unknown-section]\r\n"
               "junk = ignored\r\n"
               "[recent]\r\n"
@@ -125,7 +125,7 @@ int main(void) {
         fclose(f);
     }
     config_init(tmp);
-    ok(config_get("theme") && strcmp(config_get("theme"), "scheme-light.css") == 0,
+    ok(config_get("theme") && strcmp(config_get("theme"), "sked-light.css") == 0,
        "hand-edited file: spaces around = tolerated, duplicate key, last wins");
     ok(config_get("customKey") && strcmp(config_get("customKey"), "custom Value With Spaces") == 0,
        "hand-edited file: unknown keys with spaces in the value kept");
@@ -149,7 +149,7 @@ int main(void) {
     }
     {
         char *j = config_settings_json();
-        ok(j && j[0] == '{' && strstr(j, "\"theme\":\"scheme-light.css\"") != NULL &&
+        ok(j && j[0] == '{' && strstr(j, "\"theme\":\"sked-light.css\"") != NULL &&
            strstr(j, "\"wordWrap\":\"true\"") != NULL && j[strlen(j) - 1] == '}',
            "settings JSON is an object of strings");
         free(j);
@@ -346,11 +346,11 @@ int main(void) {
     /* inline comments after a value, as in the README example */
     {
         FILE *f = fopen(tmp, "wb");
-        fputs("[settings]\ntheme = scheme-dark.css   # any stylesheet\nwordWrap = true\t# true | false\n"
+        fputs("[settings]\ntheme = sked-dark.css   # any stylesheet\nwordWrap = true\t# true | false\n"
               "empty = # nothing\nhash = a#b\n", f);
         fclose(f);
         config_init(tmp);
-        ok(config_get("theme") && strcmp(config_get("theme"), "scheme-dark.css") == 0 &&
+        ok(config_get("theme") && strcmp(config_get("theme"), "sked-dark.css") == 0 &&
            config_get("wordWrap") && strcmp(config_get("wordWrap"), "true") == 0,
            "inline # comments are not part of a setting's value");
         ok(config_get("empty") && !*config_get("empty") &&

@@ -129,10 +129,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   themeMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
   const themeItems = [...themeMenu.querySelectorAll('.menu-dropdown button')];
-  ok(themeItems.length === 2, 'two themes listed (' + themeItems.map(b => b.textContent).join(', ') + ')');
-  themeItems.find(b => /dark/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
+  ok(themeItems.length === 4, 'four themes listed (' + themeItems.map(b => b.textContent).join(', ') + ')');
+  themeItems.find(b => /sked-dark/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
-  ok(q('#theme-link').href.indexOf('scheme-dark.css') !== -1, 'dark theme stylesheet applied');
+  ok(q('#theme-link').href.indexOf('sked-dark.css') !== -1, 'dark theme stylesheet applied');
   ok(doc.body.classList.contains('dark'), 'dark chrome class applied');
 
   // --- find & replace ---
@@ -656,24 +656,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ok(await window.Bridge.setSetting('theme', 'th\\u00e8me.css') === true, 'non-ASCII setting accepted');
     const cfgNa = await window.Bridge.getConfig();
     ok(cfgNa && cfgNa.settings.theme === 'th\\u00e8me.css', 'non-ASCII setting round-trips through the backend');
-    await window.Bridge.setSetting('theme', 'scheme-dark.css'); // the page itself is in dark mode here
+    await window.Bridge.setSetting('theme', 'sked-dark.css'); // the page itself is in dark mode here
   }
 
   // --- settings persisted through the backend config (dev server) ---
   let cfg = await (await api('api/config')).json();
   ok(cfg.ok && typeof cfg.settings === 'object', 'config endpoint answers with ok + settings object');
   const curFont = doc.documentElement.style.getPropertyValue('--editor-font-size');
-  ok(cfg.settings.theme === 'scheme-dark.css' && curFont === cfg.settings.fontSize + 'px' && 'indentSize' in cfg.settings,
+  ok(cfg.settings.theme === 'sked-dark.css' && curFont === cfg.settings.fontSize + 'px' && 'indentSize' in cfg.settings,
      'settings changed via the UI are mirrored in the backend config (' + JSON.stringify(cfg.settings) + ')');
   ok(typeof cfg.path === 'string' && cfg.path.length > 0, 'config reports its location (' + cfg.path + ')');
   // changing the theme through the menu persists it
   themeMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
-  const darkBtn = [...themeMenu.querySelectorAll('.menu-dropdown button')].find(b => /dark/.test(b.textContent));
+  const darkBtn = [...themeMenu.querySelectorAll('.menu-dropdown button')].find(b => /sked-dark/.test(b.textContent));
   darkBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(150);
   cfg = await (await api('api/config')).json();
-  ok(cfg.settings.theme === 'scheme-dark.css', 'theme change persisted through the backend');
+  ok(cfg.settings.theme === 'sked-dark.css', 'theme change persisted through the backend');
   const lightBtn = (await (async () => {
     themeMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
     await sleep(20);
@@ -707,7 +707,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(30);
   ok(!!q('.sked-dialog'), 'About opens the in-page dialog');
   ok(q('.sked-dialog-title').textContent === 'Sked', 'About dialog is titled Sked');
-  ok(q('.sked-dialog-body').textContent.indexOf('simple tabbed editor') !== -1, 'About text shown in the body');
+  ok(q('.sked-dialog-body').textContent.indexOf('a simple editor') !== -1, 'About text shown in the body');
   ok(!q('.sked-dialog-input'), 'About dialog has no input, only buttons');
   q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(30);

@@ -328,6 +328,19 @@
        'the Format, Language and Theme menus are in the status bar only');
     key(ta(), 'Escape');
     ok(!q('.menu.open'), 'Escape closes a menu');
+    const themesSeen = [], themeBefore = q('#theme-link').href.replace(/.*\//, '');
+    for (const name of ['nord-dark', 'sked-dark', 'vscode-light', 'sked-light']) {
+      const loaded = new Promise(r => q('#theme-link').addEventListener('load', r, { once: true }));
+      await pick('theme', 'theme:' + name + '.css');
+      await Promise.race([loaded, sleep(3000)]);
+      const paper = w.getComputedStyle(q('.editor-surface.active')).backgroundColor, light = paper === 'rgb(255, 255, 255)';
+      const printed = q('#print-theme-link').href.replace(/.*\//, '');
+      ok(light === /light/.test(name) && d.body.classList.contains('dark') === !light && /light/.test(printed),
+         'the theme ' + name + ' colors the text, and is printed in light colors');
+      themesSeen.push(paper + w.getComputedStyle(q('#menubar')).backgroundColor);
+    }
+    ok(new Set(themesSeen).size === 4, 'each theme has a window of its own');
+    await pick('theme', 'theme:' + themeBefore);
     await pick('indent', 'indent:1');
     type('a\nb');
     ta().setSelectionRange(0, 3);
@@ -385,6 +398,27 @@
     d = w.document;
     newTab('x');
     ok(q('#st-tabs').textContent === 'Tabs: 4' && (/^4,4,4,4$/.test(tabStops()) || !w.document.body.offsetWidth), 'and are there again after a restart');
+    // --- editorFont in the config file ---
+    const withFont = async name => {
+      await w.Bridge.setSetting('editorFont', name);
+      await sleep(100);
+      w = await env.launch();
+      d = w.document;
+      const note = q('#popup').hidden ? '' : q('#popup').textContent; // a key press closes it
+      newTab('x');
+      return { family: w.getComputedStyle(ta()).fontFamily, note: note };
+    };
+    const autoFont = w.getComputedStyle(ta()).fontFamily;
+    const courier = await withFont('Courier New');
+    ok(/^"?Courier New"?, Consolas/.test(courier.family) && !courier.note || /not available/.test(courier.note) || !d.body.offsetWidth,
+       'editorFont sets the font of the text (' + courier.family + ')');
+    const noFont = await withFont('No Such Font');
+    ok(noFont.family === autoFont && /No Such Font is not available/.test(noFont.note) || !d.body.offsetWidth, 'a missing font: the usual one, and a message');
+    const wideFont = await withFont('Arial');
+    ok(wideFont.family === autoFont && /Arial (has|is not)/.test(wideFont.note) || !d.body.offsetWidth, 'so with a font whose characters have different widths');
+    ok((await api('config')).settings.editorFont === 'Arial', 'the setting itself stays as written');
+    const usualFont = await withFont('auto');
+    ok(usualFont.family === autoFont && !usualFont.note, 'auto is the usual font');
     // converting between spaces and tabs: tab stops are every 4 columns here
     const convert = async (text, a, b, cmd) => {
       type(text);

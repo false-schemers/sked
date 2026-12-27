@@ -88,6 +88,8 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] View > Open in Browser: the saved HTML file as it really is
 - [x] Edit > Insert Character (Alt+V): dashes, quotes, math signs and others, by key or mouse;
   characters, pairs and their keys are set in the config file
+- [x] More themes: Nord (dark) and Light 2026 of VS Code; a theme can color the whole window
+- [x] The editor font can be set in the config file (`editorFont`)
 - [x] Config files of older versions get the sections they do not have yet, with the default lines
 - [x] Undo and redo put the caret where the change was and bring it into view
 

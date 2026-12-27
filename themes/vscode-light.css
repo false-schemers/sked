@@ -1,0 +1,42 @@
+/* vscode-light.css — the colors of Light 2026, the default light theme of
+ * Visual Studio Code (MIT license). Order matters: more specific rules come later. */
+
+/* The window: see ui/style.css for the default colors */
+body {
+  --ui-bg: #fafafd; --ui-border: #e4e5e6; --ui-text: #202020; --ui-active: #ffffff;
+  --ui-menu: #fafafd; --ui-hover: #eaeaea; --ui-tab: #f0f0f3; --ui-tab-hover: #e4e5e6;
+  --ui-accent: #0069cc;
+  --gutter-bg: #ffffff; --gutter-text: #606060; --gutter-border: #f0f1f2;
+}
+
+.editor-surface {
+  background: #ffffff;
+  color: #202020;
+  caret-color: #202020;
+}
+.tok-comment { color: #6e7781; }
+.tok-keyword { color: #cf222e; }
+.tok-keyword-other-tag { color: #116329; }
+.tok-constant { color: #0550ae; }
+.tok-constant-character { color: #cf222e; }
+.tok-string { color: #0a3069; }
+.tok-constant-character-escape { color: #cf222e; }
+.tok-string-regexp .tok-constant-character-escape { color: #116329; font-weight: bold; }
+.tok-variable { color: #1f2328; }
+.tok-variable-other-attribute { color: #0550ae; }
+.tok-support-function-newdef { color: #8250df; font-weight: bold; }
+.tok-punctuation { color: #1f2328; }
+.tok-punctuation-definition-string { color: #0a3069; }
+
+/* Documents (Markdown). Bold and italic letters are as wide as others */
+.tok-markup-heading { color: #0550ae; font-weight: bold; }
+.tok-markup-heading-rule { font-weight: normal; }
+.tok-markup-bold { font-weight: bold; }
+.tok-markup-italic, .tok-markup-bold-italic { font-style: italic; }
+.tok-markup-strikethrough { text-decoration: line-through; }
+.tok-markup-raw { color: #0550ae; }
+.tok-markup-link { color: #0a3069; }
+.tok-markup-list { color: #953800; }
+.tok-markup-quote { color: #116329; }
+
+.tok-invalid { color: #82071e; background: #ffebe9; }

@@ -4,9 +4,14 @@
   --ui-border: #c9c9c9;
   --ui-text: #222;
   --ui-active: #ffffff;
+  --ui-menu: #fafafa;
+  --ui-hover: #d8d8d8;
+  --ui-tab: #e4e4e4;
+  --ui-tab-hover: #d0d0d0;
   --ui-accent: #0078d7;
   --ui-font: "Segoe UI", Tahoma, Arial, sans-serif;
-  --editor-font: Consolas, "Courier New", monospace;
+  --auto-font: Consolas, "Courier New", monospace;
+  --editor-font: var(--auto-font); /* see applyFont() in app.js */
   --editor-font-size: 14px;
   /* Line height MUST be an integer pixel value and identical on the gutter,
      the highlight layer and the textarea: fractional values (e.g. 1.35 x 14px
@@ -16,6 +21,7 @@
   --editor-line-height: 19px;
   --gutter-bg: #f7f7f7;
   --gutter-text: #999;
+  --gutter-border: #e5e5e5;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -45,10 +51,10 @@ body {
   border: 0; background: transparent; padding: 4px 10px;
   font: inherit; color: inherit; cursor: pointer;
 }
-.menu > button:hover, .menu.open > button { background: #d8d8d8; }
+.menu > button:hover, .menu.open > button { background: var(--ui-hover); }
 .menu-dropdown {
   display: none; position: absolute; top: 100%; left: 0; z-index: 50;
-  background: #fafafa; border: 1px solid var(--ui-border);
+  background: var(--ui-menu); border: 1px solid var(--ui-border);
   box-shadow: 2px 2px 6px rgba(0,0,0,.2); min-width: 180px; padding: 2px;
 }
 .menu.open .menu-dropdown { display: block; }
@@ -56,10 +62,9 @@ body {
 /* --- Edit > Insert Character --- */
 #characters {
   position: fixed; z-index: 100; padding: 6px; max-width: 100vw; max-height: 100vh; overflow: auto;
-  background: #fafafa; color: var(--ui-text); border: 1px solid var(--ui-border); box-shadow: 2px 2px 6px rgba(0,0,0,.25);
+  background: var(--ui-menu); color: var(--ui-text); border: 1px solid var(--ui-border); box-shadow: 2px 2px 6px rgba(0,0,0,.25);
   user-select: none;
 }
-body.dark #characters { background: #333; }
 #characters .row { display: flex; flex-wrap: wrap; }
 #characters button {
   display: flex; flex-direction: column; align-items: center; justify-content: space-between;
@@ -105,11 +110,13 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 
 /* New File and Open Recent submenus (inside the File dropdown) */
 #recent-host, #new-host { position: relative; }
-#recent-btn .shortcut, #new-btn .shortcut { color: #888; }
-#recent-btn:hover .shortcut, #new-btn:hover .shortcut { color: #eee; }
+.submenu-arrow {
+  flex: none; align-self: center;
+  fill: currentColor; stroke: currentColor; stroke-width: 1; stroke-linejoin: round;
+}
 .menu-submenu {
   display: none; position: absolute; top: -3px; left: 100%; z-index: 60;
-  background: #fafafa; border: 1px solid var(--ui-border);
+  background: var(--ui-menu); border: 1px solid var(--ui-border);
   box-shadow: 2px 2px 6px rgba(0,0,0,.2); min-width: 200px; max-width: 480px; padding: 2px;
 }
 #recent-host:hover .menu-submenu, #recent-host.open .menu-submenu,
@@ -202,7 +209,7 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   display: flex; align-items: center; gap: 6px;
   border: 1px solid var(--ui-border); border-bottom: 0;
   border-radius: 4px 4px 0 0; padding: 3px 8px;
-  background: #e4e4e4; cursor: pointer; max-width: 220px;
+  background: var(--ui-tab); cursor: pointer; max-width: 220px;
   white-space: nowrap;
 }
 .tab.active { background: var(--ui-active); }
@@ -212,12 +219,12 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   border: 0; background: transparent; cursor: pointer; font: inherit;
   padding: 0 2px; border-radius: 3px; color: #666;
 }
-.tab .close:hover { background: #d0d0d0; color: #000; }
+.tab .close:hover { background: var(--ui-tab-hover); color: #000; }
 #newtab {
-  border: 1px solid var(--ui-border); background: #e4e4e4; cursor: pointer;
+  border: 1px solid var(--ui-border); background: var(--ui-tab); cursor: pointer;
   border-radius: 4px 4px 0 0; padding: 2px 9px; font: inherit;
 }
-#newtab:hover { background: #d0d0d0; }
+#newtab:hover { background: var(--ui-tab-hover); }
 
 /* --- find/replace bar --- */
 #recoverybar {
@@ -306,7 +313,7 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
   font-family: var(--editor-font); font-size: var(--editor-font-size);
   line-height: var(--editor-line-height);
   font-variant-ligatures: none; font-kerning: none;
-  user-select: none; border-right: 1px solid #e5e5e5;
+  user-select: none; border-right: 1px solid var(--gutter-border);
   white-space: pre;
 }
 .gutter .gl { overflow: hidden; }
@@ -458,7 +465,7 @@ body.dark .code-wrap.plain textarea::selection { background: #264f78; color: #ff
 .ref-numbers {
   position: sticky; left: 0; z-index: 1; flex: 0 0 auto; box-sizing: content-box;
   padding: 4px 6px 4px 10px; text-align: right; cursor: default; user-select: none;
-  background: var(--gutter-bg); color: var(--gutter-text); border-right: 1px solid #e5e5e5;
+  background: var(--gutter-bg); color: var(--gutter-text); border-right: 1px solid var(--gutter-border);
 }
 .ref-numbers.hidden { display: none; }
 .ref-lines { position: relative; flex: 1 0 auto; padding: 4px 8px; }
@@ -522,7 +529,7 @@ body.dark .preview-sync.on { border-color: #4da3ff; color: #4da3ff; }
   font: inherit; color: inherit; cursor: pointer; white-space: nowrap;
 }
 #statusbar > button:hover, #statusbar .menu > button:hover,
-#statusbar .menu.open > button { background: #d8d8d8; }
+#statusbar .menu.open > button { background: var(--ui-hover); }
 #statusbar.no-tab .needs-tab { display: none; }
 /* menus open upwards, their right edges aligned with the indicator
    (placeStatusMenu() in app.js keeps them inside a narrow window) */
@@ -534,24 +541,18 @@ body.dark .preview-sync.on { border-color: #4da3ff; color: #4da3ff; }
 @media (max-width: 640px) { #statusbar [data-menu=tabs] { display: none; } }
 @media (max-width: 560px) { #statusbar [data-menu=indent], #statusbar [data-menu=eol] { display: none; } }
 
-/* --- dark theme adjustments for the chrome --- */
+/* --- dark theme adjustments for the chrome; the style sheet of a theme, which
+   is loaded after this one, can set these colors as well --- */
 body.dark {
   --ui-bg: #2d2d2d; --ui-border: #555; --ui-text: #ddd;
-  --ui-active: #1e1e1e; --gutter-bg: #252525; --gutter-text: #858585;
+  --ui-active: #1e1e1e; --ui-menu: #333; --ui-hover: #444; --ui-tab: #3a3a3a; --ui-tab-hover: #4a4a4a;
+  --gutter-bg: #252525; --gutter-text: #858585;
 }
-body.dark .menu > button:hover, body.dark .menu.open > button { background: #444; }
-body.dark #statusbar > button:hover, body.dark #statusbar .menu > button:hover,
-body.dark #statusbar .menu.open > button { background: #444; }
-body.dark .menu-dropdown { background: #333; }
-body.dark .menu-submenu { background: #333; }
-body.dark .menu-dropdown button .shortcut, body.dark #recent-btn .shortcut { color: #9a9a9a; }
+body.dark .menu-dropdown button .shortcut { color: #9a9a9a; }
 body.dark #welcome img { opacity: .15; }
-body.dark .tab { background: #3a3a3a; }
-body.dark .tab.active { background: #1e1e1e; }
 body.dark .tab .close { color: #aaa; }
 body.dark .tab .close:hover { background: #555; color: #fff; }
-body.dark #newtab { background: #3a3a3a; color: #ddd; }
-body.dark #newtab:hover { background: #4a4a4a; }
+body.dark #newtab { color: var(--ui-text); }
 body.dark .find-field.nomatch { background: #5a2a2a; border-color: #a55; }
 body.dark .marks mark { background: #6b4a1c; }
 body.dark .marks mark.current { background: #a86a12; }

@@ -68,7 +68,7 @@ Sked is a portable text editor prototype:
   The browser does not tell where they are, so saving asks for a file name.
 - **Print** (`Ctrl+P`, File menu) opens the print dialog of the browser, which can
   also make a PDF file. It prints the whole text as it is in the tab, in the
-  colors of the light theme, with line numbers if the editor shows them; long
+  colors of the theme, or of `sked-light` if the theme is dark, with line numbers if the editor shows them; long
   lines are wrapped. **Print Selection** (`Ctrl+Shift+P`) prints only the
   selected part, with its original line numbers. The file name and page numbers
   need a recent browser; in others turn on headers and footers in the dialog.
@@ -205,7 +205,7 @@ Sked is a portable text editor prototype:
   Images and styles are read from the folders beside the file. Those from the internet are left
   out until you click Load images. Scripts and forms do not work, and links only tell their
   address, except those within the page. Markdown looks similar to GitHub: tables, task lists,
-  alerts, footnotes, code in colors, in the light or dark theme. The font size of the editor
+  alerts, footnotes, code in colors, on a light or dark page as the theme is. The font size of the editor
   makes the preview larger or smaller, too.
 - **Open in Browser** (View menu) opens the saved HTML file in your default browser, scripts
   and all. A message reminds you of unsaved changes, which are not in it.
@@ -229,6 +229,11 @@ Sked is a portable text editor prototype:
   picture, never the text. A command in `[selection]` with the same
   shortcut takes precedence. Not shown with word wrap in files of more than a
   million characters, and only the first 20,000 signs around the visible part.
+- **Themes**: two light ones, `sked-light` and `vscode-light` (the colors of VS Code), and two dark
+  ones, `sked-dark` and `nord-dark` (the colors of Nord), in the Theme menu of the status bar.
+  More can be added, see [Adding a theme](#adding-a-theme).
+- **Editor font**: any installed font whose characters all have the same width, set as
+  `editorFont` in the config file, see [below](#configuration-file).
 - **Clickable status bar** (as in VS Code): `Ln, Col` opens Go to Line;
   the character count, language, font size, theme and gear icons open the
   Selection, Language, Format, Theme and View menus; `Spaces` sets the
@@ -357,7 +362,7 @@ Sked is a portable text editor prototype:
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). Reads converted TextMate grammars by TextMate's own rules. |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `grammars/LICENSES.md` | Sources and licenses of the grammars converted from TextMate grammars. |
-| `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
+| `themes/*.css` | The themes: scope→color stylesheets, which can also set the colors of the window (see `nord-dark.css`). `sked-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support), `nord-dark.css` has the colors of [Nord](https://www.nordtheme.com), `vscode-light.css` those of Light 2026, the default light theme of VS Code. See [Adding a theme](#adding-a-theme). |
 | `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `vendor/markdown-it/` | [markdown-it](https://github.com/markdown-it/markdown-it) 14.4.1 (MIT), unchanged. Loaded when a Markdown text is previewed for the first time. |
 | `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
@@ -432,7 +437,8 @@ replaced. Help → About shows the exact path.
 
 ```ini
 [settings]
-theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
+theme = sked-light.css     # any stylesheet in themes/: sked-dark.css, nord-dark.css, vscode-light.css, ...
+editorFont = auto          # editor font, e.g. Cascadia Mono (see below)
 fontSize = 14              # editor font size in pixels (8..40)
 indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
 autoIndent = true          # indent new lines of code
@@ -486,6 +492,12 @@ C:\Users\me\todo.txt
 In `[settings]` a `#` after a space starts a comment. In the other
 sections a comment needs a line of its own.
 
+`editorFont` is the name of an installed font, without quotes. `auto` is Consolas or, where that is
+missing, Courier New or the system's own monospaced font. The same font is used if the one named
+is not available, and for characters it does not have; a short message says so in the first case.
+All characters of the font must have the same width, or the cursor would not be where the text is:
+any other font counts as not available.
+
 In `[characters]` the key is one letter, digit or sign, but not `v`, which closes the
 panel, nor `#` or `;`, which start a comment. Capitals are the same as small letters; if a
 key is there twice, the last line counts. After the `=` comes the character, or two for a
@@ -497,6 +509,9 @@ If the file has no section `[selection]` or `[characters]`, for example because 
 an older version, Sked adds the section with its default lines when it starts. A section
 that is there is used as it is, even if it is empty. Versions before 1.1.6 do not know
 `[characters]` and remove it when they write the file.
+
+Before version 1.1.7 the themes `sked-light.css` and `sked-dark.css` were called
+`scheme-light.css` and `scheme-dark.css`; Sked changes the old names in the config file when it starts.
 
 If you upgraded from a version that kept the recent list in
 `sked-recent.txt` next to the executable, those paths are imported once
@@ -605,6 +620,21 @@ what it had to leave out: rules with `while` and grammars included from other fi
 is no good for very large grammars with recursive patterns, such as the one for C++.
 Sources and licenses of the grammars converted for Sked are in `grammars/LICENSES.md`.
 The tool is part of the source code, not of the packages.
+
+## Adding a theme
+
+Copy a stylesheet in `themes/` under another name, change its colors and restart Sked: it is in
+the Theme menu. (On plain static hosting add its name to `themes/index.json`.) If the name
+contains `dark`, the window is dark, too, and printing uses the colors of `sked-light`.
+
+- `.editor-surface` has the colors of the background, the plain text and the cursor.
+- `.tok-…` are the scopes of the grammars, as described above. Of rules that fit the same text
+  the later one counts, so put special ones, such as `.tok-keyword-control`, after general
+  ones, such as `.tok-keyword`.
+- The window has colors of its own: `--ui-bg`, `--ui-text`, `--ui-accent` and others at the
+  start of `ui/style.css`. A light theme sets them in `body` (see `vscode-light.css`), a dark
+  one in `body.dark` (see `nord-dark.css`).
+- `html.dark` in a dark theme has the colors of the Markdown preview.
 
 ## Tests
 
