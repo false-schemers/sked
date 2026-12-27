@@ -625,14 +625,15 @@ The tool is part of the source code, not of the packages.
 
 Copy a stylesheet in `themes/` under another name, change its colors and restart Sked: it is in
 the Theme menu. (On plain static hosting add its name to `themes/index.json`.) If the name
-contains `dark`, the window is dark, too, and printing uses the colors of `sked-light`.
+contains `dark`, the window with its scroll bars is dark, too, and printing uses the colors of
+`sked-light`.
 
 - `.editor-surface` has the colors of the background, the plain text and the cursor.
 - `.tok-…` are the scopes of the grammars, as described above. Of rules that fit the same text
   the later one counts, so put special ones, such as `.tok-keyword-control`, after general
   ones, such as `.tok-keyword`.
-- The window has colors of its own: `--ui-bg`, `--ui-text`, `--ui-accent` and others at the
-  start of `ui/style.css`. A light theme sets them in `body` (see `vscode-light.css`), a dark
+- The window has colors of its own: `--ui-bg`, `--ui-text`, `--ui-accent`, `--gutter-bg` (line
+  numbers) and others at the start of `ui/style.css`. A light theme sets them in `body` (see `vscode-light.css`), a dark
   one in `body.dark` (see `nord-dark.css`).
 - `html.dark` in a dark theme has the colors of the Markdown preview.
 

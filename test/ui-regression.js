@@ -337,6 +337,7 @@
       const printed = q('#print-theme-link').href.replace(/.*\//, '');
       ok(light === /light/.test(name) && d.body.classList.contains('dark') === !light && /light/.test(printed),
          'the theme ' + name + ' colors the text, and is printed in light colors');
+      ok(/dark/.test(w.getComputedStyle(ta()).colorScheme) === !light || !d.body.offsetWidth, 'so are its scroll bars (' + name + ')');
       themesSeen.push(paper + w.getComputedStyle(q('#menubar')).backgroundColor);
     }
     ok(new Set(themesSeen).size === 4, 'each theme has a window of its own');

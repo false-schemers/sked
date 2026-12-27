@@ -544,11 +544,13 @@ body.dark .preview-sync.on { border-color: #4da3ff; color: #4da3ff; }
 /* --- dark theme adjustments for the chrome; the style sheet of a theme, which
    is loaded after this one, can set these colors as well --- */
 body.dark {
+  color-scheme: dark; /* scroll bars */
   --ui-bg: #2d2d2d; --ui-border: #555; --ui-text: #ddd;
   --ui-active: #1e1e1e; --ui-menu: #333; --ui-hover: #444; --ui-tab: #3a3a3a; --ui-tab-hover: #4a4a4a;
-  --gutter-bg: #252525; --gutter-text: #858585;
+  --gutter-bg: #252525; --gutter-text: #858585; --gutter-border: #3c3c3c;
 }
 body.dark .menu-dropdown button .shortcut { color: #9a9a9a; }
+body.dark input::selection, body.dark .sked-dialog ::selection { background: #264f78; color: #fff; }
 body.dark #welcome img { opacity: .15; }
 body.dark .tab .close { color: #aaa; }
 body.dark .tab .close:hover { background: #555; color: #fff; }
