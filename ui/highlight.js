@@ -197,6 +197,18 @@
     return rules.filter(function (r, i) { return r && rules.indexOf(r) === i; });
   };
 
+  // Where in a line with the given tokens the brackets of the code are, which
+  // are those not in a string, comment, character or |symbol|.
+  var NO_CODE = /^(?:comment|string|constant\.character|variable\.other\.pipequoted|invalid)/;
+  function brackets(tokens) {
+    var found = [];
+    tokens.forEach(function (t) {
+      if (NO_CODE.test(t.scope)) return;
+      for (var i = 0; i < t.text.length; i++) if ('()[]{}'.indexOf(t.text.charAt(i)) !== -1) found.push(t.start + i);
+    });
+    return found;
+  }
+
   // What starts a comment that goes on to the end of the line: lineComment of
   // the grammar file, or else the plain characters before .* in a rule named
   // comment.line... '' if the language has no such comments.
@@ -503,6 +515,7 @@
   };
 
   var api = {
+    brackets: brackets,
     Grammar: Grammar,
     Registry: Registry,
     scopeClasses: scopeClasses,

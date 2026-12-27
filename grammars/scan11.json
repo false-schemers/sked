@@ -1,0 +1,325 @@
+{
+  "id": "scan11",
+  "name": "Scan-11",
+  "extensions": [
+    "s11"
+  ],
+  "lineComment": "--",
+  "indent": "lines",
+  "indentAfter": "(?:\\b(?:do|of|cond|handle)|[^<>=:]=|->)$",
+  "separator": ";",
+  "barsAfter": "\\b(?:of|cond|expand|handle)$",
+  "blockAfter": "(?:\\b(?:do|of|cond(?!\\s+expand\\b)|cond\\s+expand|handle)|^\\s*record\\s+[a-z]\\w*)\\b(?!\\s*\\{)",
+  "restartAfter": 1,
+  "wordChars": "",
+  "atomScopes": [
+    "variable.other",
+    "support.function.newdef",
+    "keyword",
+    "constant"
+  ],
+  "definitionScopes": [
+    "support.function.newdef"
+  ],
+  "globalDefinitions": true,
+  "brackets": [
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
+    ]
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#block-comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#character"
+    },
+    {
+      "include": "#escape"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#definition"
+    },
+    {
+      "include": "#binding"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#identifier"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "match": "--.*$",
+      "name": "comment.line.double-dash.scan11"
+    },
+    "block-comment": {
+      "begin": "\\{-",
+      "end": "-\\}",
+      "name": "comment.block.scan11",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "string": {
+      "begin": "(#?\")",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.string.begin.scan11"
+        }
+      },
+      "end": "(\")",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.string.end.scan11"
+        }
+      },
+      "name": "string.quoted.double.scan11",
+      "patterns": [
+        {
+          "match": "\\\\(?:x[0-9a-fA-F]+;|[abtnr\"'\\\\|]|\\s*$)",
+          "name": "constant.character.escape.scan11"
+        },
+        {
+          "match": "^\\s*\\\\(?=.)(?![\"\\\\])",
+          "name": "constant.character.escape.scan11"
+        },
+        {
+          "match": "\\\\.",
+          "name": "invalid.illegal.escape.scan11"
+        }
+      ]
+    },
+    "character": {
+      "match": "'(?:\\\\x[0-9a-fA-F]+;|\\\\[abtnr\"'\\\\|]|[^\\\\'])'",
+      "flags": "u",
+      "name": "constant.character.scan11"
+    },
+    "escape": {
+      "patterns": [
+        {
+          "begin": "\\\\\\s*(?:['`]|,@?|#(?:[a-z]+[0-9]*)?(?=\\())*\\(",
+          "end": "\\)",
+          "name": "constant.language.quoted.scan11",
+          "patterns": [
+            {
+              "include": "#datum"
+            }
+          ]
+        },
+        {
+          "begin": "\\\\\\s*(?:['`]|,@?|#(?:[a-z]+[0-9]*)?(?=\\())*\\[",
+          "end": "\\]",
+          "name": "constant.language.quoted.scan11",
+          "patterns": [
+            {
+              "include": "#datum"
+            }
+          ]
+        },
+        {
+          "match": "\\\\\\s*(?:['`]|,@?)*#\\\\(?:x[0-9a-fA-F]+|[A-Za-z][\\w-]*|.)",
+          "name": "constant.character.scan11"
+        },
+        {
+          "match": "\\\\\\s*(?:['`]|,@?)*\\|[^|]*\\|",
+          "name": "variable.other.pipequoted.scan11"
+        },
+        {
+          "match": "\\\\\\s*(?:['`]|,@?)+[^\\s()\\[\\]{}\";,|]+",
+          "name": "constant.language.quoted.scan11"
+        },
+        {
+          "match": "\\\\\\s*[^\\s()\\[\\]{}\";,|'`]+",
+          "name": "variable.other.escaped.scan11"
+        }
+      ]
+    },
+    "datum": {
+      "patterns": [
+        {
+          "match": ";.*$",
+          "name": "comment.line.semicolon.scan11"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "match": "#\\\\(?:x[0-9a-fA-F]+|[A-Za-z][\\w-]*|.)",
+          "name": "constant.character.scan11"
+        },
+        {
+          "match": "\\|[^|]*\\|",
+          "name": "variable.other.pipequoted.scan11"
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "name": "constant.language.quoted.scan11",
+          "patterns": [
+            {
+              "include": "#datum"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "name": "constant.language.quoted.scan11",
+          "patterns": [
+            {
+              "include": "#datum"
+            }
+          ]
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "match": "(?:#[eEiI])?#[xX](?:#[eEiI])?[0-9a-fA-F]+i?(?![A-Za-z0-9_])",
+          "name": "constant.numeric.scan11"
+        },
+        {
+          "match": "(?:(?:#[bBoOdDeEiI]){1,2}\\d+(?:\\.\\d*)?|(?<![A-Za-z0-9_\\\\])\\d+(?:\\.\\d*)?|(?<![A-Za-z0-9_)\\]])\\.\\d+)(?:e[+-]?\\d+)?i?(?![A-Za-z0-9_])",
+          "name": "constant.numeric.scan11"
+        },
+        {
+          "match": "\\b(?:inf|nan)\\.0i?\\b",
+          "name": "constant.numeric.scan11"
+        }
+      ]
+    },
+    "definition": {
+      "patterns": [
+        {
+          "match": "\\b(let|letrec|val|syntax|parameter|parameterize)(?:\\s+(val|syntax))?\\s+(?!(?:val|syntax)\\b)([a-z][a-z0-9_]*|\\\\[^\\s()\\[\\]{}\",;|]+)(?=\\s*(?:\\(|=(?!=)))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.scan11"
+            },
+            "2": {
+              "name": "keyword.control.scan11"
+            },
+            "3": {
+              "name": "support.function.newdef.scan11"
+            }
+          }
+        },
+        {
+          "match": "\\b(let|letrec|val)(?:\\s+(val))?\\s*\\(([^()]*)\\)(?=\\s*=(?!=))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.scan11"
+            },
+            "2": {
+              "name": "keyword.control.scan11"
+            },
+            "3": {
+              "name": "support.function.newdef.scan11"
+            }
+          }
+        },
+        {
+          "match": "\\b(label)\\s+([a-z][a-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "keyword.control.scan11"
+            },
+            "2": {
+              "name": "support.function.newdef.scan11"
+            }
+          }
+        },
+        {
+          "match": "\\b(record)\\s+([a-z][a-z0-9_]*)(?=\\s*(?:\\{|--|$))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.scan11"
+            },
+            "2": {
+              "name": "support.function.newdef.scan11"
+            }
+          }
+        }
+      ]
+    },
+    "binding": {
+      "match": "^\\s+([a-z][a-z0-9_]*)(?=(?:\\([^()]*\\))?\\s*=(?=\\s|$)(?!.*(?:->|\\bthen\\b)))",
+      "captures": {
+        "1": {
+          "name": "support.function.newdef.scan11"
+        }
+      }
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "match": "\\b(?:fn|of|if|then|else|case|cond|do|let|letrec|in|for|until|while|when|unless|guard|on|handle|label|val|parameter|parameterize|record|syntax|rules|include|include_ci|import|library|notation|exposing|hiding|renaming|qualifying)\\b",
+          "name": "keyword.control.scan11"
+        },
+        {
+          "match": "(?<=\\bcond\\s+)expand\\b",
+          "name": "keyword.control.scan11"
+        },
+        {
+          "match": "\\bmutable(?=\\s+[a-z])",
+          "name": "keyword.control.scan11"
+        },
+        {
+          "match": "(?<=\\b(?:exposing|renaming|rtd|record)\\b.*)\\bas\\b",
+          "name": "keyword.control.scan11"
+        },
+        {
+          "match": "\\b(?:and|or|not|quo|rem|div|mod|eq|eqv)\\b",
+          "name": "keyword.operator.scan11"
+        }
+      ]
+    },
+    "constant": {
+      "patterns": [
+        {
+          "match": "\\btrue\\b|#[tT](?![A-Za-z0-9_])",
+          "name": "constant.language.boolean.true.scan11"
+        },
+        {
+          "match": "\\bfalse\\b|#[fF](?![A-Za-z0-9_])",
+          "name": "constant.language.boolean.false.scan11"
+        },
+        {
+          "match": "\\b[A-Z][A-Za-z0-9_]*",
+          "name": "constant.language.quoted.scan11"
+        }
+      ]
+    },
+    "identifier": {
+      "match": "[a-z_][a-z0-9_]*",
+      "name": "variable.other.scan11"
+    }
+  }
+}

@@ -4,7 +4,8 @@
 Sked is a portable text editor prototype:
 
 - **Notepad-style editing**: a **New File** submenu (File → New File) that
-  lists Text plus every loaded grammar — C and Scheme (R7RS) out of the box — and
+  lists Text plus every loaded grammar — C, Python, Scan-11 and Scheme (R7RS) out
+  of the box — and
   opens the new buffer with that language preselected and its extension in
   the untitled name; open/save/save-as; Sked can also run with **no tabs at
   all** (it starts that way when no file is given: the empty editor area shows
@@ -84,7 +85,7 @@ Sked is a portable text editor prototype:
   as there are columns before the first pasted character. This does not depend
   on the language. Empty lines stay empty; tabs in the block become spaces
   where the shift would change their width.
-- **Auto Indent** for Scheme and C: a new line gets the least indentation that
+- **Auto Indent** for Scheme, C, Python and Scan-11: a new line gets the least indentation that
   makes sense, so that there is rarely any to delete. It starts where the line
   before it in the same bracket does. The first line in a bracket: in Scheme two
   columns after `(` and a name, else one, but `if`, `and`, `or`, `cond` and `begin`
@@ -93,6 +94,11 @@ Sked is a portable text editor prototype:
   follows it; in C one indent more than the statement.
   Outside of all brackets it starts at column 0. After `if (x)` in C nothing is added,
   and after a finished statement the next line goes back to where that one started.
+  In Python a line starts where the statement before it does, one indent further after
+  the `:` of `def`, `if` and so on, one level back after `return`, `raise`, `break`,
+  `continue` and `pass`, and at column 0 after two empty lines. In Scan-11 it starts
+  below the first item of the block, with or without braces, and at column 0 after an
+  empty line outside of blocks; clauses with a `|` start below the `{`.
   `Backspace` in this indentation goes back a whole level; blanks typed on top of it
   go one by one. A `}` typed at the start of a line moves back below its statement.
   `Shift+Enter` starts a line without indentation. Only the line of the caret
@@ -204,12 +210,17 @@ Sked is a portable text editor prototype:
   back), and Tab/Shift-Tab
   indent/dedent the selected lines by a configurable width (2 spaces by
   default — `Spaces` in the status bar).
-- **Language-sensitive double-click**: in Scheme mode, double-clicking a
-  symbol, number, boolean or character literal selects the whole atom as the
-  grammar tokenizes it (`string->number`, `#x17`, `#\newline`...), and
+- **Blocks without brackets**, in Python and Scan-11: `Ctrl+Shift+]` with the caret at the
+  word that starts a block (`def`, `if`, `else`... in Python, `do`, `of`, `cond`, `handle`
+  or `record` and its name in Scan-11) selects from there to its end, and `Ctrl+]` goes to
+  the end; from the end, both go back to the start of the innermost block there. In Python
+  the `:` counts, too, and double-clicking it selects the block. Brackets at the caret come
+  first. Comments behind the last line of a block are not part of it.
+- **Language-sensitive double-click**: double-clicking a name, number or
+  other constant selects the whole atom as the grammar of the language tokenizes
+  it (in Scheme `string->number`, `#x17`, `#\newline`...), and
   double-clicking a bracket selects through its matching bracket. Which
-  scopes count as atomic is declared by the grammar file (`atomScopes` in
-  `grammars/scheme.json`); Plain Text keeps the native double-click.
+  scopes count as atomic is declared by the grammar file (`atomScopes`); Plain Text keeps the native double-click.
   Double-clicking a string quote (opening or closing) or a vertical bar
   selects the whole string literal or `|pipe-quoted symbol|` — multiline
   literals and escaped quotes included, exactly where the colorizer detects
@@ -228,6 +239,12 @@ Sked is a portable text editor prototype:
   C23 have added (`_Generic`, `constexpr`, `0b1010`, `1'000`...). Misspelt numbers and
   unknown escapes in strings are flagged. The grammar goes line by line and knows a
   function definition by its start in the first column.
+- **Python** (`grammars/python.json`, for `.py`, `.pyw` and `.pyi`): f-strings with the
+  code in them, also nested; `match`, `case` and `type` where they are keywords.
+  Definitions are functions, classes, and names assigned to in the first column.
+- **Scan-11** (`grammars/scan11.json`, for `.s11`), the algebraic notation for Scheme:
+  nested `{- -}` comments, Scheme data after `\`, and the names that `val`, `let`, `label`,
+  `syntax`, `parameter` and `record` define.
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
@@ -261,7 +278,7 @@ Sked is a portable text editor prototype:
 
 | Path | Purpose |
 |---|---|
-| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
+| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
 | `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings + Open Recent list) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
@@ -269,13 +286,13 @@ Sked is a portable text editor prototype:
 | `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, reference pane, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
-| `ui/indent.js` | The rules of Auto Indent. |
+| `ui/indent.js` | The rules of Auto Indent, and where blocks without brackets start and end. |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
 | `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
-| `test/` | Node unit tests for the engine + grammar, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
+| `test/` | Tests of the coloring engine, grammars, search, Auto Indent, user interface and C code, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
 
 ## Build (native app)
 
@@ -288,7 +305,7 @@ need is a C compiler.
 ```sh
 make           # compiles vendored WebUI + ./sked — fully offline
 make run       # build + run
-make test      # run the tokenizer/grammar unit tests (needs node)
+make test      # run the tests (needs node)
 make clean
 ```
 
@@ -347,7 +364,7 @@ but unknown keys are preserved). Help → About shows the exact path.
 theme = scheme-light.css   # any stylesheet in themes/ (scheme-dark.css, ...)
 fontSize = 14              # editor font size in pixels (8..40)
 indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
-autoIndent = true          # indent new lines of Scheme and C
+autoIndent = true          # indent new lines of code
 tabSize = 8                # tab stops for tabs in the text: 1, 2, 4 or 8
 rightMargin = 80           # right margin column (1..1000)
 showRightMargin = false    # true shows a dotted line there
@@ -428,7 +445,8 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "definitionScopes": ["entity.name"],  // optional: names that Go to Definition finds
   "globalDefinitions": true,          // optional: ... wherever they are, as in C
   "quotes": "\"'",                    // optional: literals in these end with the line, as in C
-  "indent": "braces",                 // optional: Auto Indent as in C; "lisp": as in Scheme
+  "indent": "braces",                 // optional: Auto Indent as in C; "lisp": as in Scheme; "lines": as in
+                                      // Python and Scan-11, with more keys: see ui/indent.js
   "indentAlign": ["if", "or"],         // optional, with "lisp": what aligns with the first operand
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
@@ -450,7 +468,7 @@ tok-constant-language-boolean-true tok-constant-language-boolean-true-scheme`),
 so themes can style scopes as broadly or narrowly as they like — TextMate-style.
 
 This is intentionally **not** full TextMate: regexes are JavaScript `RegExp`
-(no Oniguruma), no injections, no plist. That keeps the engine at ~400 readable
+(no Oniguruma), no injections, no plist. That keeps the engine at ~500 readable
 lines while still handling nested block comments, multi-line strings, and
 context-sensitive scopes (see `grammars/scheme.json`, which implements nested
 `#| |#` comments, `#;` datum comments, operator-position keywords, bold
@@ -460,9 +478,9 @@ number forms, character literals, and pipe-quoted symbols).
 ## Tests
 
 ```sh
-node test/run-tests.js     # 184 tokenizer/grammar checks, exits non-zero on failure
+node test/run-tests.js     # 242 tokenizer/grammar checks, exits non-zero on failure
 node test/search-test.js   # 38 checks of the search engine
-node test/indent-test.js   # 51 checks of Auto Indent
+node test/indent-test.js   # 94 checks of Auto Indent and blocks
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -480,10 +498,11 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev (in the find bar also
 `Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line or line:column ·
 `Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
-`Ctrl+Shift+]` select to matching bracket · `Ctrl+Shift+[` select string ·
-`Ctrl+]`/`Ctrl+[` jump to the paired bracket / string quote or `|`
+`Ctrl+Shift+]` select to matching bracket, or a block · `Ctrl+Shift+[` select string ·
+`Ctrl+]`/`Ctrl+[` jump to the paired bracket or other end of a block / string quote or `|`
 (press again to jump back) · `F5` insert time/date ·
 `Ctrl+;`/`Ctrl+Shift+;` insert/remove line comment ·
+`Ctrl+Alt+;`/`Ctrl+Shift+Alt+;` insert/remove block comment ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·
 `Ctrl+Alt+T` white space · `Ctrl+Alt+A` non-ASCII characters · `Ctrl+Shift+T` reopen closed tab (right-click a tab or `+` for more) · `Tab`/`Shift+Tab`
 indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status bar);
@@ -492,7 +511,11 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 
 ## Known prototype limits (honest list)
 
-- Coloring disables itself above 1 MB.
+- Coloring disables itself above 1 MB, and with it Auto Indent and the selection of
+  blocks without brackets.
+- Auto Indent cannot know where a Python block ends, except after `return` and the
+  like: before `else:`, for example, press `Backspace` once.
+- Blocks without brackets are not highlighted at the caret, as brackets are.
 - No drag-a-tab-to-reorder.
 - The reference pane does not show the matches of the find bar.
 - Bracket highlighting is invisible in Plain Text mode (the highlight layer

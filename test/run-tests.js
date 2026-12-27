@@ -289,6 +289,85 @@ checkC('directives', cScope('#include <a/*b.h>', '<a/*b.h>') === 'string.quoted.
 checkC('files', cGrammar.matchesExtension('A.C') && cGrammar.matchesExtension('x.h') && !cGrammar.matchesExtension('x.cc') && !cGrammar.matchesExtension('x.scm'), 0);
 checkC('comment markers and words', cGrammar.lineComment() === '//' && cGrammar.wordChars() === '' && cGrammar.comments().quotes === '"\'' && !cGrammar.comments().bars, cGrammar.comments());
 
+// --- grammars/python.json and grammars/scan11.json ---
+function language(file, name) {
+  const g = new Grammar(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'grammars', file), 'utf8')));
+  const check = (desc, good, details) => {
+    checks++;
+    if (!good) failures++;
+    console.log((good ? 'ok   ' : 'FAIL ') + name + ': ' + desc + (good ? '' : ': ' + JSON.stringify(details)));
+  };
+  const scope = (text, part) => (g.tokenizeFlat(text).find(t => t.text === part) || {}).scope;
+  return { g, check, scope,
+    scopes: (lists, before, after) => {
+      for (const [want, list] of Object.entries(lists)) {
+        const wrong = list.split(' ').filter(s => scope(before + s + after, s) !== want);
+        check(want, !wrong.length, wrong.map(s => [s, g.tokenizeFlat(before + s + after)]));
+      }
+    },
+    definitions: list => {
+      for (const [text, names] of list) {
+        const got = g.tokenizeFlat(text).filter(t => /newdef/.test(t.scope)).map(t => t.text).join(' ');
+        check('definitions in ' + JSON.stringify(text), got === names, got);
+      }
+    },
+    // the brackets that count, and whether anything stays open
+    code: text => {
+      let state = null, out = '';
+      for (const line of text.split('\n')) {
+        const r = g.tokenizeLine(line, state);
+        for (const i of Highlight.brackets(r.tokens)) out += line[i];
+        state = r.state;
+      }
+      return out + (state.stack.length ? ' open' : '');
+    } };
+}
+const py = language('python.json', 'Python');
+py.scopes({
+  'constant.numeric.integer.python': '0xFF 0b1_0 0o17',
+  'constant.numeric.python': '0 1_000 1.5 .5 1. 1e-3 2.5e+3j 3j',
+  'invalid.illegal.number.python': '12ab 0xG 1__0',
+  'keyword.control.python': 'if elif else for while def class return yield lambda not in is async await',
+  'constant.language.python': 'None ... NotImplemented',
+  'variable.other.python': 'x _y self match case type caf\u00e9 iffy'
+}, '  z = ', ' ;');
+py.definitions([['def f(x):', 'f'], ['  async def g(self): pass', 'g'], ['class A(B):', 'A'], ['X = 1', 'X'], ['X: int = 1', 'X'], ['x == 1', ''],
+  ['  y = 1', ''], ['x += 1', ''], ['f(a=1)', ''], ['type T[X] = int', 'T'], ['# def f(x):', ''], ['"""\ndef f(x):\n"""', '']]);
+py.check('match and case are keywords only in front of a pattern', py.scope('match x:', 'match') === 'keyword.control.python' && py.scope('  case [1, *r] if r: pass', 'case') === 'keyword.control.python' &&
+  py.scope('match = 1', 'match') !== 'keyword.control.python' && py.scope('match(1)', 'match') === 'variable.other.python', 0);
+py.check('brackets in strings do not count', py.code('f("(", \'[\', r"\\\\", b"{") # (') === '()', py.code('f("(", \'[\', r"\\\\", b"{") # ('));
+py.check('nor in those of several lines', py.code('"""(\n" [ \'\'\' \\""" {\n""" + (1)') === '()' && py.code("'''\n(") === ' open', 0);
+py.check('a string without an end ends with its line', py.code('"(\n(') === '(' && py.code('"(\\\n("[]') === '[]', 0);
+py.check('in raw strings a \\ still hides the quote', py.code('r"\\"(" + ()') === '()', 0);
+py.check('f-strings have code in { }', py.code('f"({x[1]:>{w}}) {{(}} {f(\'(\')}"') === '{[]{}}{()}' && py.scope('f"{x}"', 'x') === 'variable.other.python', py.code('f"({x[1]:>{w}}) {{(}} {f(\'(\')}"'));
+py.check('also with the same quotes inside, and in several lines', py.code('f"{d["k"]}" + []') === '{[]}[]' && py.code('f"""{x\n + 1} ("""') === '{}', 0);
+py.check('an unfinished one ends with its line', py.code('f"{x[\n()') === '{[()', py.code('f"{x[\n()'));
+py.check('decorators', py.scope('  @a.b(c)', '@a.b') === 'keyword.control.directive.python' && !/directive/.test(py.scope('x = a @ b', 'b')), 0);
+py.check('files, comments, words', py.g.matchesExtension('x.PY') && py.g.lineComment() === '#' && !py.g.blockComments().length && py.g.wordChars() === '', 0);
+
+const s11 = language('scan11.json', 'Scan-11');
+s11.scopes({
+  'constant.numeric.scan11': '0 12 1.5 2i 1.5e10 #xFF #e#x1F #b101 .5 inf.0',
+  'keyword.control.scan11': 'fn if then else case of cond do let letrec in label for until guard on handle rules',
+  'keyword.operator.scan11': 'and or not quo rem div mod eq eqv',
+  'constant.language.boolean.true.scan11': 'true #t',
+  'constant.language.boolean.false.scan11': 'false #f',
+  'constant.language.quoted.scan11': "RED HTTP_NOT_FOUND Camel \\'foo",
+  'constant.character.scan11': "'a' '(' '\"' '\\'' '\\x41;' '\u03bb' \\#\\(",
+  'variable.other.escaped.scan11': '\\@$^%:*.M \\*1/2 \\+',
+  'variable.other.pipequoted.scan11': '\\|a(b|',
+  'variable.other.scan11': 'x is_null letter x2 _'
+}, 'f(', ' )');
+s11.definitions([['val f(x) = x', 'f'], ['val x = 1', 'x'], ['let val y = 1 in y', 'y'], ['let (q, r) = g(x)', 'q, r'], ['label loop(i = 1):', 'loop'], ['syntax pif = rules of {', 'pif'],
+  ['parameter p = 1', 'p'], ['record point { x; mutable y }', 'point'], ['val \\*h* = 1', '\\*h*'], ['       odd(n) = n > 0', 'odd'], ['  x = 0 -> 1', ''], ['if x == 1 then', ''], ['-- val f(x) = 1', '']]);
+s11.check('comments nest', s11.code('{- ( {- [ -} ( -} ()') === '()' && s11.code('{- {- -}') === ' open' && s11.g.blockComments()[0].nested && s11.g.lineComment() === '--', 0);
+s11.check('- - and -> are no comments', s11.scope('x - -y', 'y') === 'variable.other.scan11' && s11.scope('x -> y', 'y') === 'variable.other.scan11', 0);
+s11.check('brackets in strings and characters do not count', s11.code('f(\'(\', "[", #"{", \'\\\'\', "a\\"(") -- )') === '()', 0);
+s11.check('those of Scheme data do, except in what Scheme has for characters and symbols', s11.code("\\'(a (b) #\\( \"(\" |(| ) + \\#u8(1)") === '(())()', s11.code("\\'(a (b) #\\( \"(\" |(| ) + \\#u8(1)"));
+s11.check('strings can go on', s11.scope('"a \\\n  b" c', 'c') === 'variable.other.scan11', 0);
+s11.check('words of imports', s11.scope('import a.b exposing (c as d)', 'as') === 'keyword.control.scan11' && s11.scope('f(as)', 'as') === 'variable.other.scan11', 0);
+s11.check('files', s11.g.matchesExtension('a.s11') && !s11.g.matchesExtension('a.scm'), 0);
+
 checkBlocks('none in a language without them', { patterns: [{ begin: '"', end: '"', name: 'string.x' }] }, '');
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

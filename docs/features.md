@@ -72,6 +72,9 @@ Ordered by how much work they take, easiest first. `[x]` = done.
   own scrolling (instead of a split view with editing in both parts)
 - [x] Auto Indent for Scheme and C: the least indentation that makes sense, and easy to switch
   off (`Spaces` in the status bar); which rules a language follows is in its grammar file
+- [x] Python and Scan-11: coloring, definitions, comments, brackets, Auto Indent
+- [x] Select blocks without brackets in Python and Scan-11, or go to their other end, with the
+  commands for matching brackets
 
 ## Set aside
 
@@ -79,7 +82,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - Reorder tabs by dragging; move a tab to a separate window by dragging it out
 - Auto-close brackets and quotes
 - Right-click a tab: Close to the Right
-- Languages other than Scheme and C
+- Languages other than Scheme, C, Python and Scan-11
 - Code folding and multiple cursors: the browser's text field supports neither, so they
   would need a new editing core
 

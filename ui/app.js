@@ -806,6 +806,25 @@
   var OPEN = { '(': ')', '[': ']', '{': '}' };
   var CLOSE = { ')': '(', ']': '[', '}': '{' };
 
+  // Which brackets of the tab are real code? One byte per character, kept for
+  // the last text. The colorizer knows best, but if it has not seen this text
+  // (or it is too large), or if there are expression comments, whose brackets
+  // count although they are colored as comments, realBrackets() has to tell.
+  var tabReal = { text: null, grammar: null, real: null };
+
+  function realBracketsOf(tab) {
+    var text = tab.textarea.value, g = grammarForTab(tab);
+    if (!g || g.json.expressionComment || tab.hlText !== text || tab.hlGrammar !== g) return realBrackets(text, bracketComments(tab));
+    if (tabReal.text === text && tabReal.grammar === g) return tabReal.real;
+    var real = new Uint8Array(text.length), start = 0;
+    tab.lineCache.forEach(function (c) {
+      for (var i = 0; i < c.brackets.length; i++) real[start + c.brackets[i]] = 1;
+      start += c.text.length + 1;
+    });
+    tabReal = { text: text, grammar: g, real: real };
+    return real;
+  }
+
   // Which bracket characters are real code, i.e. not inside a string,
   // |pipe symbol|, comment or character literal? Returns one byte per
   // character. Kept for the last text, because the caret moves far more
@@ -910,11 +929,11 @@
   // () [] {} are counted as variants of parentheses: each bracket matches
   // only its own kind, assuming proper nesting. Returns {a, b} (offsets of
   // the pair), {a, unmatched: true}, or null.
-  function findBracketMatch(text, pos, comments) {
-    var n = text.length;
+  function findBracketMatch(tab, pos) {
+    var text = tab.textarea.value, n = text.length;
     var isBr = function (ch) { return !!(ch && (OPEN[ch] || CLOSE[ch])); };
     if (!isBr(text[pos]) && !isBr(text[pos - 1])) return null; // the usual case
-    var real = realBrackets(text, comments);
+    var real = realBracketsOf(tab);
     var j;
     // The bracket at (or right before) pos must itself be real code.
     var i = -1;
@@ -972,16 +991,37 @@
     return { a: pos, unmatched: true };
   }
 
-  // Like findBracketMatch(), for the commands: #; and the bracket that ends the
+  // The block without brackets, as in Python, that starts or ends at offset pos,
+  // like a match of brackets: {a, b, head, block: true} with the offsets of its
+  // first and last character and the length of its first word. It starts at
+  // that word and, in Python, at the : as well. Or null.
+  var blockCache = { text: null, grammar: null, tabSize: 0, list: null };
+
+  function findBlock(tab, pos) {
+    var g = grammarForTab(tab), text = tab.textarea.value;
+    if (!g || !g.json.blockAfter && !g.json.blockFrom || text.length > MAX_HIGHLIGHT_CHARS) return null;
+    if (blockCache.text !== text || blockCache.grammar !== g || blockCache.tabSize !== settings.tabSize) {
+      blockCache = { text: text, grammar: g, tabSize: settings.tabSize, list: Indent.blocks(indentDoc(tab, g)) };
+    }
+    var starting = null, ending = null;
+    blockCache.list.forEach(function (k) { // the innermost one is the last
+      if (pos >= k.a && pos <= k.a + k.head || k.colon !== -1 && (pos === k.colon || pos === k.colon + 1)) starting = k;
+      if (pos === k.b) ending = k;
+    });
+    var found = starting || ending;
+    return found && { a: found.a, b: found.b - 1, head: found.head, block: true };
+  }
+
+  // Like findBracketMatch(), for the commands: blocks count, and #; and the bracket that ends the
   // comment belong together, too. The opening bracket after #; still matches
   // that closing one, so the expression can be selected without the #;.
   function findMatch(tab, pos) {
-    var text = tab.textarea.value, m = findBracketMatch(text, pos, bracketComments(tab));
+    var text = tab.textarea.value, m = findBracketMatch(tab, pos);
     if (!m || m.a !== pos && m.b !== pos) { // no bracket right here: on a marker?
       var c = findExpressionComment(tab, pos) || findExpressionComment(tab, pos - 1);
       if (c) return c;
     }
-    if (!m) return findExpressionComment(tab, pos - 2); // right behind it
+    if (!m) return findExpressionComment(tab, pos - 2) || findBlock(tab, pos); // right behind it
     var g = grammarForTab(tab), head = g && g.json.expressionComment;
     if (head && !m.unmatched && (pos === m.b || pos === m.b + 1)) {
       var at = m.a ? text.lastIndexOf(head, m.a - 1) : -1;
@@ -1042,7 +1082,7 @@
     }
     if (!places.length) return { list: [], hidden: 0 };
     // the brackets around each of them, and where these end
-    var real = realBrackets(text, g.comments()), open = [], ends = new Map(), next = 0;
+    var real = realBracketsOf(tab), open = [], ends = new Map(), next = 0;
     for (var i = 0; i < text.length; i++) {
       if (next < places.length && places[next].a === i) places[next++].inside = open.slice();
       if (!real[i]) continue;
@@ -1109,7 +1149,7 @@
   function currentBracketMatch(tab) {
     var ta = tab.textarea;
     if (ta.selectionStart !== ta.selectionEnd) return null;
-    return findBracketMatch(ta.value, ta.selectionStart, bracketComments(tab));
+    return findBracketMatch(tab, ta.selectionStart);
   }
 
   function updateBracketMatch(tab) {
@@ -1185,6 +1225,7 @@
     else if (en === s && isBr(val.charAt(s))) bp = s;          // empty selection on a bracket
     else if (en === s && s > 0 && isBr(val.charAt(s - 1))) bp = s - 1;
     else if (findExpressionComment(tab, s) || findExpressionComment(tab, s - 1)) bp = s;
+    else if (en <= s + 1 && val.charAt(s) === ':' && findBlock(tab, s)) bp = s; // a block of Python
     if (bp >= 0) {
       var m = findMatch(tab, bp);
       if (m) { // a real bracket
@@ -1485,7 +1526,7 @@
     if (!m) { tell('No bracket at the caret'); return; }
     if (m.unmatched || m.b == null) { tell('No matching bracket'); return; }
     // caret at the opening side jumps to the closing bracket, and vice versa
-    var target = (pos <= m.a + (m.head || 1)) ? m.b : m.a;
+    var target = m.block ? (pos === m.b + 1 ? m.a : m.b + 1) : (pos <= m.a + (m.head || 1)) ? m.b : m.a;
     tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
     ta.focus();
     ta.setSelectionRange(target, target);
@@ -1659,7 +1700,7 @@
       } else {
         var r = grammar.tokenizeLine(lines[i], state);
         c = { text: lines[i], stateIn: state, stateOut: r.state,
-              html: renderTokensHtml(lines[i], r.tokens), el: null };
+              html: renderTokensHtml(lines[i], r.tokens), brackets: Highlight.brackets(r.tokens), el: null };
       }
       fresh.push(c);
       state = c.stateOut;
@@ -3818,9 +3859,14 @@
      file) and in texts too large for colors. */
   function autoIndentDoc(tab) {
     var g = grammarForTab(tab), text = tab.textarea.value;
-    if (!settings.autoIndent || !g || !g.json.indent || text.length > MAX_HIGHLIGHT_CHARS) return null;
+    return settings.autoIndent && g && g.json.indent && text.length <= MAX_HIGHLIGHT_CHARS ? indentDoc(tab, g) : null;
+  }
+
+  // The text of the tab, as the functions in indent.js want it.
+  function indentDoc(tab, g) {
+    var text = tab.textarea.value;
     if (tab.hlText !== text || tab.hlGrammar !== g) rehighlight(tab, false);
-    return { text: text, starts: lineStarts(text), real: realBrackets(text, g.comments()), grammar: g,
+    return { text: text, starts: lineStarts(text), real: realBracketsOf(tab), grammar: g,
              state: function (line) { return tab.lineCache[line].stateIn; },
              size: settings.indentSize, tabSize: settings.tabSize };
   }
