@@ -1,0 +1,425 @@
+{
+  "id": "cpp",
+  "name": "C++",
+  "extensions": [
+    "cpp",
+    "cc",
+    "cxx",
+    "hpp",
+    "hh",
+    "hxx",
+    "ipp",
+    "inl"
+  ],
+  "textmate": true,
+  "lineComment": "//",
+  "quotes": "\"'",
+  "indent": "braces",
+  "wordChars": "",
+  "atomScopes": [
+    "variable.other",
+    "support.function.newdef",
+    "keyword",
+    "constant"
+  ],
+  "definitionScopes": [
+    "support.function.newdef"
+  ],
+  "globalDefinitions": true,
+  "brackets": [
+    [
+      "(",
+      ")"
+    ],
+    [
+      "[",
+      "]"
+    ],
+    [
+      "{",
+      "}"
+    ]
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#block-comment"
+    },
+    {
+      "include": "#directive"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#character"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#enum"
+    },
+    {
+      "include": "#definition"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#identifier"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "begin": "//",
+      "end": "(?<!\\\\)$",
+      "name": "comment.line.double-slash.cpp"
+    },
+    "block-comment": {
+      "begin": "/\\*",
+      "end": "\\*/",
+      "name": "comment.block.cpp"
+    },
+    "directive": {
+      "patterns": [
+        {
+          "match": "^\\s*(#\\s*(?:define))\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.cpp"
+            },
+            "2": {
+              "name": "support.function.newdef.cpp"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(#\\s*(?:include|include_next|import|embed))\\s*(<[^>]*>)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.cpp"
+            },
+            "2": {
+              "name": "string.quoted.other.include.cpp"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(#\\s*(?:error|warning))\\b((?:(?!/[/*]).)*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.cpp"
+            },
+            "2": {
+              "name": "string.unquoted.cpp"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(#\\s*(?:include|include_next|import|embed|define|undef|if|ifdef|ifndef|elif|elifdef|elifndef|else|endif|line|pragma)\\b|#(?=\\s*$))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.directive.cpp"
+            }
+          }
+        },
+        {
+          "match": "\\b(?:defined|__has_\\w+)\\b(?<=^\\s*#\\s*(?:el)?if\\b.*)",
+          "name": "keyword.control.directive.cpp"
+        }
+      ]
+    },
+    "string": {
+      "patterns": [
+        {
+          "begin": "((?:u8|[uUL])?R\"([^\\s()\\\\]{0,16})\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.begin.cpp"
+            }
+          },
+          "end": "(\\)\\2\")",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.cpp"
+            }
+          },
+          "name": "string.quoted.other.cpp"
+        },
+        {
+          "begin": "((?:u8|[uUL])?\")",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.begin.cpp"
+            }
+          },
+          "end": "(\")|(?<!\\\\)$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.cpp"
+            }
+          },
+          "name": "string.quoted.double.cpp",
+          "patterns": [
+            {
+              "match": "\\\\(?:[abefnrtv'\"?\\\\]|[0-7]{1,3}|x[0-9a-fA-F]+|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|$)",
+              "name": "constant.character.escape.cpp"
+            },
+            {
+              "match": "\\\\[^%\\s]",
+              "name": "invalid.illegal.escape.cpp"
+            },
+            {
+              "match": "%(?:%|[-+#0]*(?:\\d+|\\*)?(?:\\.(?:\\d+|\\*)?)?(?:hh|ll|I64|I32|wf?\\d+|[hljztLH]|DD?)?(?:[diouxXbBeEfFgGaAcspnCS]|\\[\\^?\\]?[^\\]\"]*\\]))",
+              "name": "constant.character.escape.format.cpp"
+            }
+          ]
+        }
+      ]
+    },
+    "character": {
+      "match": "(?:\\b(?:u8|[uUL]))?'(?:[^'\\\\]|\\\\.)+'",
+      "name": "constant.character.cpp"
+    },
+    "number": {
+      "patterns": [
+        {
+          "match": "(?:\\b0[xX](?:[0-9a-fA-F](?:'?[0-9a-fA-F])*\\.?(?:[0-9a-fA-F](?:'?[0-9a-fA-F])*)?|\\.[0-9a-fA-F](?:'?[0-9a-fA-F])*)[pP][+-]?\\d(?:'?\\d)*|(?:\\b\\d(?:'?\\d)*\\.(?:\\d(?:'?\\d)*)?|\\.\\d(?:'?\\d)*)(?:[eE][+-]?\\d(?:'?\\d)*)?|\\b\\d(?:'?\\d)*[eE][+-]?\\d(?:'?\\d)*)(?:_\\w+|[fFlL]|[dD][fFdDlL]|[fF]\\d+x?)?[ij]?(?![\\w.])",
+          "name": "constant.numeric.float.cpp"
+        },
+        {
+          "match": "\\b(?:0[xX][0-9a-fA-F'']+|0[bB][01']+|\\d[\\d']*)_\\w+",
+          "name": "constant.numeric.integer.cpp"
+        },
+        {
+          "match": "\\b(?:0[xX][0-9a-fA-F](?:'?[0-9a-fA-F])*|0[bB][01](?:'?[01])*|0(?:'?[0-7])*|[1-9](?:'?\\d)*)(?:[uU](?:ll|LL|[lL]|wb|WB|[zZ])?|(?:ll|LL|[lL]|wb|WB|[zZ])[uU]?|[uU]?[iI](?:8|16|32|64|128)|[ij])?(?![\\w.])",
+          "name": "constant.numeric.integer.cpp"
+        },
+        {
+          "match": "\\b\\d\\w*(?=\\s*##)",
+          "name": "constant.numeric.cpp"
+        },
+        {
+          "match": "(?:\\b\\d|\\.\\d)(?:[eEpP][+-]|'?\\w|\\.)*",
+          "name": "invalid.illegal.number.cpp"
+        }
+      ]
+    },
+    "enum": {
+      "patterns": [
+        {
+          "begin": "^\\s*(?:(typedef)\\s+)?(enum)(?:\\s+([A-Za-z_]\\w*))?(?=\\s*(?:/[/*].*)?$)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.cpp"
+            },
+            "2": {
+              "name": "keyword.other.cpp"
+            },
+            "3": {
+              "name": "support.function.newdef.cpp"
+            }
+          },
+          "end": "(?<=\\})|(?=[^\\s{/])",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#enum-body"
+            }
+          ]
+        },
+        {
+          "begin": "\\{(?<=\\benum\\b[^;(){}=]*\\{)",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#block-comment"
+            },
+            {
+              "include": "#directive"
+            },
+            {
+              "include": "#string"
+            },
+            {
+              "include": "#character"
+            },
+            {
+              "include": "#number"
+            },
+            {
+              "include": "#enumerator"
+            },
+            {
+              "include": "#keyword"
+            },
+            {
+              "include": "#constant"
+            },
+            {
+              "include": "#identifier"
+            }
+          ]
+        }
+      ]
+    },
+    "enum-body": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#directive"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#character"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#enumerator"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#constant"
+        },
+        {
+          "include": "#identifier"
+        }
+      ]
+    },
+    "enumerator": {
+      "match": "\\b[A-Za-z_]\\w*(?=\\s*(?:[,=}]|/[/*]|$))(?<=(?:^|[{,])\\s*\\w+)",
+      "name": "support.function.newdef.cpp"
+    },
+    "definition": {
+      "patterns": [
+        {
+          "match": "\\b(?!(?:final|alignas)\\b)[A-Za-z_]\\w*(?=\\s*(?:final\\s*)?(?::(?!:)|\\{|<|$|//|/\\*))(?<=^\\s*(?:template\\s*<.*>\\s*)?(?:typedef\\s+)?(?:enum\\s+(?:class|struct)|class|struct|union)\\s+(?:[A-Z_][A-Z0-9_]*(?:\\([^()]*\\))?\\s+)?(?:\\[\\[.*?\\]\\]\\s*)?(?:\\w+::)*\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "[A-Za-z_]\\w*(?=\\s*(?:\\{|$|//|/\\*|::))(?<=^\\s*(?:inline\\s+)?namespace\\s+(?:\\w+::)*\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "[A-Za-z_]\\w*(?=\\s*=)(?<=^\\s*(?:template\\s*<.*>\\s*)?(?:using|concept)\\s+\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "(?:~\\s*)?\\b(?!operator\\b)[A-Za-z_]\\w*(?=\\s*\\()(?!(?:/\\*.*?\\*/|(?!//|/\\*)[^{;])*;)(?<=^(?!(?:return|else|goto|case|do|using|typedef|if|while|for|switch|default|throw|delete|new)\\b)(?:[\\w<>,*&\\s\\[\\]]|::)*\\w(?:<[^()]*>)?::~?\\s*\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b(?!(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield|auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq|char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b)[A-Za-z_]\\w*(?=\\s*\\([^;]*\\)[^;()=]*(?:\\bnoexcept\\([^;]*\\)[^;()=]*)?(?:\\{|:(?!:)[^;?]*\\{))(?<=^\\s+(?!(?:return|else|goto|case|do|using|typedef|if|while|for|switch|default|throw|delete|new|co_\\w+)\\b)(?:template\\s*<.*>\\s*)?(?:\\[\\[.*?\\]\\]\\s*)?(?:[\\w:]+(?:<[^()]*>)?[\\s*&]+)+\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b(?!(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield|auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq|char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b)[A-Za-z_]\\w*(?=\\s*\\((?!\\s*\\*))(?!(?:/\\*.*?\\*/|(?!//|/\\*)[^{;])*;)(?<=^(?!(?:return|else|goto|case|do|typedef|if|while|for|switch|default)\\b)(?:\\w+\\s*\\([^()]*\\)\\s+)?(?:\\w+[\\s*]+)+\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "^(?!(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield|auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq|char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b)(?=\\w*[a-z])[A-Za-z_]\\w*(?=\\s*\\((?!\\s*\\*).*[,){]\\s*(?:/[/*].*)?$)(?!(?:/\\*.*?\\*/|(?!//|/\\*)[^{;])*;)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*(?::[\\w\\s]+)?\\{)(?<=\\b(?:struct|union|enum)\\s+\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*(?:/[/*].*)?$)(?<=^\\s*(?:typedef\\s+)?(?:struct|union)\\s+\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b(?!(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield|auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq|char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b)[A-Za-z_]\\w*(?=\\s*(?:\\[[^\\]]*\\]\\s*)*;)(?<=^\\s*typedef\\b[^;]*)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*\\)\\s*\\()(?<=^\\s*typedef\\b[^;]*\\(\\s*(?:\\w+\\s+)*\\*\\s*\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b(?!(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield|auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq|char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b)[A-Za-z_]\\w*(?=\\s*\\([^()]*\\)\\s*;)(?<=^\\s*typedef\\b[^;(]*)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b[A-Za-z_]\\w*(?=\\s*[,;=\\[])(?<=^\\}\\s*(?:__attribute__\\s*\\(\\(.*?\\)\\)\\s*)?[\\s*]*(?:\\w+\\s*,[\\s*]*)*\\w+)",
+          "name": "support.function.newdef.cpp"
+        },
+        {
+          "match": "\\b(?!(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield|auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq|char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b)[A-Za-z_]\\w*(?=\\s*(?:=(?!=)|;|\\[|,[^()]*;))(?<=^(?!(?:return|else|goto|case|do|typedef|if|while|for|switch|default|extern)\\b)(?!(?:struct|union|enum)\\s+\\w+\\s*;)(?:\\w+[\\s*]+)+\\w+)",
+          "name": "support.function.newdef.cpp"
+        }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "match": "\\b(?:break|case|continue|default|do|else|for|goto|if|return|switch|while|try|catch|throw|co_await|co_return|co_yield)\\b",
+          "name": "keyword.control.cpp"
+        },
+        {
+          "match": "\\b(?:auto|const|extern|inline|register|static|typedef|volatile|struct|union|enum|sizeof|_Alignas|_Alignof|_Atomic|_Noreturn|_Pragma|_Static_assert|_Thread_local|alignas|alignof|constexpr|static_assert|thread_local|typeof|asm|__asm|__asm__|__attribute__|__declspec|__extension__|__inline|__inline__|__forceinline|__restrict|__restrict__|__typeof__|__volatile__|__cdecl|__stdcall|__fastcall|class|namespace|using|template|typename|public|private|protected|friend|virtual|explicit|mutable|operator|new|delete|this|noexcept|decltype|typeid|static_cast|dynamic_cast|const_cast|reinterpret_cast|concept|requires|consteval|constinit|export|import|module|and|and_eq|bitand|bitor|compl|not|not_eq|or|or_eq|xor|xor_eq)\\b",
+          "name": "keyword.other.cpp"
+        },
+        {
+          "match": "\\b(?:char|double|float|int|long|short|signed|unsigned|void|_Bool|_Complex|_Imaginary|bool|_BitInt|_Decimal32|_Decimal64|_Decimal128|__int64|__int128)\\b",
+          "name": "keyword.type.cpp"
+        },
+        {
+          "match": "\\b(?:u?int(?:_least|_fast)?(?:8|16|32|64)_t|size_t|ssize_t|ptrdiff_t|wchar_t|wint_t|char8_t|char16_t|char32_t|max_align_t|nullptr_t|intptr_t|uintptr_t|intmax_t|uintmax_t|FILE|fpos_t|va_list|time_t|clock_t|div_t|ldiv_t|lldiv_t|jmp_buf|sig_atomic_t|fenv_t|fexcept_t|float_t|double_t|imaxdiv_t|mbstate_t|wctype_t|wctrans_t|complex)\\b",
+          "name": "keyword.type.library.cpp"
+        },
+        {
+          "match": "\\b(?:override|final)\\b(?=\\s*(?:[;{=:,]|override|final|noexcept|$))",
+          "name": "keyword.other.cpp"
+        }
+      ]
+    },
+    "constant": {
+      "patterns": [
+        {
+          "match": "\\btrue\\b",
+          "name": "constant.language.boolean.true.cpp"
+        },
+        {
+          "match": "\\bfalse\\b",
+          "name": "constant.language.boolean.false.cpp"
+        },
+        {
+          "match": "\\b(?:NULL|nullptr|EOF|__(?:func|FUNCTION|PRETTY_FUNCTION|FILE|LINE|DATE|TIME|STDC\\w*|VA_ARGS|VA_OPT|COUNTER)__|__func__)\\b",
+          "name": "constant.language.cpp"
+        }
+      ]
+    },
+    "identifier": {
+      "match": "(?:[A-Za-z_\\u0080-\\uffff]|\\\\u[0-9a-fA-F]{4})(?:[\\w\\u0080-\\uffff]|\\\\u[0-9a-fA-F]{4})*",
+      "name": "variable.other.cpp"
+    }
+  }
+}

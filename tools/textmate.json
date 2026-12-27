@@ -1,0 +1,578 @@
+{
+ "//": [
+  "What tools/textmate.js needs to know about a language besides its TextMate grammar. Per language:",
+  "source, license: where the grammar is from; name, extensions: instead of its own",
+  "keys: copied as they are, see 'Adding a language' in README.md",
+  "definitions: [scope, key, text]: what Go to Definition finds and is shown in bold: names with this scope, only in rules under this key of the repository and whose pattern has this text, if given",
+  "scopes: [scope, scope in Sked or null for none, key]: where the choice of scope() in textmate.js is no good",
+  "drop: '#key' of the repository, or [key, text]: rules under it ('patterns': at the top) whose pattern has this text",
+  "replace: rules of Sked instead of those with the same key; before, after: rules of Sked to add there ('$self': at the top)"
+ ],
+ "javascript": {
+  "name": "JavaScript",
+  "extensions": [
+   "js",
+   "mjs",
+   "cjs",
+   "jsx",
+   "ts",
+   "tsx",
+   "mts",
+   "cts"
+  ],
+  "source": "https://github.com/microsoft/TypeScript-TmLanguage",
+  "license": "MIT",
+  "keys": {
+   "lineComment": "//",
+   "quotes": "\"'",
+   "indent": "braces",
+   "wordChars": "$"
+  },
+  "definitions": [
+   [
+    "meta.definition.function"
+   ],
+   [
+    "meta.definition.method"
+   ],
+   [
+    "entity.name.function",
+    "function-declaration"
+   ],
+   [
+    "entity.name.function",
+    "function-name"
+   ],
+   [
+    "entity.name.function",
+    "function-expression"
+   ],
+   [
+    "entity.name.function",
+    "method-declaration-name"
+   ],
+   [
+    "entity.name.function",
+    "var-single-variable"
+   ],
+   [
+    "entity.name.function",
+    "var-single-const"
+   ],
+   [
+    "entity.name.function",
+    "field-declaration"
+   ],
+   [
+    "entity.name.type.class",
+    "class-declaration-or-expression-patterns"
+   ],
+   [
+    "entity.name.type.interface"
+   ],
+   [
+    "entity.name.type.enum"
+   ],
+   [
+    "entity.name.type.alias"
+   ],
+   [
+    "entity.name.type.module",
+    "namespace-declaration"
+   ]
+  ],
+  "scopes": [
+   [
+    "storage.type.numeric",
+    "constant.numeric"
+   ],
+   [
+    "variable.language",
+    "keyword.other"
+   ],
+   [
+    "string.template",
+    "string.template.block"
+   ],
+   [
+    "storage.type.function.arrow",
+    null
+   ]
+  ],
+  "replace": {
+   "comment": {
+    "patterns": [ { "include": "#sked-block" }, { "match": "//.*$", "name": "comment.line.javascript" }
+    ]
+   },
+   "sked-block": {
+    "begin": "/\\*",
+    "end": "\\*/",
+    "name": "comment.block.javascript"
+   }
+  }
+ },
+ "java": {
+  "name": "Java",
+  "extensions": [
+   "java"
+  ],
+  "source": "https://github.com/redhat-developer/vscode-java",
+  "license": "MIT",
+  "keys": {
+   "lineComment": "//",
+   "quotes": "'",
+   "indent": "braces",
+   "wordChars": "$"
+  },
+  "definitions": [
+   [
+    "entity.name.function",
+    "methods"
+   ],
+   [
+    "entity.name.function",
+    "record-constructor"
+   ],
+   [
+    "entity.name.type.class",
+    "class"
+   ],
+   [
+    "entity.name.type.enum"
+   ],
+   [
+    "entity.name.type.record"
+   ],
+   [
+    "storage.type.annotation",
+    "annotations",
+    "@interface"
+   ]
+  ],
+  "scopes": [
+   [
+    "storage.type.primitive",
+    "keyword.other"
+   ],
+   [
+    "storage.type.local",
+    "keyword.other"
+   ],
+   [
+    "storage.type.function",
+    null
+   ],
+   [
+    "storage.type.annotation",
+    "variable.other"
+   ],
+   [
+    "storage.type.java",
+    "variable.other"
+   ],
+   [
+    "storage.type.generic",
+    "variable.other"
+   ],
+   [
+    "storage.type.object",
+    "variable.other"
+   ],
+   [
+    "variable.language",
+    "keyword.other"
+   ]
+  ],
+  "drop": [
+   "#comments-javadoc"
+  ],
+  "replace": {
+   "comments": {
+    "patterns": [ { "include": "#sked-block" }, { "match": "//.*$", "name": "comment.line.java" }
+    ]
+   },
+   "comments-inline": {
+    "patterns": [ { "include": "#sked-block" }, { "match": "//.*$", "name": "comment.line.java" }
+    ]
+   },
+   "sked-block": {
+    "begin": "/\\*",
+    "end": "\\*/",
+    "name": "comment.block.java"
+   }
+  }
+ },
+ "go": {
+  "name": "Go",
+  "extensions": [
+   "go"
+  ],
+  "source": "https://github.com/worlpaker/go-syntax",
+  "license": "MIT",
+  "keys": {
+   "lineComment": "//",
+   "quotes": "\"'",
+   "indent": "braces"
+  },
+  "definitions": [
+   [
+    "entity.name.function",
+    "function_declaration"
+   ]
+  ],
+  "scopes": [
+   [
+    "entity.name.function.support",
+    "variable.other"
+   ],
+   [
+    "string.quoted.raw",
+    "string.quoted.raw.block"
+   ],
+   [
+    "constant.other.rune",
+    "string.quoted.rune"
+   ],
+   [
+    "entity.name.import",
+    "string.quoted"
+   ]
+  ],
+  "before": {
+   "type-declarations": [
+    { "match": "(?<=^\\s*type\\s+)[A-Za-z_]\\w*", "name": "support.function.newdef.go"
+    }
+   ],
+   "$self": [
+    { "match": "(?<=^\\s*type\\s+)[A-Za-z_]\\w*", "name": "support.function.newdef.go"
+    },
+    { "match": "(?<=^(?:var|const))\\s+(?=\\w)"
+    },
+    { "match": "(?<=^(?:var|const)\\s+)[A-Za-z_]\\w*", "name": "support.function.newdef.go"
+    }
+   ]
+  },
+  "replace": {
+   "comments": {
+    "patterns": [ { "include": "#sked-block" }, { "match": "//.*$", "name": "comment.line.go" }
+    ]
+   },
+   "sked-block": {
+    "begin": "/\\*",
+    "end": "\\*/",
+    "name": "comment.block.go"
+   }
+  }
+ },
+ "rust": {
+  "name": "Rust",
+  "extensions": [
+   "rs"
+  ],
+  "source": "https://github.com/dustypomerleau/rust-syntax",
+  "license": "MIT",
+  "keys": {
+   "lineComment": "//",
+   "quotes": "",
+   "indent": "braces"
+  },
+  "definitions": [
+   [
+    "entity.name.function",
+    "functions",
+    "(fn)"
+   ],
+   [
+    "entity.name.function.macro.rules"
+   ],
+   [
+    "entity.name.type.macro",
+    "patterns",
+    "macro_rules"
+   ],
+   [
+    "entity.name.module"
+   ],
+   [
+    "entity.name.type.trait"
+   ],
+   [
+    "entity.name.type.struct"
+   ],
+   [
+    "entity.name.type.enum"
+   ],
+   [
+    "entity.name.type.declaration"
+   ],
+   [
+    "constant.other.caps",
+    "constants",
+    "(const)"
+   ]
+  ],
+  "scopes": [
+   [
+    "storage.type.numeric",
+    "constant.numeric",
+    "constants"
+   ],
+   [
+    "variable.language",
+    "keyword.other"
+   ],
+   [
+    "punctuation.definition.interpolation",
+    null
+   ],
+   [
+    "meta.interpolation",
+    null
+   ]
+  ],
+  "before": {
+   "constants": [
+    { "match": "(?<=^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:const|static(?:\\s+mut)?)\\s+)[A-Z_]\\w*", "name": "support.function.newdef.rust"
+    }
+   ]
+  },
+  "replace": {
+   "block-comments": {
+    "patterns": [ { "include": "#sked-block" }
+    ]
+   },
+   "sked-block": {
+    "begin": "/\\*",
+    "end": "\\*/",
+    "name": "comment.block.rust",
+    "patterns": [ { "include": "#sked-block" }
+    ]
+   },
+   "comments": {
+    "patterns": [ { "match": "//.*$", "name": "comment.line.rust" }
+    ]
+   }
+  }
+ },
+ "haskell": {
+  "name": "Haskell",
+  "extensions": [
+   "hs",
+   "hsig"
+  ],
+  "source": "https://github.com/octref/language-haskell",
+  "license": "BSD-3-Clause",
+  "keys": {
+   "lineComment": "--",
+   "quotes": "\"",
+   "wordChars": "'",
+   "indent": "lines",
+   "indentAfter": "(?:(?:^|[^!#$%&*+./<=>?@\\\\^|~:-])(?:=|->|<-)|\\b(?:do|of|where|let|in|if|then|else))$",
+   "blockAfter": "\\b(?:do|of|where|let)\\b",
+   "restartAfter": 1
+  },
+  "definitions": [
+   [
+    "entity.name.function",
+    "fun_decl"
+   ]
+  ],
+  "scopes": [
+   [
+    "storage.type",
+    "variable.other"
+   ],
+   [
+    "constant.other",
+    "variable.other"
+   ],
+   [
+    "support.constant",
+    "variable.other"
+   ],
+   [
+    "meta.preprocessor",
+    null
+   ]
+  ],
+  "drop": [
+   [
+    "comments",
+    "\\{-\\s?"
+   ],
+   [
+    "comments",
+    "(--\\s[$|])"
+   ],
+   [
+    "comments",
+    "(--\\s[*^])"
+   ]
+  ],
+  "before": {
+   "type_signature": [
+    { "match": "(?<=^(?:(?:data|newtype|type|class)(?:\\s+family)?|class\\s[^=]*=>|data\\s[^=]*=>)\\s+)[A-Z][\\w']*", "name": "support.function.newdef.haskell"
+    }
+   ]
+  },
+  "replace": {
+   "block_comment": {
+    "begin": "\\{-",
+    "end": "-\\}",
+    "name": "comment.block.haskell",
+    "patterns": [ { "include": "#block_comment" }
+    ]
+   }
+  }
+ },
+ "commonlisp": {
+  "name": "Common Lisp",
+  "extensions": [
+   "lisp",
+   "lsp",
+   "cl",
+   "asd"
+  ],
+  "source": "https://github.com/qingpeng9802/vscode-common-lisp",
+  "license": "MIT",
+  "keys": {
+   "lineComment": ";",
+   "quotes": "",
+   "indent": "lisp",
+   "indentAlign": [
+    "if",
+    "and",
+    "or",
+    "cond"
+   ],
+   "wordChars": "!$%&*+-./:<=>?@^_~"
+  },
+  "definitions": [
+   [
+    "entity.name",
+    "def-name"
+   ],
+   [
+    "variable.other.constant.defname",
+    "def-name",
+    "defconstant"
+   ]
+  ],
+  "scopes": [
+   [
+    "storage.type.function",
+    "keyword.other"
+   ],
+   [
+    "constant.character.escape",
+    "constant.character"
+   ]
+  ],
+  "before": {
+   "$self": [
+    { "match": "#\\\\(?:[A-Za-z][\\w-]*|.)", "name": "constant.character.commonlisp"
+    },
+    { "begin": "(\\|)", "beginCaptures": { "1": { "name": "punctuation.definition.symbol.begin.commonlisp" } }, "end": "(\\|)", "endCaptures": { "1": { "name": "punctuation.definition.symbol.end.commonlisp" } }, "name": "variable.other.pipequoted.commonlisp", "patterns": [ { "match": "\\\\.", "name": "constant.character.escape.commonlisp" } ]
+    },
+    { "match": "(?<=\\([dD][eE][fF](?:[vV][aA][rR]|[pP][aA][rR][aA][mM][eE][tT][eE][rR])\\s+)[^\\s()\"';`,|]+", "name": "support.function.newdef.commonlisp"
+    }
+   ]
+  },
+  "after": {
+   "$self": [
+    { "match": "[^\\s()\"';`,|]+", "name": "variable.other.commonlisp"
+    }
+   ]
+  },
+  "replace": {
+   "comment": {
+    "match": ";.*$",
+    "name": "comment.line.commonlisp"
+   },
+   "block-comment": {
+    "begin": "#\\|",
+    "end": "\\|#",
+    "name": "comment.block.commonlisp",
+    "patterns": [ { "include": "#block-comment" }
+    ]
+   }
+  }
+ },
+ "sml": {
+  "name": "Standard ML",
+  "extensions": [
+   "sml",
+   "sig",
+   "fun"
+  ],
+  "source": "https://github.com/textmate/standard-ml.tmbundle",
+  "license": "permissive, see LICENSES.md",
+  "keys": {
+   "quotes": "\"",
+   "wordChars": "'",
+   "indent": "lines",
+   "indentAfter": "(?:(?:^|[^!#$%&*+/<=>?@\\\\^|~:-])=>?|\\b(?:let|in|local|struct|sig|of|then|else|with))$",
+   "restartAfter": 1
+  },
+  "drop": [
+   [
+    "patterns",
+    "(let)"
+   ],
+   [
+    "patterns",
+    "(sig)"
+   ],
+   [
+    "patterns",
+    "(fun|and)"
+   ],
+   [
+    "patterns",
+    "(type|eqtype)"
+   ],
+   [
+    "patterns",
+    "functor"
+   ],
+   [
+    "patterns",
+    "val|datatype"
+   ],
+   [
+    "patterns",
+    "\\d*"
+   ],
+   [
+    "patterns",
+    "andalso"
+   ],
+   [
+    "patterns",
+    "#\""
+   ]
+  ],
+  "before": {
+   "$self": [
+    { "match": "#\"(?:[^\"\\\\]|\\\\[^\"]*?(?:\\\\?[\"\\\\]|\\w)*?)\"", "name": "constant.character.sml"
+    },
+    { "match": "\\b(fun|and|structure|signature|functor|datatype|type|eqtype|abstype|withtype|exception)\\s+(?:(?:'\\w+|\\('[^()]*\\))\\s+)?([A-Za-z][\\w']*)", "captures": { "1": { "name": "keyword.other.sml" }, "2": { "name": "support.function.newdef.sml" } }
+    },
+    { "match": "^( {0,3})(val)\\s+(?:(rec)\\s+)?([A-Za-z][\\w']*)", "captures": { "2": { "name": "keyword.other.sml" }, "3": { "name": "keyword.other.sml" }, "4": { "name": "support.function.newdef.sml" } }
+    },
+    { "match": "\\b(?:case|do|else|handle|if|of|raise|then|while)\\b(?!')", "name": "keyword.control.sml"
+    },
+    { "match": "\\b(?:abstype|and|andalso|as|datatype|end|eqtype|exception|fn|fun|functor|in|include|infix|infixr|let|local|nonfix|op|open|orelse|rec|sharing|sig|signature|struct|structure|type|val|where|with|withtype)\\b(?!')", "name": "keyword.other.sml"
+    },
+    { "match": "(?<![\\w'])~?(?:0w(?:x[0-9a-fA-F]+|\\d+)|0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?(?:[eE]~?\\d+)?)(?![\\w'])", "name": "constant.numeric.sml"
+    }
+   ]
+  },
+  "after": {
+   "$self": [
+    { "match": "'*[A-Za-z][\\w']*", "name": "variable.other.sml"
+    }
+   ]
+  }
+ }
+}

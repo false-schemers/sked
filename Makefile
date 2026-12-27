@@ -84,6 +84,7 @@ test:
 	node test/run-tests.js
 	node test/search-test.js
 	node test/indent-test.js
+	node test/textmate-test.js
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) -o $(BUILDDIR)/config-test test/config-test.c src/config.c
 	./$(BUILDDIR)/config-test

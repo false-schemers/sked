@@ -4,12 +4,9 @@
   "extensions": [
     "scm",
     "ss",
-    "sch",
-    "rkt",
-    "sf",
-    "sps",
     "sls",
-    "sld"
+    "sld",
+    "sf"
   ],
   "lineComment": ";",
   "expressionComment": "#;",

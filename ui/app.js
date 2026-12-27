@@ -349,12 +349,14 @@
 
   async function loadExtensions() {
     var gfiles = await Bridge.listDir('grammars');
+    gfiles = gfiles.filter(function (f) { return /\.json$/i.test(f) && !/^index\.json$/i.test(f); });
+    // all at once: one after the other would delay the start
+    var loading = gfiles.map(function (f) {
+      return fetch(rootUrl('grammars/' + f)).then(function (r) { return r.json(); }).catch(function () { return null; });
+    });
     for (var i = 0; i < gfiles.length; i++) {
-      var f = gfiles[i];
-      if (!/\.json$/i.test(f) || /^index\.json$/i.test(f)) continue;
+      var f = gfiles[i], json = await loading[i];
       try {
-        var r = await fetch(rootUrl('grammars/' + f));
-        var json = await r.json();
         var g = registry.loadJson(json);
         grammarsById[g.id] = g;
       } catch (e) {
@@ -705,7 +707,7 @@
     if (a === b) return true;
     if (!a || !b || a.stack.length !== b.stack.length) return false;
     for (var i = 0; i < a.stack.length; i++) {
-      if (a.stack[i].rule !== b.stack[i].rule) return false;
+      if (a.stack[i].rule !== b.stack[i].rule || a.stack[i].end !== b.stack[i].end || a.stack[i].atEnd !== b.stack[i].atEnd) return false;
     }
     return true;
   }

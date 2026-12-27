@@ -26,6 +26,9 @@
  * injections, no (?x) extended mode, no external includes. Regexes are
  * JavaScript RegExp. Lookbehind (?<=...) works in modern browsers.
  *
+ * Grammars made by tools/textmate.js have "textmate": true and are read by
+ * TextMate's own rules, see tokenizeTextMate().
+ *
  * An "end" that matches the empty end of a line, like (\")|$, ends the rule
  * there, as for a string that cannot go on in the next line.
  *
@@ -323,6 +326,7 @@
   // {rule, open: true or false, start, end} of what begin or end matched; and
   // marks.matches, if there, what match rules matched: {rule, start, end}.
   Grammar.prototype.tokenizeLine = function (line, state, marks) {
+    if (this.json.textmate) return this.tokenizeTextMate(line, state, marks);
     var stack = (state && state.stack) ? state.stack.slice() : [];
     var tokens = [];
     var pos = 0;
@@ -403,6 +407,168 @@
       if (marks) marks.push({ rule: last, open: false, start: line.length, end: line.length });
     }
     return { tokens: tokens, state: { stack: stack } };
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* TextMate's rules, for converted grammars                            */
+  /* ------------------------------------------------------------------ */
+
+  // What differs from the above: a line is searched with its \n; "end" comes
+  // before "patterns" (unless applyEndPatternLast); rules without a name look
+  // like what is around them; "contentName" is the scope between begin and end;
+  // captures overlap, the inner ones on top, and can have "patterns"; \1 in
+  // "end" is what a group of "begin" matched; \G is where the last begin or the
+  // text of the capture ended or started; and a rule that matches nothing again
+  // and again ends the line.
+
+  var MAX_TEXTMATE_LINE = 10000;
+
+  // The first match of rule[kind] from pos on; anchor: where \G is, or -1.
+  // source: for an "end" with the text of "begin" in it.
+  var HAS_G = { match: '_tmg_match', begin: '_tmg_begin', end: '_tmg_end' };
+  var TM = { match: '_tm_match', begin: '_tm_begin', end: '_tm_end' };
+  function hasAnchor(rule, kind) {
+    var has = rule[HAS_G[kind]];
+    return has === undefined ? (rule[HAS_G[kind]] = /\\G/.test(rule[kind])) : has;
+  }
+  function searchTextMate(rule, kind, line, pos, anchor, source) {
+    var c = rule[TM[kind]];
+    if (!c || source != null || hasAnchor(rule, kind)) c = compileTextMate(rule, kind, pos, anchor, source);
+    if (c.line === line && c.from <= pos && (!c.found || c.found.index >= pos)) return c.found;
+    c.re.lastIndex = pos;
+    c.line = line;
+    c.from = pos;
+    return (c.found = c.re.exec(line));
+  }
+  // The compiled pattern and its last search. Those with \G are different at each position.
+  function compileTextMate(rule, kind, pos, anchor, source) {
+    var g = hasAnchor(rule, kind), key = (source == null ? '' : source) + (!g ? '' : anchor === pos ? '\n' + pos : '\nno');
+    var all = rule._tm_all || (rule._tm_all = {}), c = all[kind + key];
+    if (c) return c;
+    if (source == null) source = rule[kind];
+    if (g) source = source.replace(/(\\[^G])|\\G/g, function (m, other) { return other || (anchor === pos ? '(?<=^[^\\n]{' + pos + '})' : '(?!)'); });
+    var captures = kind === 'match' ? rule.captures : kind === 'begin' ? rule.beginCaptures : rule.endCaptures, re;
+    try { re = new RegExp(source, 'gm' + (captures ? 'd' : '')); }
+    catch (e) { try { re = new RegExp(source, 'gm'); } catch (e2) { re = /(?!)/g; } }
+    c = all[kind + key] = { re: re, line: null, from: 0, found: null };
+    if (!key) rule[TM[kind]] = c;
+    return c;
+  }
+
+  Grammar.prototype.tokenizeTextMate = function (line, state, marks) {
+    var stack = state && state.stack ? state.stack.slice() : [], tokens = [];
+    if (line.length > MAX_TEXTMATE_LINE) { // such patterns could take forever
+      pushToken(tokens, 0, line.length, stack.length ? stack[stack.length - 1].scope : '', line);
+      return { tokens: tokens, state: { stack: stack } };
+    }
+    this.scanTextMate(line + '\n', 0, stack, function (start, end, scope) {
+      pushToken(tokens, start, Math.min(end, line.length), scope, line);
+    }, marks, '');
+    if (marks) [marks, marks.matches || []].forEach(function (list) {
+      list.forEach(function (m) { m.start = Math.min(m.start, line.length); m.end = Math.min(m.end, line.length); });
+    });
+    return { tokens: tokens, state: { stack: stack } };
+  };
+
+  // Reads text, of which there is no more than one line, from pos on. push gets
+  // the scopes, stack is changed. inner: for the text of a capture.
+  Grammar.prototype.scanTextMate = function (text, pos, stack, push, marks, scope, inner) {
+    var self = this, nexts = new Map(); // as in tokenizeLine()
+    var since = []; // where in this line the rules on the stack began
+    var anchor = inner || stack.length && stack[stack.length - 1].atEnd ? pos : -1;
+    var top = function () { return stack[stack.length - 1]; };
+    var around = function () { return stack.length ? top().scope : scope; };
+
+    function emit(match, captures, plain) {
+      var start = match.index, end = start + match[0].length;
+      if (!captures || !match.indices || end === start) { push(start, end, plain); return; }
+      var scopes = [], i;
+      for (i = start; i < end; i++) scopes.push(plain);
+      Object.keys(captures).forEach(function (n) { // in the order of their numbers
+        var range = match.indices[n], c = captures[n];
+        if (!range) return;
+        var name = c.name || scopes[range[0] - start];
+        for (var k = Math.max(range[0], start); k < range[1] && k < end; k++) if (c.name) scopes[k - start] = name;
+        if (c.patterns && range[1] > range[0]) {
+          self.scanTextMate(text.slice(0, range[1]), range[0], [{ rule: c, patterns: c.patterns, scope: name || '' }], function (a, b, s) {
+            if (s !== (name || '')) for (var j = Math.max(a, start); j < b && j < end; j++) scopes[j - start] = s;
+          }, null, '', true);
+        }
+      });
+      for (i = 0; i < scopes.length;) {
+        var from = i;
+        while (i < scopes.length && scopes[i] === scopes[from]) i++;
+        push(start + from, start + i, scopes[from]);
+      }
+    }
+
+    while (pos <= text.length) {
+      var frame = top(), patterns = this.expand(frame ? frame.patterns : this.rootPatterns);
+      var best = null, rule = null, end = null;
+      if (frame && frame.rule.end != null) {
+        end = searchTextMate(frame.rule, 'end', text, pos, anchor, frame.end);
+      }
+      var next = nexts.get(patterns), bestAt = Infinity;
+      if (!next) nexts.set(patterns, next = []);
+      for (var i = 0; i < patterns.length; i++) {
+        var p = patterns[i], kind = p.begin != null ? 'begin' : 'match';
+        if (p[kind] == null) continue;
+        if (next[i] === undefined || next[i] < pos || hasAnchor(p, kind)) {
+          var m = searchTextMate(p, kind, text, pos, anchor);
+          next[i] = m ? m.index : Infinity;
+        }
+        if (next[i] < bestAt) {
+          rule = p; bestAt = next[i];
+          if (bestAt === pos) break;
+        }
+      }
+      if (rule) best = searchTextMate(rule, rule.begin != null ? 'begin' : 'match', text, pos, anchor);
+      var ends = end && (!best || (frame.rule.applyEndPatternLast ? end.index < best.index : end.index <= best.index));
+      var found = ends ? end : best;
+      if (!found) break;
+      push(pos, found.index, around());
+      var to = found.index + found[0].length, moved = to > pos;
+      if (ends) {
+        var outside = stack.length > 1 ? stack[stack.length - 2].scope : scope;
+        emit(found, frame.rule.endCaptures, frame.rule.name || outside);
+        if (!moved && since[stack.length - 1] === pos) { pos = to; break; } // began here, too
+        stack.pop();
+        since.length = stack.length;
+        anchor = frame.anchor == null ? -1 : frame.anchor;
+        if (marks) marks.push({ rule: frame.rule, open: false, start: found.index, end: to });
+      } else {
+        var name = rule.name || around();
+        emit(found, rule.begin != null ? rule.beginCaptures : rule.captures, name);
+        if (rule.begin == null) {
+          if (marks && marks.matches && moved) marks.matches.push({ rule: rule, start: found.index, end: to });
+          if (!moved) { // TextMate leaves the rule around it, too
+            if (stack.length > 1 || stack.length && !inner) {
+              if (marks) marks.push({ rule: frame.rule, open: false, start: to, end: to });
+              stack.pop();
+            }
+            pos = to;
+            break;
+          }
+        } else {
+          var again = false;
+          for (var s = stack.length - 1; !moved && s >= 0 && since[s] === pos; s--) if (stack[s].rule === rule) again = true;
+          if (again) { pos = to; break; }
+          var inside = { rule: rule, patterns: rule.patterns || [], scope: rule.contentName || name };
+          if (rule._tm_back === undefined) rule._tm_back = /\\[1-9]/.test(rule.end || '');
+          if (rule._tm_back) {
+            inside.end = rule.end.replace(/\\([1-9])/g, function (all, n) { return (found[n] || '').replace(/[-\\{}*+?|^$.,[\]()#\s]/g, '\\$&'); });
+          }
+          if (to === text.length && !inner) inside.atEnd = true;
+          Object.defineProperty(inside, 'anchor', { value: anchor, enumerable: false });
+          since[stack.length] = pos;
+          stack.push(inside);
+          if (marks) marks.push({ rule: rule, open: true, start: found.index, end: to });
+          anchor = to;
+        }
+      }
+      pos = to;
+    }
+    push(pos, text.length, around());
   };
 
   Grammar.prototype.tokenize = function (text) {

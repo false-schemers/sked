@@ -1661,7 +1661,7 @@ static void cb_open_dialog(webui_event_t *e) {
     ofn.lStructSize = sizeof ofn;
     ofn.lpstrFile = file;
     ofn.nMaxFile = PATH_MAX;
-    ofn.lpstrFilter = L"All Files\0*.*\0Scheme\0*.scm;*.ss;*.sch\0Text\0*.txt\0";
+    ofn.lpstrFilter = L"All Files\0*.*\0Scheme\0*.scm;*.ss;*.sls;*.sld;*.sf\0Text\0*.txt\0";
     /* OFN_NOCHANGEDIR: without it the dialog changes the process CWD to
      * the opened file's directory, which would break the relative-path
      * discovery of grammars/ and themes/ */

@@ -1,0 +1,1454 @@
+{
+ "id": "java",
+ "name": "Java",
+ "extensions": [
+  "java"
+ ],
+ "textmate": true,
+ "source": "https://github.com/redhat-developer/vscode-java",
+ "lineComment": "//",
+ "quotes": "'",
+ "indent": "braces",
+ "wordChars": "$",
+ "definitionScopes": [
+  "support.function.newdef"
+ ],
+ "globalDefinitions": true,
+ "atomScopes": [
+  "variable.other",
+  "support.function.newdef",
+  "keyword",
+  "constant"
+ ],
+ "brackets": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ]
+ ],
+ "patterns": [
+  {
+   "include": "#$self"
+  }
+ ],
+ "repository": {
+  "all-types": {
+   "patterns": [
+    {
+     "include": "#primitive-arrays"
+    },
+    {
+     "include": "#primitive-types"
+    },
+    {
+     "include": "#object-types"
+    }
+   ]
+  },
+  "annotations": {
+   "patterns": [
+    {
+     "begin": "((@)\\s*([^\\s(]+))(\\()",
+     "beginCaptures": {
+      "3": {
+       "name": "variable.other.java"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "match": "(\\w*)\\s*(=)",
+       "captures": {
+        "1": {
+         "name": "constant.other.java"
+        }
+       }
+      },
+      {
+       "include": "#code"
+      }
+     ]
+    },
+    {
+     "match": "(@)(interface)\\s+(\\w*)|((@)\\s*(\\w+))",
+     "captures": {
+      "2": {
+       "name": "keyword.other.java"
+      },
+      "3": {
+       "name": "variable.other.java"
+      },
+      "6": {
+       "name": "variable.other.java"
+      }
+     }
+    }
+   ]
+  },
+  "anonymous-block-and-instance-initializer": {
+   "begin": "\\{",
+   "end": "\\}",
+   "patterns": [
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "anonymous-classes-and-new": {
+   "begin": "\\bnew\\b",
+   "beginCaptures": {
+    "0": {
+     "name": "keyword.control.java"
+    }
+   },
+   "end": "(?=;|\\)|\\]|\\.|,|\\?|:|\\}|\\+|\\-|\\*|\\/(?!\\/|\\*)|%|!|&|\\||\\^|=)",
+   "patterns": [
+    {
+     "include": "#comments"
+    },
+    {
+     "include": "#function-call"
+    },
+    {
+     "include": "#all-types"
+    },
+    {
+     "begin": "(?<=\\))",
+     "end": "(?=;|\\)|\\]|\\.|,|\\?|:|\\}|\\+|\\-|\\*|\\/(?!\\/|\\*)|%|!|&|\\||\\^|=)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#class-body"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "(?<=\\])",
+     "end": "(?=;|\\)|\\]|\\.|,|\\?|:|\\}|\\+|\\-|\\*|\\/(?!\\/|\\*)|%|!|&|\\||\\^|=)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "begin": "\\{",
+       "end": "\\}",
+       "patterns": [
+        {
+         "include": "#code"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "include": "#parens"
+    }
+   ]
+  },
+  "assertions": {
+   "patterns": [
+    {
+     "begin": "\\b(assert)\\s",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.java"
+      }
+     },
+     "end": "$",
+     "patterns": [
+      {
+       "match": ":"
+      },
+      {
+       "include": "#code"
+      }
+     ]
+    }
+   ]
+  },
+  "class": {
+   "begin": "(?=\\w?[\\w\\s-]*\\b(?:class|(?<!@)interface|enum)\\s+[\\w$]+)",
+   "end": "\\}",
+   "patterns": [
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "include": "#generics"
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "match": "(class|(?<!@)interface|enum)\\s+([\\w$]+)",
+     "captures": {
+      "1": {
+       "name": "keyword.other.java"
+      },
+      "2": {
+       "name": "support.function.newdef.java"
+      }
+     }
+    },
+    {
+     "begin": "extends",
+     "beginCaptures": {
+      "0": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "(?=\\{|implements|permits)",
+     "patterns": [
+      {
+       "include": "#object-types-inherited"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "begin": "(implements)\\s",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "(?=\\s*extends|permits|\\{)",
+     "patterns": [
+      {
+       "include": "#object-types-inherited"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "begin": "(permits)\\s",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "(?=\\s*extends|implements|\\{)",
+     "patterns": [
+      {
+       "include": "#object-types-inherited"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "begin": "\\{",
+     "end": "(?=\\})",
+     "patterns": [
+      {
+       "include": "#class-body"
+      }
+     ]
+    }
+   ]
+  },
+  "class-body": {
+   "patterns": [
+    {
+     "include": "#comments"
+    },
+    {
+     "include": "#enums"
+    },
+    {
+     "include": "#class"
+    },
+    {
+     "include": "#generics"
+    },
+    {
+     "include": "#static-initializer"
+    },
+    {
+     "include": "#class-fields-and-methods"
+    },
+    {
+     "include": "#annotations"
+    },
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "include": "#member-variables"
+    },
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "class-fields-and-methods": {
+   "patterns": [
+    {
+     "begin": "(?=\\=)",
+     "end": "(?=;)",
+     "patterns": [
+      {
+       "include": "#code"
+      }
+     ]
+    },
+    {
+     "include": "#methods"
+    }
+   ]
+  },
+  "code": {
+   "patterns": [
+    {
+     "include": "#annotations"
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "include": "#enums"
+    },
+    {
+     "include": "#class"
+    },
+    {
+     "include": "#record"
+    },
+    {
+     "include": "#anonymous-block-and-instance-initializer"
+    },
+    {
+     "include": "#try-catch-finally"
+    },
+    {
+     "include": "#assertions"
+    },
+    {
+     "include": "#parens"
+    },
+    {
+     "include": "#constants-and-special-vars"
+    },
+    {
+     "include": "#numbers"
+    },
+    {
+     "include": "#anonymous-classes-and-new"
+    },
+    {
+     "include": "#lambda-expression"
+    },
+    {
+     "include": "#keywords"
+    },
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "include": "#method-call"
+    },
+    {
+     "include": "#function-call"
+    },
+    {
+     "include": "#variables"
+    },
+    {
+     "include": "#variables-local"
+    },
+    {
+     "include": "#objects"
+    },
+    {
+     "include": "#properties"
+    },
+    {
+     "include": "#strings"
+    },
+    {
+     "include": "#all-types"
+    },
+    {
+     "match": ","
+    },
+    {
+     "match": "\\."
+    },
+    {
+     "match": ";"
+    }
+   ]
+  },
+  "comments": {
+   "patterns": [
+    {
+     "include": "#sked-block"
+    },
+    {
+     "match": "//.*$",
+     "name": "comment.line.java"
+    }
+   ]
+  },
+  "constants-and-special-vars": {
+   "patterns": [
+    {
+     "name": "constant.language.java",
+     "match": "\\b(true|false|null)\\b"
+    },
+    {
+     "name": "keyword.other.java",
+     "match": "\\bthis\\b"
+    },
+    {
+     "name": "keyword.other.java",
+     "match": "\\bsuper\\b"
+    }
+   ]
+  },
+  "enums": {
+   "begin": "^\\s*([\\w\\s]*)(enum)\\s+(\\w+)",
+   "beginCaptures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#storage-modifiers"
+      }
+     ]
+    },
+    "2": {
+     "name": "keyword.other.java"
+    },
+    "3": {
+     "name": "support.function.newdef.java"
+    }
+   },
+   "end": "\\}",
+   "patterns": [
+    {
+     "begin": "\\b(extends)\\b",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "(?=\\{|\\bimplements\\b)",
+     "patterns": [
+      {
+       "include": "#object-types-inherited"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "begin": "\\b(implements)\\b",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "(?=\\{|\\bextends\\b)",
+     "patterns": [
+      {
+       "include": "#object-types-inherited"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "begin": "\\{",
+     "end": "(?=\\})",
+     "patterns": [
+      {
+       "begin": "(?<=\\{)",
+       "end": "(?=;|\\})",
+       "patterns": [
+        {
+         "include": "#comments"
+        },
+        {
+         "begin": "\\b(\\w+)\\b",
+         "beginCaptures": {
+          "1": {
+           "name": "constant.other.java"
+          }
+         },
+         "end": "(,)|(?=;|\\})",
+         "patterns": [
+          {
+           "include": "#comments"
+          },
+          {
+           "begin": "\\(",
+           "end": "\\)",
+           "patterns": [
+            {
+             "include": "#code"
+            }
+           ]
+          },
+          {
+           "begin": "\\{",
+           "end": "\\}",
+           "patterns": [
+            {
+             "include": "#class-body"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "include": "#class-body"
+      }
+     ]
+    }
+   ]
+  },
+  "function-call": {
+   "begin": "([A-Za-z_$][\\w$]*)\\s*(\\()",
+   "beginCaptures": {
+    "1": {
+     "name": "variable.other.java"
+    }
+   },
+   "end": "\\)",
+   "patterns": [
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "generics": {
+   "begin": "<",
+   "end": ">",
+   "patterns": [
+    {
+     "name": "keyword.other.java",
+     "match": "\\b(extends|super)\\b"
+    },
+    {
+     "match": "(?<!\\.)([a-zA-Z$_][a-zA-Z0-9$_]*)(?=\\s*<)",
+     "captures": {
+      "1": {
+       "name": "variable.other.java"
+      }
+     }
+    },
+    {
+     "include": "#primitive-arrays"
+    },
+    {
+     "name": "variable.other.java",
+     "match": "[a-zA-Z$_][a-zA-Z0-9$_]*"
+    },
+    {
+     "name": "variable.other.java",
+     "match": "\\?"
+    },
+    {
+     "match": "&"
+    },
+    {
+     "match": ","
+    },
+    {
+     "match": "\\."
+    },
+    {
+     "include": "#parens"
+    },
+    {
+     "include": "#generics"
+    },
+    {
+     "include": "#comments"
+    }
+   ]
+  },
+  "keywords": {
+   "patterns": [
+    {
+     "name": "keyword.control.java",
+     "match": "\\bthrow\\b"
+    },
+    {
+     "name": "keyword.control.java",
+     "match": "\\?|:"
+    },
+    {
+     "name": "keyword.control.java",
+     "match": "\\b(return|yield|break|case|continue|default|do|while|for|switch|if|else)\\b"
+    },
+    {
+     "name": "keyword.operator.java",
+     "match": "\\b(instanceof)\\b"
+    },
+    {
+     "match": "(<<|>>>?|~|\\^)"
+    },
+    {
+     "match": "((&|\\^|\\||<<|>>>?)=)"
+    },
+    {
+     "match": "(===?|!=|<=|>=|<>|<|>)"
+    },
+    {
+     "match": "([+*/%-]=)"
+    },
+    {
+     "match": "(=)"
+    },
+    {
+     "match": "(\\-\\-|\\+\\+)"
+    },
+    {
+     "match": "(\\-|\\+|\\*|\\/|%)"
+    },
+    {
+     "match": "(!|&&|\\|\\|)"
+    },
+    {
+     "match": "(\\||&)"
+    },
+    {
+     "name": "keyword.other.java",
+     "match": "\\b(const|goto)\\b"
+    }
+   ]
+  },
+  "lambda-expression": {
+   "patterns": [
+    {
+     "match": "->"
+    }
+   ]
+  },
+  "member-variables": {
+   "begin": "(?=private|protected|public|native|synchronized|abstract|threadsafe|transient|static|final)",
+   "end": "(?=\\=|;)",
+   "patterns": [
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "include": "#variables"
+    },
+    {
+     "include": "#primitive-arrays"
+    },
+    {
+     "include": "#object-types"
+    }
+   ]
+  },
+  "method-call": {
+   "begin": "(\\.)\\s*([A-Za-z_$][\\w$]*)\\s*(\\()",
+   "beginCaptures": {
+    "2": {
+     "name": "variable.other.java"
+    }
+   },
+   "end": "\\)",
+   "patterns": [
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "methods": {
+   "begin": "(?!new)(?=[\\w<].*\\s+)(?=([^=/]|/(?!/))+\\()",
+   "end": "(\\})|(?=;)",
+   "patterns": [
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "begin": "(\\w+)\\s*(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "support.function.newdef.java"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#parameters"
+      },
+      {
+       "include": "#parens"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "include": "#generics"
+    },
+    {
+     "begin": "(?=\\w.*\\s+\\w+\\s*\\()",
+     "end": "(?=\\s+\\w+\\s*\\()",
+     "patterns": [
+      {
+       "include": "#all-types"
+      },
+      {
+       "include": "#parens"
+      },
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "include": "#throws"
+    },
+    {
+     "begin": "\\{",
+     "end": "(?=\\})",
+     "patterns": [
+      {
+       "include": "#code"
+      }
+     ]
+    },
+    {
+     "include": "#comments"
+    }
+   ]
+  },
+  "module": {
+   "begin": "((open)\\s)?(module)\\s+(\\w+)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.java"
+    },
+    "3": {
+     "name": "keyword.other.java"
+    },
+    "4": {
+     "name": "variable.other.java"
+    }
+   },
+   "end": "\\}",
+   "patterns": [
+    {
+     "begin": "\\{",
+     "end": "(?=\\})",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "name": "keyword.other.java",
+       "match": "\\b(requires|transitive|exports|opens|to|uses|provides|with)\\b"
+      }
+     ]
+    }
+   ]
+  },
+  "numbers": {
+   "patterns": [
+    {
+     "name": "constant.numeric.java",
+     "match": "\\b(?<!\\$)0(x|X)((?<!\\.)[0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?[Ll]?(?!\\.)|([0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?\\.?|([0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?)?\\.[0-9a-fA-F]([0-9a-fA-F_]*[0-9a-fA-F])?)[Pp][+-]?[0-9]([0-9_]*[0-9])?[FfDd]?)\\b(?!\\$)"
+    },
+    {
+     "name": "constant.numeric.java",
+     "match": "\\b(?<!\\$)0(b|B)[01]([01_]*[01])?[Ll]?\\b(?!\\$)"
+    },
+    {
+     "name": "constant.numeric.java",
+     "match": "\\b(?<!\\$)0[0-7]([0-7_]*[0-7])?[Ll]?\\b(?!\\$)"
+    },
+    {
+     "name": "constant.numeric.java",
+     "match": "(?<!\\$)(\\b[0-9]([0-9_]*[0-9])?\\.\\B(?!\\.)|\\b[0-9]([0-9_]*[0-9])?\\.([Ee][+-]?[0-9]([0-9_]*[0-9])?)[FfDd]?\\b|\\b[0-9]([0-9_]*[0-9])?\\.([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]\\b|\\b[0-9]([0-9_]*[0-9])?\\.([0-9]([0-9_]*[0-9])?)([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]?\\b|(?<!\\.)\\B\\.[0-9]([0-9_]*[0-9])?([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]?\\b|\\b[0-9]([0-9_]*[0-9])?([Ee][+-]?[0-9]([0-9_]*[0-9])?)[FfDd]?\\b|\\b[0-9]([0-9_]*[0-9])?([Ee][+-]?[0-9]([0-9_]*[0-9])?)?[FfDd]\\b|\\b(0|[1-9]([0-9_]*[0-9])?)(?!\\.)[Ll]?\\b)(?!\\$)"
+    }
+   ]
+  },
+  "object-types": {
+   "patterns": [
+    {
+     "include": "#generics"
+    },
+    {
+     "begin": "\\b((?:[A-Za-z_]\\w*\\s*\\.\\s*)*)([A-Z_]\\w*)\\s*(?=\\[)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "name": "variable.other.java",
+         "match": "[A-Za-z_]\\w*"
+        },
+        {
+         "match": "\\."
+        }
+       ]
+      },
+      "2": {
+       "name": "variable.other.java"
+      }
+     },
+     "end": "(?!\\s*\\[)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "include": "#parens"
+      }
+     ]
+    },
+    {
+     "match": "\\b((?:[A-Za-z_]\\w*\\s*\\.\\s*)*[A-Z_]\\w*)\\s*(?=<)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "name": "variable.other.java",
+         "match": "[A-Za-z_]\\w*"
+        },
+        {
+         "match": "\\."
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "\\b((?:[A-Za-z_]\\w*\\s*\\.\\s*)*[A-Z_]\\w*)\\b((?=\\s*[A-Za-z$_\\n])|(?=\\s*\\.\\.\\.))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "name": "variable.other.java",
+         "match": "[A-Za-z_]\\w*"
+        },
+        {
+         "match": "\\."
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "object-types-inherited": {
+   "patterns": [
+    {
+     "include": "#generics"
+    },
+    {
+     "name": "variable.other.java",
+     "match": "\\b(?:[A-Z]\\w*\\s*(\\.)\\s*)*[A-Z]\\w*\\b"
+    },
+    {
+     "match": ","
+    }
+   ]
+  },
+  "objects": {
+   "name": "variable.other.java",
+   "match": "(?<![\\w$])[a-zA-Z_$][\\w$]*(?=\\s*\\.\\s*[\\w$]+)"
+  },
+  "parameters": {
+   "patterns": [
+    {
+     "name": "keyword.other.java",
+     "match": "\\bfinal\\b"
+    },
+    {
+     "include": "#annotations"
+    },
+    {
+     "include": "#all-types"
+    },
+    {
+     "include": "#strings"
+    },
+    {
+     "name": "variable.other.java",
+     "match": "\\w+"
+    },
+    {
+     "match": ","
+    },
+    {
+     "match": "\\.\\.\\."
+    }
+   ]
+  },
+  "parens": {
+   "patterns": [
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#code"
+      }
+     ]
+    },
+    {
+     "begin": "\\[",
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#code"
+      }
+     ]
+    },
+    {
+     "begin": "\\{",
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#code"
+      }
+     ]
+    }
+   ]
+  },
+  "primitive-arrays": {
+   "patterns": [
+    {
+     "begin": "\\b(void|boolean|byte|char|short|int|float|long|double)\\b\\s*(?=\\[)",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "(?!\\s*\\[)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "include": "#parens"
+      }
+     ]
+    }
+   ]
+  },
+  "primitive-types": {
+   "name": "keyword.other.java",
+   "match": "\\b(void|boolean|byte|char|short|int|float|long|double)\\b"
+  },
+  "properties": {
+   "patterns": [
+    {
+     "match": "(\\.)\\s*(new)",
+     "captures": {
+      "2": {
+       "name": "keyword.control.java"
+      }
+     }
+    },
+    {
+     "match": "(\\.)\\s*([a-zA-Z_$][\\w$]*)(?=\\s*\\.\\s*[a-zA-Z_$][\\w$]*)",
+     "captures": {
+      "2": {
+       "name": "variable.other.java"
+      }
+     }
+    },
+    {
+     "match": "(\\.)\\s*([a-zA-Z_$][\\w$]*)",
+     "captures": {
+      "2": {
+       "name": "variable.other.java"
+      }
+     }
+    },
+    {
+     "match": "(\\.)\\s*([0-9][\\w$]*)",
+     "captures": {
+      "2": {
+       "name": "invalid.illegal.java"
+      }
+     }
+    }
+   ]
+  },
+  "record": {
+   "begin": "(?=\\w?[\\w\\s]*\\b(?:record)\\s+[\\w$]+)",
+   "end": "\\}",
+   "patterns": [
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "begin": "(record)\\s+([\\w$]+)",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      },
+      "2": {
+       "name": "support.function.newdef.java"
+      }
+     },
+     "end": "(?=\\{)",
+     "patterns": [
+      {
+       "include": "#generics"
+      },
+      {
+       "include": "#comments"
+      },
+      {
+       "begin": "\\(",
+       "end": "\\)",
+       "patterns": [
+        {
+         "include": "#code"
+        }
+       ]
+      },
+      {
+       "begin": "(implements)\\s",
+       "beginCaptures": {
+        "1": {
+         "name": "keyword.other.java"
+        }
+       },
+       "end": "(?=\\s*\\{)",
+       "patterns": [
+        {
+         "include": "#object-types-inherited"
+        },
+        {
+         "include": "#comments"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "include": "#record-body"
+    }
+   ]
+  },
+  "record-body": {
+   "begin": "\\{",
+   "end": "(?=\\})",
+   "patterns": [
+    {
+     "include": "#record-constructor"
+    },
+    {
+     "include": "#class-body"
+    }
+   ]
+  },
+  "record-constructor": {
+   "begin": "(?!new)(?=[\\w<].*\\s+)(?=([^\\(=/]|/(?!/))+(?=\\{))",
+   "end": "(\\})|(?=;)",
+   "patterns": [
+    {
+     "include": "#storage-modifiers"
+    },
+    {
+     "begin": "(\\w+)",
+     "beginCaptures": {
+      "1": {
+       "name": "support.function.newdef.java"
+      }
+     },
+     "end": "(?=\\s*\\{)",
+     "patterns": [
+      {
+       "include": "#comments"
+      }
+     ]
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "begin": "\\{",
+     "end": "(?=\\})",
+     "patterns": [
+      {
+       "include": "#code"
+      }
+     ]
+    }
+   ]
+  },
+  "static-initializer": {
+   "patterns": [
+    {
+     "include": "#anonymous-block-and-instance-initializer"
+    },
+    {
+     "name": "keyword.other.java",
+     "match": "static"
+    }
+   ]
+  },
+  "storage-modifiers": {
+   "name": "keyword.other.java",
+   "match": "\\b(public|private|protected|static|final|native|synchronized|abstract|threadsafe|transient|volatile|default|strictfp|sealed|non-sealed)\\b"
+  },
+  "strings": {
+   "patterns": [
+    {
+     "name": "string.quoted.triple.java",
+     "begin": "\"\"\"",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.java"
+      }
+     },
+     "end": "\"\"\"",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.java"
+      }
+     },
+     "patterns": [
+      {
+       "name": "constant.character.escape.java",
+       "match": "(\\\\\"\"\")(?!\")|(\\\\.)"
+      }
+     ]
+    },
+    {
+     "name": "string.quoted.double.java",
+     "begin": "\"",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.java"
+      }
+     },
+     "end": "\"",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.java"
+      }
+     },
+     "patterns": [
+      {
+       "name": "constant.character.escape.java",
+       "match": "\\\\."
+      }
+     ]
+    },
+    {
+     "name": "string.quoted.single.java",
+     "begin": "'",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.java"
+      }
+     },
+     "end": "'",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.java"
+      }
+     },
+     "patterns": [
+      {
+       "name": "constant.character.escape.java",
+       "match": "\\\\."
+      }
+     ]
+    }
+   ]
+  },
+  "throws": {
+   "begin": "throws",
+   "beginCaptures": {
+    "0": {
+     "name": "keyword.other.java"
+    }
+   },
+   "end": "(?=\\{|;)",
+   "patterns": [
+    {
+     "match": ","
+    },
+    {
+     "name": "variable.other.java",
+     "match": "[a-zA-Z$_][\\.a-zA-Z0-9$_]*"
+    },
+    {
+     "include": "#comments"
+    }
+   ]
+  },
+  "try-catch-finally": {
+   "patterns": [
+    {
+     "begin": "\\btry\\b",
+     "beginCaptures": {
+      "0": {
+       "name": "keyword.control.java"
+      }
+     },
+     "end": "\\}",
+     "patterns": [
+      {
+       "begin": "\\(",
+       "end": "\\)",
+       "patterns": [
+        {
+         "include": "#code"
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "(?=\\})",
+       "patterns": [
+        {
+         "include": "#code"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "\\b(catch)\\b",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.java"
+      }
+     },
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "begin": "\\(",
+       "end": "\\)",
+       "patterns": [
+        {
+         "include": "#comments"
+        },
+        {
+         "include": "#storage-modifiers"
+        },
+        {
+         "begin": "[a-zA-Z$_][\\.a-zA-Z0-9$_]*",
+         "beginCaptures": {
+          "0": {
+           "name": "variable.other.java"
+          }
+         },
+         "end": "(\\|)|(?=\\))",
+         "patterns": [
+          {
+           "include": "#comments"
+          },
+          {
+           "match": "\\w+",
+           "captures": {
+            "0": {
+             "name": "variable.other.java"
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "begin": "\\{",
+       "end": "(?=\\})",
+       "patterns": [
+        {
+         "include": "#code"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "begin": "\\bfinally\\b",
+     "beginCaptures": {
+      "0": {
+       "name": "keyword.control.java"
+      }
+     },
+     "end": "\\}",
+     "patterns": [
+      {
+       "begin": "\\{",
+       "end": "(?=\\})",
+       "patterns": [
+        {
+         "include": "#code"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "variables": {
+   "begin": "(?=\\b((void|boolean|byte|char|short|int|float|long|double)|(?:(\\w+\\.)*[A-Z_]+\\w*))\\b\\s*(<[\\w<>,\\.?\\s\\[\\]]*>)?\\s*((\\[\\])*)?\\s+[A-Za-z_$][\\w$]*([\\w\\[\\],$][\\w\\[\\],\\s]*)?\\s*(=|:|;))",
+   "end": "(?=\\=|:|;)",
+   "patterns": [
+    {
+     "match": "([A-Za-z$_][\\w$]*)(?=\\s*(\\[\\])*\\s*(;|:|=|,))",
+     "captures": {
+      "1": {
+       "name": "variable.other.java"
+      }
+     }
+    },
+    {
+     "include": "#all-types"
+    },
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "variables-local": {
+   "begin": "(?=\\b(var)\\b\\s+[A-Za-z_$][\\w$]*\\s*(=|:|;))",
+   "end": "(?=\\=|:|;)",
+   "patterns": [
+    {
+     "name": "keyword.other.java",
+     "match": "\\bvar\\b"
+    },
+    {
+     "match": "([A-Za-z$_][\\w$]*)(?=\\s*(\\[\\])*\\s*(=|:|;))",
+     "captures": {
+      "1": {
+       "name": "variable.other.java"
+      }
+     }
+    },
+    {
+     "include": "#code"
+    }
+   ]
+  },
+  "$self": {
+   "patterns": [
+    {
+     "contentName": "keyword.other.java",
+     "begin": "\\b(package)\\b\\s*",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "\\s*(;)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "(?<=\\.)\\s*\\.|\\.(?=\\s*;)"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "(?<!_)_(?=\\s*(\\.|;))|\\b\\d+|-+"
+      },
+      {
+       "match": "[A-Z]+"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "\\b(?<!\\$)(abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|non-sealed|package|permits|private|protected|public|return|sealed|short|static|strictfp|super|switch|syncronized|this|throw|throws|transient|try|void|volatile|while|yield|true|false|null)\\b"
+      },
+      {
+       "match": "\\."
+      }
+     ]
+    },
+    {
+     "contentName": "keyword.other.java",
+     "begin": "\\b(import)\\b\\s*\\b(static)?\\b\\s",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.java"
+      },
+      "2": {
+       "name": "keyword.other.java"
+      }
+     },
+     "end": "\\s*(;)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "(?<=\\.)\\s*\\.|\\.(?=\\s*;)"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "(?<!\\.)\\s*\\*"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "(?<!_)_(?=\\s*(\\.|;))|\\b\\d+|-+"
+      },
+      {
+       "name": "invalid.illegal.java",
+       "match": "\\b(?<!\\$)(abstract|assert|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|final|finally|float|for|goto|if|implements|import|instanceof|int|interface|long|native|new|non-sealed|package|permits|private|protected|public|return|sealed|short|static|strictfp|super|switch|syncronized|this|throw|throws|transient|try|void|volatile|while|yield|true|false|null)\\b"
+      },
+      {
+       "match": "\\."
+      },
+      {
+       "name": "keyword.other.java",
+       "match": "\\*"
+      }
+     ]
+    },
+    {
+     "include": "#code"
+    },
+    {
+     "include": "#module"
+    }
+   ]
+  },
+  "sked-block": {
+   "begin": "/\\*",
+   "end": "\\*/",
+   "name": "comment.block.java"
+  }
+ }
+}

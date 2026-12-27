@@ -4,10 +4,10 @@
 Sked is a portable text editor prototype:
 
 - **Notepad-style editing**: a **New File** submenu (File → New File) that
-  lists Text plus every loaded grammar — C, Python, Scan-11 and Scheme (R7RS) out
-  of the box — and
-  opens the new buffer with that language preselected and its extension in
-  the untitled name; open/save/save-as; Sked can also run with **no tabs at
+  lists Text plus every loaded grammar — C, C++, Common Lisp, Go, Haskell,
+  Java, JavaScript, Python, Rust, Scan-11, Scheme (R7RS) and Standard ML out of
+  the box — and opens the new buffer with that language preselected and its
+  extension in the untitled name; open/save/save-as; Sked can also run with **no tabs at
   all** (it starts that way when no file is given: the empty editor area shows
   the logo with New File and Open File, and so it does after the last tab
   is closed); an **Open Recent** submenu
@@ -85,8 +85,8 @@ Sked is a portable text editor prototype:
   as there are columns before the first pasted character. This does not depend
   on the language. Empty lines stay empty; tabs in the block become spaces
   where the shift would change their width.
-- **Auto Indent** for Scheme, C, Python and Scan-11: a new line gets the least indentation that
-  makes sense, so that there is rarely any to delete. It starts where the line
+- **Auto Indent** for all languages that come with Sked: a new line gets the least
+  indentation that makes sense, so that there is rarely any to delete. It starts where the line
   before it in the same bracket does. The first line in a bracket: in Scheme two
   columns after `(` and a name, else one, but `if`, `and`, `or`, `cond` and `begin`
   align with their first operand (`indentAlign` in the grammar file), and after `[`,
@@ -99,6 +99,8 @@ Sked is a portable text editor prototype:
   `continue` and `pass`, and at column 0 after two empty lines. In Scan-11 it starts
   below the first item of the block, with or without braces, and at column 0 after an
   empty line outside of blocks; clauses with a `|` start below the `{`.
+  C++, Go, Java, JavaScript and Rust follow the rules of C, Common Lisp those of Scheme;
+  Haskell and Standard ML get one indent more after `=`, `of`, `let` and the like.
   `Backspace` in this indentation goes back a whole level; blanks typed on top of it
   go one by one. A `}` typed at the start of a line moves back below its statement.
   `Shift+Enter` starts a line without indentation. Only the line of the caret
@@ -235,6 +237,8 @@ Sked is a portable text editor prototype:
   Expression comments, too: double-clicking `#;`, or the bracket that ends the
   expression after it, selects both; `Ctrl+Shift+]` and `Ctrl+]` treat them as
   a pair. From the opening bracket it is the expression alone.
+- **Scheme** (`grammars/scheme.json`, for `.scm`, `.ss`, `.sls`, `.sld` and `.sf`): R7RS,
+  see *Syntax coloring* below.
 - **C** (`grammars/c.json`, for `.c` and `.h`): C99, and most of what C11, C17 and
   C23 have added (`_Generic`, `constexpr`, `0b1010`, `1'000`...). Misspelt numbers and
   unknown escapes in strings are flagged. The grammar goes line by line and knows a
@@ -245,6 +249,14 @@ Sked is a portable text editor prototype:
 - **Scan-11** (`grammars/scan11.json`, for `.s11`), the algebraic notation for Scheme:
   nested `{- -}` comments, Scheme data after `\`, and the names that `val`, `let`, `label`,
   `syntax`, `parameter` and `record` define.
+- **C++, Common Lisp, Go, Haskell, Java, JavaScript, Rust, Standard ML**: colors, comment
+  commands, brackets, Go to Definition and Auto Indent, with less care for details
+  than the languages above. All but C++ are converted TextMate grammars, see
+  *TextMate grammars* below. TypeScript files (`.ts`, `.tsx`) open as JavaScript,
+  whose grammar knows types, too. C++ (`grammars/cpp.json`) is based on the C grammar.
+  Go to Definition finds functions, classes and other types; in Haskell, functions with
+  a type signature; in Go, also variables and constants declared in the first column,
+  but not those in a `const ( )` or `var ( )` group.
 - **Tabs**, with per-tab native undo history, dirty markers, middle-click close.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
@@ -263,8 +275,8 @@ Sked is a portable text editor prototype:
   takes no room, and the mouse works through it. Mark All (`Alt+A`) switches it
   together with the marks in the text; there is none if the whole text is in view.
 - **Syntax coloring** via a small TextMate-subset engine (`ui/highlight.js`)
-  driven by **data-only grammar files** — Scheme (R7RS) was just the first
-  grammar; nothing language-specific is hard-wired in the editor.
+  driven by **data-only grammar files**, some of them converted from
+  TextMate grammars — Scheme (R7RS) was just the first grammar; nothing language-specific is hard-wired in the editor.
   In Scheme, quoted data is colored as a constant from the quote through its
   matching `)`/`]`/`}`, across lines; quasiquoted (`` ` ``) data is colored the
   same way except that `,` and `,@` resume normal scopes for the unquoted
@@ -287,10 +299,12 @@ Sked is a portable text editor prototype:
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
 | `ui/indent.js` | The rules of Auto Indent, and where blocks without brackets start and end. |
-| `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). |
+| `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). Reads converted TextMate grammars by TextMate's own rules. |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
+| `grammars/LICENSES.md` | Sources and licenses of the grammars converted from TextMate grammars. |
 | `themes/*.css` | Scope→color stylesheets (`scheme-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support)). Drop a file in, it appears in the Theme menu (status bar). |
 | `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — the editor's only dependency, vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
 | `test/` | Tests of the coloring engine, grammars, search, Auto Indent, user interface and C code, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
 
@@ -444,6 +458,7 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "expressionComment": "#;",          // optional: comments out the expression after it
   "definitionScopes": ["entity.name"],  // optional: names that Go to Definition finds
   "globalDefinitions": true,          // optional: ... wherever they are, as in C
+  "textmate": true,                   // only in converted grammars: read by TextMate's own rules
   "quotes": "\"'",                    // optional: literals in these end with the line, as in C
   "indent": "braces",                 // optional: Auto Indent as in C; "lisp": as in Scheme; "lines": as in
                                       // Python and Scan-11, with more keys: see ui/indent.js
@@ -467,13 +482,39 @@ turns `constant.language.boolean.true.scheme` into cumulative CSS classes
 tok-constant-language-boolean-true tok-constant-language-boolean-true-scheme`),
 so themes can style scopes as broadly or narrowly as they like — TextMate-style.
 
-This is intentionally **not** full TextMate: regexes are JavaScript `RegExp`
-(no Oniguruma), no injections, no plist. That keeps the engine at ~500 readable
-lines while still handling nested block comments, multi-line strings, and
+The file extensions of a language are changed in the same place: edit `extensions` in
+its grammar file and restart Sked. New files get the first one. For a converted
+grammar, change them in `tools/textmate.json` as well, or the next conversion brings
+the old ones back.
+
+For grammars written for Sked, this is intentionally **not** full TextMate: regexes are
+JavaScript `RegExp` (no Oniguruma), no injections, no plist. That keeps this part of
+the engine at ~500 readable lines while still handling nested block comments, multi-line strings, and
 context-sensitive scopes (see `grammars/scheme.json`, which implements nested
 `#| |#` comments, `#;` datum comments, operator-position keywords, bold
 definition names, quoted/vector/box constant contexts, shared labels, all R7RS
 number forms, character literals, and pipe-quoted symbols).
+
+### TextMate grammars
+
+Most languages have a TextMate grammar already, for VS Code, Sublime Text or GitHub.
+`tools/textmate.js` (needs only Node) turns one into a grammar file of Sked:
+
+```sh
+node tools/textmate.js lua.tmLanguage.json lua   # writes grammars/lua.json
+```
+
+It reads JSON and XML (`.plist`, `.tmLanguage`). Good places to look are the
+`extensions/*/syntaxes` folders of a VS Code installation and the collection
+[tm-grammars](https://github.com/shikijs/textmate-grammars-themes), which also tells
+the license of each. Colors work at once. From the folder of a VS Code extension it takes
+the file extensions and comment markers as well, and languages with `{ }` get the Auto
+Indent of C. For Go to Definition and corrections, add an entry to
+`tools/textmate.json`, which explains itself, and convert again. The converter tells
+what it had to leave out: rules with `while` and grammars included from other files. It
+is no good for very large grammars with recursive patterns, such as the one for C++.
+Sources and licenses of the grammars converted for Sked are in `grammars/LICENSES.md`.
+The tool is part of the source code, not of the packages.
 
 ## Tests
 
@@ -481,6 +522,7 @@ number forms, character literals, and pipe-quoted symbols).
 node test/run-tests.js     # 242 tokenizer/grammar checks, exits non-zero on failure
 node test/search-test.js   # 38 checks of the search engine
 node test/indent-test.js   # 94 checks of Auto Indent and blocks
+node test/textmate-test.js # 59 checks of converted grammars and the converter
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -515,6 +557,10 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
   blocks without brackets.
 - Auto Indent cannot know where a Python block ends, except after `return` and the
   like: before `else:`, for example, press `Backspace` once.
+- Auto Indent is weakest in Standard ML and Haskell: before `in`, `end` or `else`, for
+  example, `Backspace` is often needed.
+- In C++ and the languages converted from TextMate grammars, lines of more than 10,000
+  characters stay without colors.
 - Blocks without brackets are not highlighted at the caret, as brackets are.
 - No drag-a-tab-to-reorder.
 - The reference pane does not show the matches of the find bar.
@@ -526,4 +572,5 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 
 ## License
 
-BSD 3-Clause — see [LICENSE](LICENSE).
+BSD 3-Clause — see [LICENSE](LICENSE). The grammars converted from TextMate grammars
+have licenses of their own, see [grammars/LICENSES.md](grammars/LICENSES.md).

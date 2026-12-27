@@ -1,0 +1,142 @@
+{
+ "id": "sml",
+ "name": "Standard ML",
+ "extensions": [
+  "sml",
+  "sig",
+  "fun"
+ ],
+ "textmate": true,
+ "source": "https://github.com/textmate/standard-ml.tmbundle",
+ "quotes": "\"",
+ "wordChars": "'",
+ "indent": "lines",
+ "indentAfter": "(?:(?:^|[^!#$%&*+/<=>?@\\\\^|~:-])=>?|\\b(?:let|in|local|struct|sig|of|then|else|with))$",
+ "restartAfter": 1,
+ "atomScopes": [
+  "variable.other",
+  "support.function.newdef",
+  "keyword",
+  "constant"
+ ],
+ "brackets": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ]
+ ],
+ "patterns": [
+  {
+   "include": "#$self"
+  }
+ ],
+ "repository": {
+  "comments": {
+   "patterns": [
+    {
+     "name": "comment.block.sml",
+     "begin": "\\(\\*",
+     "end": "\\*\\)",
+     "patterns": [
+      {
+       "include": "#comments"
+      }
+     ]
+    }
+   ]
+  },
+  "$self": {
+   "patterns": [
+    {
+     "match": "#\"(?:[^\"\\\\]|\\\\[^\"]*?(?:\\\\?[\"\\\\]|\\w)*?)\"",
+     "name": "constant.character.sml"
+    },
+    {
+     "match": "\\b(fun|and|structure|signature|functor|datatype|type|eqtype|abstype|withtype|exception)\\s+(?:(?:'\\w+|\\('[^()]*\\))\\s+)?([A-Za-z][\\w']*)",
+     "captures": {
+      "1": {
+       "name": "keyword.other.sml"
+      },
+      "2": {
+       "name": "support.function.newdef.sml"
+      }
+     }
+    },
+    {
+     "match": "^( {0,3})(val)\\s+(?:(rec)\\s+)?([A-Za-z][\\w']*)",
+     "captures": {
+      "2": {
+       "name": "keyword.other.sml"
+      },
+      "3": {
+       "name": "keyword.other.sml"
+      },
+      "4": {
+       "name": "support.function.newdef.sml"
+      }
+     }
+    },
+    {
+     "match": "\\b(?:case|do|else|handle|if|of|raise|then|while)\\b(?!')",
+     "name": "keyword.control.sml"
+    },
+    {
+     "match": "\\b(?:abstype|and|andalso|as|datatype|end|eqtype|exception|fn|fun|functor|in|include|infix|infixr|let|local|nonfix|op|open|orelse|rec|sharing|sig|signature|struct|structure|type|val|where|with|withtype)\\b(?!')",
+     "name": "keyword.other.sml"
+    },
+    {
+     "match": "(?<![\\w'])~?(?:0w(?:x[0-9a-fA-F]+|\\d+)|0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?(?:[eE]~?\\d+)?)(?![\\w'])",
+     "name": "constant.numeric.sml"
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "name": "keyword.control.sml",
+     "match": "\\b(if|then|else)\\b"
+    },
+    {
+     "name": "string.quoted.double.sml",
+     "begin": "\"",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.sml"
+      }
+     },
+     "end": "\"",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.sml"
+      }
+     },
+     "patterns": [
+      {
+       "name": "constant.character.escape.sml",
+       "match": "\\\\."
+      }
+     ]
+    },
+    {
+     "name": "keyword.other.sml",
+     "match": "\\b(open)\\b"
+    },
+    {
+     "name": "constant.language.sml",
+     "match": "\\b(nil|true|false|NONE|SOME)\\b"
+    },
+    {
+     "match": "'*[A-Za-z][\\w']*",
+     "name": "variable.other.sml"
+    }
+   ]
+  }
+ }
+}

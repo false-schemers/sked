@@ -1,0 +1,1793 @@
+{
+ "id": "haskell",
+ "name": "Haskell",
+ "extensions": [
+  "hs",
+  "hsig"
+ ],
+ "textmate": true,
+ "source": "https://github.com/octref/language-haskell",
+ "lineComment": "--",
+ "quotes": "\"",
+ "wordChars": "'",
+ "indent": "lines",
+ "indentAfter": "(?:(?:^|[^!#$%&*+./<=>?@\\\\^|~:-])(?:=|->|<-)|\\b(?:do|of|where|let|in|if|then|else))$",
+ "blockAfter": "\\b(?:do|of|where|let)\\b",
+ "restartAfter": 1,
+ "definitionScopes": [
+  "support.function.newdef"
+ ],
+ "globalDefinitions": true,
+ "atomScopes": [
+  "variable.other",
+  "support.function.newdef",
+  "keyword",
+  "constant"
+ ],
+ "brackets": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ]
+ ],
+ "patterns": [
+  {
+   "include": "#$self"
+  }
+ ],
+ "repository": {
+  "adt_constructor": {
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "begin": "(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:(=)|(\\|))(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))",
+     "end": "(?:\\G|^)\\s*(?:(?<!')\\b(['._a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]+)|('?(\\((?:[^()]?|(?:\\((?:[^()]?|(?:\\((?:[^()]?|(?:\\((?:[^()]?|(?!))*\\)))*\\)))*\\)))*\\)))|('?(\\((?:[^\\]\\[]?|(?:\\((?:[^\\]\\[]?|(?:\\((?:[^\\]\\[]?|(?:\\((?:[^\\]\\[]?|(?!))*\\]))*\\]))*\\]))*\\])))\\s*(?:(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(:(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*)|(`)([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)(`))|(?<!')\\b([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*(:(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*)\\s*(\\))",
+     "endCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      },
+      "4": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      },
+      "6": {
+       "name": "variable.other.haskell"
+      },
+      "8": {
+       "name": "variable.other.haskell"
+      },
+      "10": {
+       "name": "variable.other.haskell"
+      },
+      "12": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#deriving"
+      },
+      {
+       "include": "#record_decl"
+      },
+      {
+       "include": "#forall"
+      },
+      {
+       "include": "#context"
+      }
+     ]
+    }
+   ]
+  },
+  "block_comment": {
+   "begin": "\\{-",
+   "end": "-\\}",
+   "name": "comment.block.haskell",
+   "patterns": [
+    {
+     "include": "#block_comment"
+    }
+   ]
+  },
+  "char_literal": {
+   "name": "string.quoted.single.haskell",
+   "match": "(?<!['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d])(')(?:[ -\\[\\]-~]|(\\\\(?:NUL|SOH|STX|ETX|EOT|ENQ|ACK|BEL|BS|HT|LF|VT|FF|CR|SO|SI|DLE|DC1|DC2|DC3|DC4|NAK|SYN|ETB|CAN|EM|SUB|ESC|FS|GS|RS|US|SP|DEL|[\"\\&'\\\\abfnrtv]))|(\\\\o[0-7]+)|(\\\\x[0-9a-fA-F]+)|(\\\\\\^[@-_]))(')",
+   "captures": {
+    "1": {
+     "name": "punctuation.definition.string.begin.haskell"
+    },
+    "2": {
+     "name": "constant.character.escape.haskell"
+    },
+    "3": {
+     "name": "constant.character.escape.haskell"
+    },
+    "4": {
+     "name": "constant.character.escape.haskell"
+    },
+    "5": {
+     "name": "constant.character.escape.haskell"
+    },
+    "6": {
+     "name": "punctuation.definition.string.end.haskell"
+    }
+   }
+  },
+  "comma": {
+   "match": ","
+  },
+  "comment_like": {
+   "patterns": [
+    {
+     "include": "#cpp"
+    },
+    {
+     "include": "#pragma"
+    },
+    {
+     "include": "#comments"
+    }
+   ]
+  },
+  "comments": {
+   "patterns": [
+    {
+     "begin": "(^[\\t ]+)?(?=--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])))",
+     "end": "(?!\\G)",
+     "patterns": [
+      {
+       "name": "comment.line.haskell",
+       "begin": "--",
+       "end": "\\n"
+      }
+     ]
+    },
+    {
+     "include": "#block_comment"
+    }
+   ]
+  },
+  "context": {
+   "match": "(.*)(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(=>|⇒)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    }
+   }
+  },
+  "cpp": {
+   "match": "^(#).*$"
+  },
+  "data_constructor": {
+   "name": "variable.other.haskell",
+   "match": "\\b(?<!')[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*(?!['.\\w])"
+  },
+  "deriving": {
+   "patterns": [
+    {
+     "begin": "^(\\s*)(deriving)\\s+(?:(via|stock|newtype|anyclass)\\s+)?",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "name": "keyword.other.haskell",
+       "match": "(?<!')\\b(instance)\\b(?!')"
+      },
+      {
+       "match": "(?<!')\\b(via|stock|newtype|anyclass)\\b(?!')",
+       "captures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        }
+       }
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(deriving)(?:\\s+(stock|newtype|anyclass))?\\s*(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      },
+      "2": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(\\))",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "match": "(deriving)(?:\\s+(stock|newtype|anyclass))?\\s+([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)(\\s+(via)\\s+(.*)$)?",
+     "captures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      },
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      },
+      "5": {
+       "name": "keyword.other.haskell"
+      },
+      "6": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "keyword.other.haskell",
+     "match": "(?<!')\\b(via)\\b(?!')"
+    }
+   ]
+  },
+  "double_colon": {
+   "match": "\\s*(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))\\s*"
+  },
+  "export_constructs": {
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "begin": "\\b(?<!')(pattern)\\b(?!')",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*(:(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*(\\))",
+     "endCaptures": {
+      "1": {
+       "name": "variable.other.haskell"
+      },
+      "3": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "patterns": [
+      {
+       "include": "#comment_like"
+      }
+     ]
+    },
+    {
+     "begin": "\\b(?<!')(type)\\b(?!')",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*((?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*(\\))",
+     "endCaptures": {
+      "1": {
+       "name": "variable.other.haskell"
+      },
+      "3": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "patterns": [
+      {
+       "include": "#comment_like"
+      }
+     ]
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(?<!')\\b[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(?<!')\\b[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*"
+    },
+    {
+     "include": "#record_wildcard"
+    },
+    {
+     "include": "#reserved_symbol"
+    },
+    {
+     "include": "#prefix_op"
+    }
+   ]
+  },
+  "ffi": {
+   "begin": "^(\\s*)(foreign)\\s+((?:im|ex)port)\\s+",
+   "beginCaptures": {
+    "2": {
+     "name": "keyword.other.haskell"
+    },
+    "3": {
+     "name": "keyword.other.haskell"
+    }
+   },
+   "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "match": "\\b(?<!')(ccall|cplusplus|dotnet|jvm|stdcall|prim|capi)\\s+",
+     "captures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     }
+    },
+    {
+     "begin": "(?=\")|(?=\\b(?<!')([_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)\\b(?!'))",
+     "end": "(?=(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "match": "\\b(?<!')(safe|unsafe|interruptible)\\b(?!')\\s*(\"(?:\\\\\"|[^\"])*\")?\\s*(?:\\b(?<!'')([_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)\\b(?!')|\\(\\s*(?!--+\\))((?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*\\))",
+       "captures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        },
+        "2": {
+         "name": "variable.other.haskell",
+         "patterns": [
+          {
+           "include": "#string_literal"
+          }
+         ]
+        },
+        "3": {
+         "name": "variable.other.haskell"
+        },
+        "4": {
+         "name": "variable.other.haskell"
+        }
+       }
+      },
+      {
+       "match": "\\b(?<!')(safe|unsafe|interruptible)\\b(?!')\\s*(\"(?:\\\\\"|[^\"])*\")?\\s*$",
+       "captures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        },
+        "2": {
+         "name": "variable.other.haskell",
+         "patterns": [
+          {
+           "include": "#string_literal"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "match": "\"(?:\\\\\"|[^\"])*\"",
+       "captures": {
+        "0": {
+         "name": "variable.other.haskell",
+         "patterns": [
+          {
+           "include": "#string_literal"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "match": "\\b(?<!'')([_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)\\b(?!')|(\\()\\s*(?!--+\\))((?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*(\\))",
+       "captures": {
+        "1": {
+         "name": "variable.other.haskell"
+        },
+        "3": {
+         "name": "variable.other.haskell"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "include": "#double_colon"
+    },
+    {
+     "include": "#type_signature"
+    }
+   ]
+  },
+  "float_literals": {
+   "match": "\\b(?<!')(?:([0-9][0-9_]*\\.[0-9][0-9_]*(?:[Ee][-+]?[0-9][0-9_]*)?|[0-9][0-9_]*[Ee][-+]?[0-9][0-9_]*)|(0(?:[Xx]_*[0-9a-fA-F][_0-9a-fA-F]*\\.[0-9a-fA-F][_0-9a-fA-F]*(?:[Pp][-+]?[0-9][0-9_]*)?|[Xx]_*[0-9a-fA-F][_0-9a-fA-F]*[Pp][-+]?[0-9][0-9_]*)))\\b(?!')",
+   "captures": {
+    "1": {
+     "name": "constant.numeric.haskell"
+    },
+    "2": {
+     "name": "constant.numeric.haskell"
+    }
+   }
+  },
+  "forall": {
+   "begin": "\\b(?<!')(forall|∀)\\b(?!')",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.haskell"
+    }
+   },
+   "end": "(\\.)|(->|→)",
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "include": "#type_variable"
+    },
+    {
+     "include": "#type_signature"
+    }
+   ]
+  },
+  "fun_decl": {
+   "begin": "^(\\s*)((?:[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*#*|\\(\\s*(?!--+\\))(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),:;\\[_`{}])(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*\\s*\\))(?:\\s*,\\s*(?:(?:[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*#*|\\(\\s*(?!--+\\))(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),:;\\[_`{}])(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*\\s*\\))(?:\\s*,\\s*(?:(?:[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*#*|\\(\\s*(?!--+\\))(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),:;\\[_`{}])(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*\\s*\\))(?:\\s*,\\s*(?:(?:[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*#*|\\(\\s*(?!--+\\))(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),:;\\[_`{}])(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*\\s*\\))(?:\\s*,\\s*(?!))?))?))?))?)\\s*(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'),;_`}]))(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\"'(,;\\[_`{]))",
+   "beginCaptures": {
+    "2": {
+     "name": "support.function.newdef.haskell",
+     "patterns": [
+      {
+       "include": "#reserved_symbol"
+      },
+      {
+       "include": "#prefix_op"
+      }
+     ]
+    }
+   },
+   "end": "(?=(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))((<-|←)|(=)|(-<|↢)|(-<<|⤛))((?:[\\]\"'(),;\\[_`{}]|[^$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])))|(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+   "patterns": [
+    {
+     "include": "#type_signature"
+    }
+   ]
+  },
+  "gadt_constructor": {
+   "patterns": [
+    {
+     "begin": "^(\\s*)(?:\\b((?<!')[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*(:(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*)\\s*(\\)))",
+     "beginCaptures": {
+      "2": {
+       "name": "variable.other.haskell"
+      },
+      "4": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "end": "(?=\\b(?<!'')deriving\\b(?!'))|(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#deriving"
+      },
+      {
+       "include": "#double_colon"
+      },
+      {
+       "include": "#record_decl"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "\\b((?<!')[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2][_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*(:(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])*)\\s*(\\))",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.haskell"
+      },
+      "3": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "end": "$",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#deriving"
+      },
+      {
+       "include": "#double_colon"
+      },
+      {
+       "include": "#record_decl"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    }
+   ]
+  },
+  "infix_op": {
+   "patterns": [
+    {
+     "match": "((?:(?<!'')('')?[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\.)*)(#+|(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+(?<!#))",
+     "captures": {
+      "2": {
+       "name": "variable.other.haskell"
+      }
+     }
+    },
+    {
+     "match": "(`)((?:[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\.)*)([_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)(`)",
+     "captures": {
+      "2": {
+       "name": "variable.other.haskell"
+      },
+      "3": {
+       "patterns": [
+        {
+         "include": "#data_constructor"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "inline_phase": {
+   "begin": "\\[",
+   "end": "\\]",
+   "patterns": [
+    {
+     "match": "~"
+    },
+    {
+     "include": "#integer_literals"
+    },
+    {
+     "match": "\\w*"
+    }
+   ]
+  },
+  "integer_literals": {
+   "match": "\\b(?<!')(?:([0-9][0-9_]*)|(0[Xx]_*[0-9a-fA-F][_0-9a-fA-F]*)|(0[Oo]_*[0-7][0-7_]*)|(0[Bb]_*[01][01_]*))\\b(?!')",
+   "captures": {
+    "1": {
+     "name": "constant.numeric.haskell"
+    },
+    "2": {
+     "name": "constant.numeric.haskell"
+    },
+    "3": {
+     "name": "constant.numeric.haskell"
+    },
+    "4": {
+     "name": "constant.numeric.haskell"
+    }
+   }
+  },
+  "keyword": {
+   "match": "\\b(?<!')(?:(where|let|in|default)|(m?do|if|then|else|case|of|proc|rec))\\b(?!')",
+   "captures": {
+    "1": {
+     "name": "keyword.other.haskell"
+    },
+    "2": {
+     "name": "keyword.control.haskell"
+    }
+   }
+  },
+  "layout_herald": {
+   "begin": "(?<!')\\b(?:(where|let|m?do)|(of))\\s*(\\{)(?!-)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.haskell"
+    },
+    "2": {
+     "name": "keyword.control.haskell"
+    }
+   },
+   "end": "(\\})",
+   "patterns": [
+    {
+     "include": "#$self"
+    },
+    {
+     "match": ";"
+    }
+   ]
+  },
+  "liquid_haskell": {
+   "begin": "\\{-@",
+   "end": "@-\\}",
+   "patterns": [
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "module_exports": {
+   "begin": "\\(",
+   "end": "\\)",
+   "applyEndPatternLast": true,
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "match": "\\b(?<!')(module)\\b(?!')",
+     "captures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     }
+    },
+    {
+     "include": "#comma"
+    },
+    {
+     "include": "#export_constructs"
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#record_wildcard"
+      },
+      {
+       "include": "#export_constructs"
+      },
+      {
+       "include": "#comma"
+      }
+     ]
+    }
+   ]
+  },
+  "module_name": {
+   "name": "variable.other.haskell",
+   "match": "([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*(\\.(?:[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*(?:\\.(?:[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*(?:\\.(?:[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*(?:\\.(?!))?))?))?))?)"
+  },
+  "numeric_literals": {
+   "patterns": [
+    {
+     "include": "#float_literals"
+    },
+    {
+     "include": "#integer_literals"
+    }
+   ]
+  },
+  "overloaded_label": {
+   "patterns": [
+    {
+     "name": "variable.other.haskell",
+     "match": "(?<!(?:(?=[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^(,;\\[`{]))(#)(?:(\"(?:\\\\\"|[^\"])*\")|['._a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]+)",
+     "captures": {
+      "2": {
+       "patterns": [
+        {
+         "include": "#string_literal"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "pragma": {
+   "begin": "\\{-#",
+   "end": "#-\\}",
+   "patterns": [
+    {
+     "begin": "\\b(?<!')([lL][aA][nN][gG][uU][aA][gG][eE])\\b(?!')",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=#-\\})",
+     "patterns": [
+      {
+       "match": "(?:No)?(?:AutoDeriveTypeable|DatatypeContexts|DoRec|IncoherentInstances|MonadFailDesugaring|MonoPatBinds|NullaryTypeClasses|OverlappingInstances|PatternSignatures|RecordPuns|RelaxedPolyRec)"
+      },
+      {
+       "match": "((?:No)?(?:AllowAmbiguousTypes|AlternativeLayoutRule|AlternativeLayoutRuleTransitional|Arrows|BangPatterns|BinaryLiterals|CApiFFI|CPP|CUSKs|ConstrainedClassMethods|ConstraintKinds|DataKinds|DefaultSignatures|DeriveAnyClass|DeriveDataTypeable|DeriveFoldable|DeriveFunctor|DeriveGeneric|DeriveLift|DeriveTraversable|DerivingStrategies|DerivingVia|DisambiguateRecordFields|DoAndIfThenElse|BlockArguments|DuplicateRecordFields|EmptyCase|EmptyDataDecls|EmptyDataDeriving|ExistentialQuantification|ExplicitForAll|ExplicitNamespaces|ExtendedDefaultRules|FlexibleContexts|FlexibleInstances|ForeignFunctionInterface|FunctionalDependencies|GADTSyntax|GADTs|GHCForeignImportPrim|Generali[sz]edNewtypeDeriving|ImplicitParams|ImplicitPrelude|ImportQualifiedPost|ImpredicativeTypes|TypeFamilyDependencies|InstanceSigs|ApplicativeDo|InterruptibleFFI|JavaScriptFFI|KindSignatures|LambdaCase|LiberalTypeSynonyms|MagicHash|MonadComprehensions|MonoLocalBinds|MonomorphismRestriction|MultiParamTypeClasses|MultiWayIf|NumericUnderscores|NPlusKPatterns|NamedFieldPuns|NamedWildCards|NegativeLiterals|HexFloatLiterals|NondecreasingIndentation|NumDecimals|OverloadedLabels|OverloadedLists|OverloadedStrings|PackageImports|ParallelArrays|ParallelListComp|PartialTypeSignatures|PatternGuards|PatternSynonyms|PolyKinds|PolymorphicComponents|QuantifiedConstraints|PostfixOperators|QuasiQuotes|Rank2Types|RankNTypes|RebindableSyntax|RecordWildCards|RecursiveDo|RelaxedLayout|RoleAnnotations|ScopedTypeVariables|StandaloneDeriving|StarIsType|StaticPointers|Strict|StrictData|TemplateHaskell|TemplateHaskellQuotes|StandaloneKindSignatures|TraditionalRecordSyntax|TransformListComp|TupleSections|TypeApplications|TypeInType|TypeFamilies|TypeOperators|TypeSynonymInstances|UnboxedTuples|UnboxedSums|UndecidableInstances|UndecidableSuperClasses|UnicodeSyntax|UnliftedFFITypes|UnliftedNewtypes|ViewPatterns))",
+       "captures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        }
+       }
+      },
+      {
+       "include": "#comma"
+      }
+     ]
+    },
+    {
+     "begin": "\\b(?<!')([sS][pP][eE][cC][iI][aA][lL][iI][sSzZ][eE])(?:\\s*(\\[[^\\]\\[]*\\])?\\s*|\\s+)([iI][nN][sS][tT][aA][nN][cC][eE])\\b(?!')",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#inline_phase"
+        }
+       ]
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=#-\\})",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "\\b(?<!')([sS][pP][eE][cC][iI][aA][lL][iI][sSzZ][eE])\\b(?!')(?:\\s+([iI][nN][lL][iI][nN][eE])\\b(?!'))?\\s*(\\[[^\\]\\[]*\\])?\\s*",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      },
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "patterns": [
+        {
+         "include": "#inline_phase"
+        }
+       ]
+      }
+     },
+     "end": "(?=#-\\})",
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "name": "keyword.other.haskell",
+     "match": "\\b(?<!')([lL][aA][nN][gG][uU][aA][gG][eE]|[oO][pP][tT][iI][oO][nN][sS]_[gG][hH][cC]|[iI][nN][cC][lL][uU][dD][eE]|[mM][iI][nN][iI][mM][aA][lL]|[uU][nN][pP][aA][cC][kK]|[oO][vV][eE][rR][lL][aA][pP][sS]|[iI][nN][cC][oO][hH][eE][rR][eE][nN][tT]|[nN][oO][uU][nN][pP][aA][cC][kK]|[sS][oO][uU][rR][cC][eE]|[oO][vV][eE][rR][lL][aA][pP][pP][iI][nN][gG]|[oO][vV][eE][rR][lL][aA][pP][pP][aA][bB][lL][eE]|[iI][nN][lL][iI][nN][eE]|[nN][oO][iI][nN][lL][iI][nN][eE]|[iI][nN][lL][iI][nN][eE]?[aA][bB][lL][eE]|[cC][oO][nN][lL][iI][kK][eE]|[lL][iI][nN][eE]|[cC][oO][lL][uU][mM][nN]|[rR][uU][lL][eE][sS]|[cC][oO][mM][pP][lL][eE][tT][eE])\\b(?!')"
+    },
+    {
+     "begin": "\\b([dD][eE][pP][rR][eE][cC][aA][tT][eE][dD]|[wW][aA][rR][nN][iI][nN][gG])\\b",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=#-\\})",
+     "patterns": [
+      {
+       "include": "#string_literal"
+      }
+     ]
+    }
+   ]
+  },
+  "prefix_op": {
+   "patterns": [
+    {
+     "match": "(\\()\\s*(?!(?:--+|\\.\\.)\\))(#+|(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+(?<!#))\\s*(\\))",
+     "captures": {
+      "2": {
+       "name": "variable.other.haskell"
+      }
+     }
+    }
+   ]
+  },
+  "qualifier": {
+   "name": "variable.other.haskell",
+   "match": "\\b(?<!')[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\."
+  },
+  "quasi_quote": {
+   "patterns": [
+    {
+     "begin": "(\\[)([dep])?(\\|\\|?)",
+     "beginCaptures": {
+      "2": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "end": "\\3\\]",
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "(\\[)(t)(\\|\\|?)",
+     "beginCaptures": {
+      "2": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "end": "\\3\\]",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(\\[)(?:(\\$\\$)|(\\$))?((?:['._]|[^\\s$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])*)(\\|\\|?)",
+     "beginCaptures": {
+      "4": {
+       "name": "variable.other.haskell",
+       "patterns": [
+        {
+         "include": "#qualifier"
+        }
+       ]
+      }
+     },
+     "end": "\\5\\]"
+    }
+   ]
+  },
+  "record": {
+   "begin": "(\\{)(?!-)",
+   "end": "(?<!-)(\\})",
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "include": "#record_field"
+    }
+   ]
+  },
+  "record_decl": {
+   "begin": "(\\{)(?!-)",
+   "end": "(?<!-)(\\})",
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "include": "#record_decl_field"
+    }
+   ]
+  },
+  "record_decl_field": {
+   "begin": "([_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*((?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*(\\))",
+   "beginCaptures": {
+    "1": {
+     "name": "variable.other.haskell"
+    },
+    "3": {
+     "name": "variable.other.haskell"
+    }
+   },
+   "end": "(,)|(?=\\})",
+   "patterns": [
+    {
+     "include": "#comment_like"
+    },
+    {
+     "include": "#comma"
+    },
+    {
+     "include": "#double_colon"
+    },
+    {
+     "include": "#type_signature"
+    },
+    {
+     "include": "#record_decl_field"
+    }
+   ]
+  },
+  "record_field": {
+   "patterns": [
+    {
+     "begin": "([_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f]['._a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)|(\\()\\s*((?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*(\\))",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.haskell",
+       "patterns": [
+        {
+         "include": "#qualifier"
+        }
+       ]
+      },
+      "3": {
+       "name": "variable.other.haskell"
+      }
+     },
+     "end": "(,)|(?=\\})",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "include": "#record_wildcard"
+    }
+   ]
+  },
+  "record_wildcard": {
+   "match": "(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(\\.\\.)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))",
+   "captures": {
+    "1": {
+     "name": "variable.other.haskell"
+    }
+   }
+  },
+  "reserved_symbol": {
+   "patterns": [
+    {
+     "match": "(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:(\\.\\.)|(:)|(=)|(\\\\)|(\\|)|(<-|←)|(->|→)|(-<|↢)|(-<<|⤛)|(>-|⤚)|(>>-|⤜)|(∀))(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))",
+     "captures": {
+      "12": {
+       "name": "keyword.other.haskell"
+      }
+     }
+    },
+    {
+     "match": "(?<=(?:(?=[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^#,;\\[`{]))(#+)(?!(?:(?=[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]),;`}]))"
+    },
+    {
+     "match": "(?<=[\\])_}a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d])(@)(?=[(\\[_{a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d])"
+    },
+    {
+     "match": "(?<!(?:(?=[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^(,;\\[`{]))(?:(~)|(!)|(-)|(\\$)|(\\$\\$))(?=[(\\[_{a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d])"
+    }
+   ]
+  },
+  "role_annotation": {
+   "patterns": [
+    {
+     "begin": "^(\\s*)(type)\\s+(role)\\b(?!')",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#type_constructor"
+      },
+      {
+       "match": "\\b(?<!')(nominal|representational|phantom)\\b(?!')",
+       "captures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "start_type_signature": {
+   "patterns": [
+    {
+     "begin": "^(\\s*)(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\"'(,;\\[_`{]))\\s*",
+     "end": "(?=#?\\)|[\\],]|(?<!')\\b(in|then|else|of)\\b(?!')|(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:([\\\\λ])|(<-|←)|(=)|(-<|↢)|(-<<|⤛))((?:[\\]\"'(),;\\[_`{}]|[^$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e]))|([#@])-\\}|(?=[;}])|^(?!\\1\\s*\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$)))",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\"'(,;\\[_`{]))(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\"'(,;\\[_`{]))",
+     "end": "(?=#?\\)|[\\],]|\\b(?<!')(in|then|else|of)\\b(?!')|([#@])-\\}|(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:([\\\\λ])|(<-|←)|(=)|(-<|↢)|(-<<|⤛))((?:[\\]\"'(),;\\[_`{}]|[^$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e]))|(?=[;}])|$)",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    }
+   ]
+  },
+  "string_literal": {
+   "name": "string.quoted.double.haskell",
+   "begin": "\"",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.definition.string.begin.haskell"
+    }
+   },
+   "end": "\"",
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.definition.string.end.haskell"
+    }
+   },
+   "patterns": [
+    {
+     "name": "constant.character.escape.haskell",
+     "match": "\\\\(NUL|SOH|STX|ETX|EOT|ENQ|ACK|BEL|BS|HT|LF|VT|FF|CR|SO|SI|DLE|DC1|DC2|DC3|DC4|NAK|SYN|ETB|CAN|EM|SUB|ESC|FS|GS|RS|US|SP|DEL|[\"\\&'\\\\abfnrtv])"
+    },
+    {
+     "name": "constant.character.escape.haskell",
+     "match": "\\\\(?:o[0-7]+|x[0-9a-fA-F]+|[0-9]+)"
+    },
+    {
+     "name": "constant.character.escape.haskell",
+     "match": "\\\\\\^[@-_]"
+    },
+    {
+     "begin": "\\\\\\s",
+     "beginCaptures": {
+      "0": {
+       "name": "constant.character.escape.haskell"
+      }
+     },
+     "end": "\\\\",
+     "endCaptures": {
+      "0": {
+       "name": "constant.character.escape.haskell"
+      }
+     },
+     "patterns": [
+      {
+       "name": "invalid.illegal.haskell",
+       "match": "\\S+"
+      }
+     ]
+    }
+   ]
+  },
+  "type_application": {
+   "patterns": [
+    {
+     "begin": "(?<=[\\]\",;\\[{}\\s])(@)(')?(\\()",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(?<=[\\]\",;\\[{}\\s])(@)(')?(\\[)",
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(?<=[\\]\",;\\[{}\\s])(@)(?=\")",
+     "end": "(?<=\")",
+     "patterns": [
+      {
+       "include": "#string_literal"
+      }
+     ]
+    },
+    {
+     "begin": "(?<=[\\]\",;\\[{}\\s])(@)(?=['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d])",
+     "end": "(?!['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d])",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    }
+   ]
+  },
+  "type_constructor": {
+   "patterns": [
+    {
+     "match": "(')?((?:\\b[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\.)*)\\b([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)",
+     "captures": {
+      "2": {
+       "name": "variable.other.haskell"
+      },
+      "3": {
+       "name": "variable.other.haskell"
+      }
+     }
+    },
+    {
+     "match": "(')?(\\()\\s*((?:[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\.)*)((?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+)\\s*(\\))",
+     "captures": {
+      "3": {
+       "name": "variable.other.haskell"
+      },
+      "4": {
+       "name": "variable.other.haskell"
+      }
+     }
+    }
+   ]
+  },
+  "type_operator": {
+   "patterns": [
+    {
+     "match": "(?:(?<!')('))?((?:\\b[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\.)*)(?![#@]?-\\})(#+|(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])+(?<!#))",
+     "captures": {
+      "2": {
+       "name": "variable.other.haskell"
+      },
+      "3": {
+       "name": "variable.other.haskell"
+      }
+     }
+    },
+    {
+     "match": "(')?(`)((?:[A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*\\.)*)([A-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*)(`)",
+     "captures": {
+      "3": {
+       "name": "variable.other.haskell"
+      },
+      "4": {
+       "name": "variable.other.haskell"
+      }
+     }
+    }
+   ]
+  },
+  "type_signature": {
+   "patterns": [
+    {
+     "match": "(?<=^(?:(?:data|newtype|type|class)(?:\\s+family)?|class\\s[^=]*=>|data\\s[^=]*=>)\\s+)[A-Z][\\w']*",
+     "name": "support.function.newdef.haskell"
+    },
+    {
+     "include": "#comment_like"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(')?(\\()\\s*(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(\\()(#)\\s*(#)(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(')?(\\()\\s*,[,\\s]*(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(\\()(#)\\s*(#)(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(\\()(#)\\s*,[,\\s]*(#)(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(')?(\\[)\\s*(\\])"
+    },
+    {
+     "include": "#integer_literals"
+    },
+    {
+     "match": "(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))"
+    },
+    {
+     "include": "#forall"
+    },
+    {
+     "match": "=>|⇒"
+    },
+    {
+     "include": "#string_literal"
+    },
+    {
+     "match": "'[^']'"
+    },
+    {
+     "include": "#type_application"
+    },
+    {
+     "include": "#reserved_symbol"
+    },
+    {
+     "include": "#type_operator"
+    },
+    {
+     "include": "#type_constructor"
+    },
+    {
+     "begin": "(\\()(#)",
+     "end": "(#)(\\))",
+     "patterns": [
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(')?(\\()",
+     "end": "(\\))",
+     "patterns": [
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "(')?(\\[)",
+     "end": "(\\])",
+     "patterns": [
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "include": "#type_variable"
+    }
+   ]
+  },
+  "type_variable": {
+   "name": "variable.other.haskell",
+   "match": "\\b(?<!')(?!(?:forall|deriving)\\b(?!'))[_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044f]['_a-z\\u00df-\\u00ff\\u03b1-\\u03c9\\u0430-\\u044fA-Z\\u00c0-\\u00de\\u0391-\\u03a9\\u0410-\\u042f\\u01c5\\u01c8\\u01cb\\u01f2\\d]*"
+  },
+  "where": {
+   "patterns": [
+    {
+     "begin": "(?<!')\\b(where)\\s*(\\{)(?!-)",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(\\})",
+     "patterns": [
+      {
+       "include": "#$self"
+      },
+      {
+       "match": ";"
+      }
+     ]
+    },
+    {
+     "name": "keyword.other.haskell",
+     "match": "\\b(?<!')(where)\\b(?!')"
+    }
+   ]
+  },
+  "$self": {
+   "patterns": [
+    {
+     "include": "#liquid_haskell"
+    },
+    {
+     "include": "#comment_like"
+    },
+    {
+     "include": "#numeric_literals"
+    },
+    {
+     "include": "#string_literal"
+    },
+    {
+     "include": "#char_literal"
+    },
+    {
+     "match": "(?<![#@])-\\}"
+    },
+    {
+     "name": "constant.language.haskell",
+     "match": "(\\()\\s*(\\))"
+    },
+    {
+     "name": "constant.language.haskell",
+     "match": "(\\()(#)\\s*(#)(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(\\()\\s*,[,\\s]*(\\))"
+    },
+    {
+     "name": "variable.other.haskell",
+     "match": "(\\()(#)\\s*,[,\\s]*(#)(\\))"
+    },
+    {
+     "name": "constant.language.haskell",
+     "match": "(\\[)\\s*(\\])"
+    },
+    {
+     "begin": "(\\b(?<!')(module)|^(signature))\\b((?!'))",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=\\b(?<!')where\\b(?!'))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#module_name"
+      },
+      {
+       "include": "#module_exports"
+      },
+      {
+       "match": "[a-z]+"
+      }
+     ]
+    },
+    {
+     "include": "#ffi"
+    },
+    {
+     "begin": "^(\\s*)(class)\\b((?!'))",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=(?<!')\\bwhere\\b(?!'))|(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#where"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "^(\\s*)(data|newtype)(?:\\s+(instance))?\\s+((?:(?!(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:=|--+)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))|\\b(?<!')(?:where|deriving)\\b(?!')|\\{-).)*)(?=\\b(?<!'')where\\b(?!''))",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      },
+      "4": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      }
+     },
+     "end": "(?=(?<!')\\bderiving\\b(?!'))|(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "begin": "(?<!')\\b(where)\\s*(\\{)(?!-)",
+       "beginCaptures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        }
+       },
+       "end": "(\\})",
+       "patterns": [
+        {
+         "include": "#comment_like"
+        },
+        {
+         "include": "#gadt_constructor"
+        },
+        {
+         "match": ";"
+        }
+       ]
+      },
+      {
+       "name": "keyword.other.haskell",
+       "match": "\\b(?<!')(where)\\b(?!')"
+      },
+      {
+       "include": "#deriving"
+      },
+      {
+       "include": "#gadt_constructor"
+      }
+     ]
+    },
+    {
+     "include": "#role_annotation"
+    },
+    {
+     "begin": "^(\\s*)(pattern)\\s+(.*?)\\s+(::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "patterns": [
+        {
+         "include": "#comma"
+        },
+        {
+         "include": "#data_constructor"
+        }
+       ]
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "^\\s*(pattern)\\b(?!')",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "endCaptures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "^(\\s*)(data|newtype)(?:\\s+(family|instance))?\\s+(((?!(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:=|--+)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))|\\b(?<!')(?:where|deriving)\\b(?!')|\\{-).)*)",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      },
+      "4": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#deriving"
+      },
+      {
+       "include": "#forall"
+      },
+      {
+       "include": "#adt_constructor"
+      },
+      {
+       "include": "#context"
+      },
+      {
+       "include": "#record_decl"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "^(\\s*)(type)\\s+(family)\\b(?!')(((?!(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:=|--+)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))|\\b(?<!')where\\b(?!')|\\{-).)*)",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      },
+      "4": {
+       "patterns": [
+        {
+         "include": "#comment_like"
+        },
+        {
+         "include": "#where"
+        },
+        {
+         "include": "#type_signature"
+        }
+       ]
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#where"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "^(\\s*)(type)(?:\\s+(instance))?\\s+(((?!(?<!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))(?:=|--+|::|∷)(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}]))|\\{-).)*)",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      },
+      "3": {
+       "name": "keyword.other.haskell"
+      },
+      "4": {
+       "patterns": [
+        {
+         "include": "#type_signature"
+        }
+       ]
+      }
+     },
+     "end": "(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "^(\\s*)(instance)\\b((?!'))",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=\\b(?<!')(where)\\b(?!'))|(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#where"
+      },
+      {
+       "include": "#type_signature"
+      }
+     ]
+    },
+    {
+     "begin": "^(\\s*)(import)\\b((?!'))",
+     "beginCaptures": {
+      "2": {
+       "name": "keyword.other.haskell"
+      }
+     },
+     "end": "(?=\\b(?<!')(where)\\b(?!'))|(?=[;}])|^(?!\\1\\s+\\S|\\s*(?:$|\\{-[^@]|--+(?!(?:(?=[$+<=>^`|~\\u00a2-\\u00a9\\u00ac-\\u00b1\\u00b4\\u00d7\\u00f7\\u2044\\u2052\\u20a0-\\u20bf\\u2100-\\u214f\\u2190-\\u2bff!-#%-*,-/:;?@\\[-\\]_{}\\u00a1\\u00a7\\u00ab\\u00b6\\u00b7\\u00bb\\u00bf\\u2010-\\u2027\\u2030-\\u205e])[^\\]\"'(),;\\[_`{}])).*$))",
+     "patterns": [
+      {
+       "include": "#comment_like"
+      },
+      {
+       "include": "#where"
+      },
+      {
+       "match": "(qualified|as|hiding)",
+       "captures": {
+        "1": {
+         "name": "keyword.other.haskell"
+        }
+       }
+      },
+      {
+       "include": "#module_name"
+      },
+      {
+       "include": "#module_exports"
+      }
+     ]
+    },
+    {
+     "include": "#deriving"
+    },
+    {
+     "include": "#layout_herald"
+    },
+    {
+     "include": "#keyword"
+    },
+    {
+     "match": "^\\s*(infix[lr]?)\\s+(.*)",
+     "captures": {
+      "1": {
+       "name": "keyword.other.haskell"
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#comment_like"
+        },
+        {
+         "include": "#integer_literals"
+        },
+        {
+         "include": "#infix_op"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "include": "#overloaded_label"
+    },
+    {
+     "include": "#type_application"
+    },
+    {
+     "include": "#reserved_symbol"
+    },
+    {
+     "include": "#fun_decl"
+    },
+    {
+     "include": "#qualifier"
+    },
+    {
+     "include": "#data_constructor"
+    },
+    {
+     "include": "#start_type_signature"
+    },
+    {
+     "include": "#prefix_op"
+    },
+    {
+     "include": "#infix_op"
+    },
+    {
+     "begin": "(\\()(#)\\s",
+     "end": "(#)(\\))",
+     "patterns": [
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "(\\()",
+     "end": "(\\))",
+     "patterns": [
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "include": "#quasi_quote"
+    },
+    {
+     "begin": "(\\[)",
+     "end": "(\\])",
+     "patterns": [
+      {
+       "include": "#comma"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "include": "#record"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,2753 @@
+{
+ "id": "go",
+ "name": "Go",
+ "extensions": [
+  "go"
+ ],
+ "textmate": true,
+ "source": "https://github.com/worlpaker/go-syntax",
+ "lineComment": "//",
+ "quotes": "\"'",
+ "indent": "braces",
+ "definitionScopes": [
+  "support.function.newdef"
+ ],
+ "globalDefinitions": true,
+ "atomScopes": [
+  "variable.other",
+  "support.function.newdef",
+  "keyword",
+  "constant"
+ ],
+ "wordChars": "",
+ "brackets": [
+  [
+   "(",
+   ")"
+  ],
+  [
+   "[",
+   "]"
+  ],
+  [
+   "{",
+   "}"
+  ]
+ ],
+ "patterns": [
+  {
+   "include": "#$self"
+  }
+ ],
+ "repository": {
+  "statements": {
+   "patterns": [
+    {
+     "include": "#package_name"
+    },
+    {
+     "include": "#import"
+    },
+    {
+     "include": "#syntax_errors"
+    },
+    {
+     "include": "#group-functions"
+    },
+    {
+     "include": "#group-types"
+    },
+    {
+     "include": "#group-variables"
+    },
+    {
+     "include": "#hover"
+    }
+   ]
+  },
+  "group-functions": {
+   "patterns": [
+    {
+     "include": "#function_declaration"
+    },
+    {
+     "include": "#functions_inline"
+    },
+    {
+     "include": "#functions"
+    },
+    {
+     "include": "#built_in_functions"
+    },
+    {
+     "include": "#support_functions"
+    }
+   ]
+  },
+  "group-types": {
+   "patterns": [
+    {
+     "include": "#other_struct_interface_expressions"
+    },
+    {
+     "include": "#type_assertion_inline"
+    },
+    {
+     "include": "#struct_variables_types"
+    },
+    {
+     "include": "#interface_variables_types"
+    },
+    {
+     "include": "#single_type"
+    },
+    {
+     "include": "#multi_types"
+    },
+    {
+     "include": "#struct_interface_declaration"
+    },
+    {
+     "include": "#double_parentheses_types"
+    },
+    {
+     "include": "#switch_types"
+    },
+    {
+     "include": "#type-declarations"
+    }
+   ]
+  },
+  "group-variables": {
+   "patterns": [
+    {
+     "include": "#const_assignment"
+    },
+    {
+     "include": "#var_assignment"
+    },
+    {
+     "include": "#variable_assignment"
+    },
+    {
+     "include": "#label_loop_variables"
+    },
+    {
+     "include": "#slice_index_variables"
+    },
+    {
+     "include": "#property_variables"
+    },
+    {
+     "include": "#switch_variables"
+    },
+    {
+     "include": "#other_variables"
+    }
+   ]
+  },
+  "type-declarations": {
+   "patterns": [
+    {
+     "match": "(?<=^\\s*type\\s+)[A-Za-z_]\\w*",
+     "name": "support.function.newdef.go"
+    },
+    {
+     "include": "#language_constants"
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "include": "#map_types"
+    },
+    {
+     "include": "#brackets"
+    },
+    {
+     "include": "#delimiters"
+    },
+    {
+     "include": "#keywords"
+    },
+    {
+     "include": "#operators"
+    },
+    {
+     "include": "#runes"
+    },
+    {
+     "include": "#storage_types"
+    },
+    {
+     "include": "#raw_string_literals"
+    },
+    {
+     "include": "#string_literals"
+    },
+    {
+     "include": "#numeric_literals"
+    },
+    {
+     "include": "#terminators"
+    }
+   ]
+  },
+  "type-declarations-without-brackets": {
+   "patterns": [
+    {
+     "include": "#language_constants"
+    },
+    {
+     "include": "#comments"
+    },
+    {
+     "include": "#map_types"
+    },
+    {
+     "include": "#delimiters"
+    },
+    {
+     "include": "#keywords"
+    },
+    {
+     "include": "#operators"
+    },
+    {
+     "include": "#runes"
+    },
+    {
+     "include": "#storage_types"
+    },
+    {
+     "include": "#raw_string_literals"
+    },
+    {
+     "include": "#string_literals"
+    },
+    {
+     "include": "#numeric_literals"
+    },
+    {
+     "include": "#terminators"
+    }
+   ]
+  },
+  "parameter-variable-types": {
+   "patterns": [
+    {
+     "match": "\\{"
+    },
+    {
+     "match": "\\}"
+    },
+    {
+     "begin": "([\\w\\.\\*]+)?(\\[)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#generic_param_types"
+      }
+     ]
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#function_param_types"
+      }
+     ]
+    }
+   ]
+  },
+  "language_constants": {
+   "match": "\\b(?:(true|false)|(nil)|(iota))\\b",
+   "captures": {
+    "1": {
+     "name": "constant.language.go"
+    },
+    "2": {
+     "name": "constant.language.go"
+    },
+    "3": {
+     "name": "constant.language.go"
+    }
+   }
+  },
+  "comments": {
+   "patterns": [
+    {
+     "include": "#sked-block"
+    },
+    {
+     "match": "//.*$",
+     "name": "comment.line.go"
+    }
+   ]
+  },
+  "map_types": {
+   "begin": "(\\bmap\\b)(\\[)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.go"
+    }
+   },
+   "end": "(?:(\\])((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?!(?:[\\[\\]\\*]+)?\\b(?:func|struct|map)\\b)(?:[\\*\\[\\]]+)?(?:[\\w\\.]+)(?:\\[(?:(?:[\\w\\.\\*\\[\\]\\{\\}]+)(?:(?:\\,\\s*(?:[\\w\\.\\*\\[\\]\\{\\}]+))*))?\\])?)?)",
+   "endCaptures": {
+    "2": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   },
+   "patterns": [
+    {
+     "include": "#type-declarations-without-brackets"
+    },
+    {
+     "include": "#parameter-variable-types"
+    },
+    {
+     "include": "#functions"
+    },
+    {
+     "match": "\\["
+    },
+    {
+     "match": "\\]"
+    },
+    {
+     "match": "\\{"
+    },
+    {
+     "match": "\\}"
+    },
+    {
+     "match": "\\("
+    },
+    {
+     "match": "\\)"
+    },
+    {
+     "name": "variable.other.go",
+     "match": "\\w+"
+    }
+   ]
+  },
+  "brackets": {
+   "patterns": [
+    {
+     "begin": "\\{",
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "\\[",
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    }
+   ]
+  },
+  "delimiters": {
+   "patterns": [
+    {
+     "match": "\\,"
+    },
+    {
+     "match": "\\.(?!\\.\\.)"
+    },
+    {
+     "match": ":(?!=)"
+    }
+   ]
+  },
+  "keywords": {
+   "patterns": [
+    {
+     "name": "keyword.control.go",
+     "match": "\\b(break|case|continue|default|defer|else|fallthrough|for|go|goto|if|range|return|select|switch)\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bchan\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bconst\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bvar\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bfunc\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\binterface\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bmap\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bstruct\\b"
+    },
+    {
+     "name": "keyword.control.go",
+     "match": "\\bimport\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\btype\\b"
+    }
+   ]
+  },
+  "operators": {
+   "patterns": [
+    {
+     "match": "(?<!\\w)(?:\\*|\\&)+(?:(?!\\d)(?=(?:[\\w\\[\\]])|(?:\\<\\-)))"
+    },
+    {
+     "match": "<\\-"
+    },
+    {
+     "match": "\\-\\-"
+    },
+    {
+     "match": "\\+\\+"
+    },
+    {
+     "match": "(==|!=|<=|>=|<(?!<)|>(?!>))"
+    },
+    {
+     "match": "(&&|\\|\\||!)"
+    },
+    {
+     "match": "(=|\\+=|\\-=|\\|=|\\^=|\\*=|/=|:=|%=|<<=|>>=|&\\^=|&=)"
+    },
+    {
+     "match": "(\\+|\\-|\\*|/|%)"
+    },
+    {
+     "match": "(&(?!\\^)|\\||\\^|&\\^|<<|>>|\\~)"
+    },
+    {
+     "match": "\\.\\.\\."
+    }
+   ]
+  },
+  "runes": {
+   "patterns": [
+    {
+     "name": "string.quoted.rune.go",
+     "begin": "'",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.go"
+      }
+     },
+     "end": "'",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.go"
+      }
+     },
+     "patterns": [
+      {
+       "name": "string.quoted.rune.go",
+       "match": "\\G(\\\\([0-7]{3}|[abfnrtv\\\\'\"]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})|.)(?=')"
+      },
+      {
+       "name": "invalid.illegal.go",
+       "match": "[^']+"
+      }
+     ]
+    }
+   ]
+  },
+  "storage_types": {
+   "patterns": [
+    {
+     "name": "keyword.other.go",
+     "match": "\\bbool\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bbyte\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\berror\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\b(complex(64|128)|float(32|64)|u?int(8|16|32|64)?)\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\brune\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\bstring\\b"
+    },
+    {
+     "name": "keyword.other.go",
+     "match": "\\buintptr\\b"
+    },
+    {
+     "name": "variable.other.go",
+     "match": "\\bany\\b"
+    },
+    {
+     "name": "variable.other.go",
+     "match": "\\bcomparable\\b"
+    }
+   ]
+  },
+  "raw_string_literals": {
+   "name": "string.quoted.raw.block.go",
+   "begin": "`",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.definition.string.begin.go"
+    }
+   },
+   "end": "`",
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.definition.string.end.go"
+    }
+   },
+   "patterns": [
+    {
+     "include": "#string_placeholder"
+    }
+   ]
+  },
+  "string_literals": {
+   "patterns": [
+    {
+     "name": "string.quoted.double.go",
+     "begin": "\"",
+     "beginCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.begin.go"
+      }
+     },
+     "end": "\"",
+     "endCaptures": {
+      "0": {
+       "name": "punctuation.definition.string.end.go"
+      }
+     },
+     "patterns": [
+      {
+       "include": "#string_escaped_char"
+      },
+      {
+       "include": "#string_placeholder"
+      }
+     ]
+    }
+   ]
+  },
+  "string_escaped_char": {
+   "patterns": [
+    {
+     "name": "constant.character.escape.go",
+     "match": "\\\\([0-7]{3}|[abfnrtv\\\\'\"]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})"
+    },
+    {
+     "name": "invalid.illegal.go",
+     "match": "\\\\[^0-7xuUabfnrtv\\'\"]"
+    }
+   ]
+  },
+  "string_placeholder": {
+   "patterns": [
+    {
+     "name": "constant.other.go",
+     "match": "%(\\[\\d+\\])?([\\+#\\-0\\x20]{0,2}((\\d+|\\*)?(\\.?(\\d+|\\*|(\\[\\d+\\])\\*?)?(\\[\\d+\\])?)?))?[vT%tbcdoqxXUbeEfFgGspw]"
+    }
+   ]
+  },
+  "numeric_literals": {
+   "match": "(?<!\\w)\\.?\\d(?:(?:[0-9a-zA-Z_\\.])|(?<=[eEpP])[+-])*",
+   "captures": {
+    "0": {
+     "patterns": [
+      {
+       "begin": "(?=.)",
+       "end": "(?:\\n|$)",
+       "patterns": [
+        {
+         "match": "(?:(?:(?:(?:(?:\\G(?=[0-9.])(?!0[xXbBoO])([0-9](?:[0-9]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)((?:(?<=[0-9])\\.|\\.(?=[0-9])))([0-9](?:[0-9]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)?(?:(?<!_)([eE])(\\+?)(\\-?)((?:[0-9](?:[0-9]|(?:(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)))?(i(?!\\w))?(?:\\n|$)|\\G(?=[0-9.])(?!0[xXbBoO])([0-9](?:[0-9]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(?<!_)([eE])(\\+?)(\\-?)((?:[0-9](?:[0-9]|(?:(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*))(i(?!\\w))?(?:\\n|$))|\\G((?:(?<=[0-9])\\.|\\.(?=[0-9])))([0-9](?:[0-9]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(?:(?<!_)([eE])(\\+?)(\\-?)((?:[0-9](?:[0-9]|(?:(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)))?(i(?!\\w))?(?:\\n|$))|(\\G0[xX])_?([0-9a-fA-F](?:[0-9a-fA-F]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)((?:(?<=[0-9a-fA-F])\\.|\\.(?=[0-9a-fA-F])))([0-9a-fA-F](?:[0-9a-fA-F]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)?(?<!_)([pP])(\\+?)(\\-?)((?:[0-9](?:[0-9]|(?:(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*))(i(?!\\w))?(?:\\n|$))|(\\G0[xX])_?([0-9a-fA-F](?:[0-9a-fA-F]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(?<!_)([pP])(\\+?)(\\-?)((?:[0-9](?:[0-9]|(?:(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*))(i(?!\\w))?(?:\\n|$))|(\\G0[xX])((?:(?<=[0-9a-fA-F])\\.|\\.(?=[0-9a-fA-F])))([0-9a-fA-F](?:[0-9a-fA-F]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(?<!_)([pP])(\\+?)(\\-?)((?:[0-9](?:[0-9]|(?:(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*))(i(?!\\w))?(?:\\n|$))",
+         "captures": {
+          "1": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "3": {
+           "name": "constant.numeric.go"
+          },
+          "4": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "6": {
+           "name": "keyword.other.go"
+          },
+          "9": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "10": {
+           "name": "keyword.other.go"
+          },
+          "11": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "13": {
+           "name": "keyword.other.go"
+          },
+          "16": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "17": {
+           "name": "keyword.other.go"
+          },
+          "18": {
+           "name": "constant.numeric.go"
+          },
+          "19": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "21": {
+           "name": "keyword.other.go"
+          },
+          "24": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "25": {
+           "name": "keyword.other.go"
+          },
+          "26": {
+           "name": "keyword.other.go"
+          },
+          "27": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "29": {
+           "name": "constant.numeric.go"
+          },
+          "30": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "32": {
+           "name": "keyword.other.go"
+          },
+          "35": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "36": {
+           "name": "keyword.other.go"
+          },
+          "37": {
+           "name": "keyword.other.go"
+          },
+          "38": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "40": {
+           "name": "keyword.other.go"
+          },
+          "43": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "44": {
+           "name": "keyword.other.go"
+          },
+          "45": {
+           "name": "keyword.other.go"
+          },
+          "46": {
+           "name": "constant.numeric.go"
+          },
+          "47": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "49": {
+           "name": "keyword.other.go"
+          },
+          "52": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "53": {
+           "name": "keyword.other.go"
+          }
+         }
+        },
+        {
+         "match": "(?:(?:(?:\\G(?=[0-9.])(?!0[xXbBoO])([0-9](?:[0-9]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(i(?!\\w))?(?:\\n|$)|(\\G0[bB])_?([01](?:[01]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(i(?!\\w))?(?:\\n|$))|(\\G0[oO]?)_?((?:[0-7]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))+)(i(?!\\w))?(?:\\n|$))|(\\G0[xX])_?([0-9a-fA-F](?:[0-9a-fA-F]|((?<=[0-9a-fA-F])_(?=[0-9a-fA-F])))*)(i(?!\\w))?(?:\\n|$))",
+         "captures": {
+          "1": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "3": {
+           "name": "keyword.other.go"
+          },
+          "4": {
+           "name": "keyword.other.go"
+          },
+          "5": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "7": {
+           "name": "keyword.other.go"
+          },
+          "8": {
+           "name": "keyword.other.go"
+          },
+          "9": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "11": {
+           "name": "keyword.other.go"
+          },
+          "12": {
+           "name": "keyword.other.go"
+          },
+          "13": {
+           "name": "constant.numeric.go",
+           "patterns": [
+            {
+             "match": "(?<=[0-9a-fA-F])_(?=[0-9a-fA-F])"
+            }
+           ]
+          },
+          "15": {
+           "name": "keyword.other.go"
+          }
+         }
+        },
+        {
+         "name": "invalid.illegal.go",
+         "match": "(?:(?:[0-9a-zA-Z_\\.])|(?<=[eEpP])[+-])+"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "terminators": {
+   "match": ";"
+  },
+  "package_name": {
+   "patterns": [
+    {
+     "begin": "\\b(package)\\s+",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.go"
+      }
+     },
+     "end": "(?!\\G)",
+     "patterns": [
+      {
+       "name": "invalid.illegal.go",
+       "match": "\\d\\w*"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   ]
+  },
+  "import": {
+   "patterns": [
+    {
+     "begin": "\\b(import)\\s+",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.control.go"
+      }
+     },
+     "end": "(?!\\G)",
+     "patterns": [
+      {
+       "include": "#imports"
+      }
+     ]
+    }
+   ]
+  },
+  "imports": {
+   "patterns": [
+    {
+     "match": "(\\s*[\\w\\.]+)?\\s*((\")([^\"]*)(\"))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "name": "string.quoted.double.go"
+      },
+      "3": {
+       "name": "punctuation.definition.string.begin.go"
+      },
+      "4": {
+       "name": "string.quoted.go"
+      },
+      "5": {
+       "name": "punctuation.definition.string.end.go"
+      }
+     }
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#comments"
+      },
+      {
+       "include": "#imports"
+      }
+     ]
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "function_declaration": {
+   "begin": "(?:^(\\bfunc\\b)(?:\\s*(\\([^\\)]+\\)\\s*)?(?:(\\w+)(?=\\(|\\[))?))",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.go"
+    },
+    "2": {
+     "patterns": [
+      {
+       "begin": "\\(",
+       "end": "\\)",
+       "patterns": [
+        {
+         "match": "(?:(\\w+(?:\\s+))?((?:[\\w\\.\\*]+)(?:\\[(?:(?:(?:[\\w\\.\\*]+)(?:\\,\\s+)?)+)?\\])?))",
+         "captures": {
+          "1": {
+           "name": "variable.other.go"
+          },
+          "2": {
+           "patterns": [
+            {
+             "include": "#type-declarations-without-brackets"
+            },
+            {
+             "include": "#parameter-variable-types"
+            },
+            {
+             "name": "variable.other.go",
+             "match": "\\w+"
+            }
+           ]
+          }
+         }
+        },
+        {
+         "include": "#$self"
+        }
+       ]
+      }
+     ]
+    },
+    "3": {
+     "patterns": [
+      {
+       "name": "invalid.illegal.go",
+       "match": "\\d\\w*"
+      },
+      {
+       "name": "support.function.newdef.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   },
+   "end": "(?:(?<=\\))\\s*((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?!(?:[\\[\\]\\*]+)?(?:\\bstruct\\b|\\binterface\\b))[\\w\\.\\-\\*\\[\\]]+)?\\s*(?=\\{))",
+   "endCaptures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "include": "#parameter-variable-types"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   },
+   "patterns": [
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#function_param_types"
+      }
+     ]
+    },
+    {
+     "begin": "([\\w\\.\\*]+)?(\\[)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#generic_param_types"
+      }
+     ]
+    },
+    {
+     "match": "(?:(?<=\\))(?:\\s*)((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?[\\w\\*\\.\\[\\]\\<\\>\\-]+(?:\\s*)(?:\\/(?:\\/|\\*).*)?)$)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "function_param_types": {
+   "patterns": [
+    {
+     "include": "#struct_variables_types"
+    },
+    {
+     "include": "#interface_variables_types"
+    },
+    {
+     "include": "#type-declarations-without-brackets"
+    },
+    {
+     "match": "((?:(?:\\b\\w+\\,\\s*)+)?\\b\\w+)\\s+(?=(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[\\[\\]\\*]+)?\\b(?:struct|interface)\\b\\s*\\{)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:(?:(?<=\\()|^\\s*)((?:(?:\\b\\w+\\,\\s*)+)(?:/(?:/|\\*).*)?)$)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:((?:(?:\\b\\w+\\,\\s*)+)?\\b\\w+)(?:\\s+)((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:(?:(?:[\\w\\[\\]\\.\\*]+)?(?:(?:\\bfunc\\b\\((?:[^\\)]+)?\\))(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:\\s*))+(?:(?:(?:[\\w\\*\\.\\[\\]]+)|(?:\\((?:[^\\)]+)?\\))))?)|(?:(?:[\\[\\]\\*]+)?[\\w\\*\\.]+(?:\\[(?:[^\\]]+)\\])?(?:[\\w\\.\\*]+)?)+)))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "([\\w\\.\\*]+)?(\\[)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#generic_param_types"
+      }
+     ]
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#function_param_types"
+      }
+     ]
+    },
+    {
+     "match": "([\\w\\.]+)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "generic_param_types": {
+   "patterns": [
+    {
+     "include": "#struct_variables_types"
+    },
+    {
+     "include": "#interface_variables_types"
+    },
+    {
+     "include": "#type-declarations-without-brackets"
+    },
+    {
+     "match": "((?:(?:\\b\\w+\\,\\s*)+)?\\b\\w+)\\s+(?=(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[\\[\\]\\*]+)?\\b(?:struct|interface)\\b\\s*\\{)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:(?:(?<=\\()|^\\s*)((?:(?:\\b\\w+\\,\\s*)+)(?:/(?:/|\\*).*)?)$)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:((?:(?:\\b\\w+\\,\\s*)+)?\\b\\w+)(?:\\s+)((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:(?:(?:[\\w\\[\\]\\.\\*]+)?(?:(?:\\bfunc\\b\\((?:[^\\)]+)?\\))(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:\\s*))+(?:(?:(?:[\\w\\*\\.]+)|(?:\\((?:[^\\)]+)?\\))))?)|(?:(?:(?:[\\w\\*\\.\\~]+)|(?:\\[(?:(?:[\\w\\.\\*]+)?(?:\\[(?:[^\\]]+)?\\])?(?:\\,\\s+)?)+\\]))(?:[\\w\\.\\*]+)?)+)))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "3": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "([\\w\\.\\*]+)?(\\[)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#generic_param_types"
+      }
+     ]
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#function_param_types"
+      }
+     ]
+    },
+    {
+     "match": "\\b([\\w\\.]+)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "functions": {
+   "begin": "(\\bfunc\\b)(?=\\()",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.go"
+    }
+   },
+   "end": "(?:(?<=\\))(\\s*(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?((?:(?:\\s*(?:(?:[\\[\\]\\*]+)?[\\w\\.\\*]+)?(?:(?:\\[(?:(?:[\\w\\.\\*]+)?(?:\\[(?:[^\\]]+)?\\])?(?:\\,\\s+)?)+\\])|(?:\\((?:[^\\)]+)?\\)))?(?:[\\w\\.\\*]+)?)(?:\\s*)(?=\\{))|(?:\\s*(?:(?:(?:[\\[\\]\\*]+)?(?!\\bfunc\\b)(?:[\\w\\.\\*]+)(?:\\[(?:(?:[\\w\\.\\*]+)?(?:\\[(?:[^\\]]+)?\\])?(?:\\,\\s+)?)+\\])?(?:[\\w\\.\\*]+)?)|(?:\\((?:[^\\)]+)?\\)))))?)",
+   "endCaptures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      }
+     ]
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "include": "#parameter-variable-types"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   },
+   "patterns": [
+    {
+     "include": "#parameter-variable-types"
+    }
+   ]
+  },
+  "functions_inline": {
+   "match": "(?:(\\bfunc\\b)((?:\\((?:[^/]*?)\\))(?:\\s+)(?:\\((?:[^/]*?)\\)))(?:\\s+)(?=\\{))",
+   "captures": {
+    "1": {
+     "name": "keyword.other.go"
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "begin": "\\(",
+       "end": "\\)",
+       "patterns": [
+        {
+         "include": "#function_param_types"
+        },
+        {
+         "include": "#$self"
+        }
+       ]
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "match": "\\{"
+      },
+      {
+       "match": "\\}"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "support_functions": {
+   "match": "(?:(?:((?<=\\.)\\b\\w+)|(\\b\\w+))(\\[(?:[^\\[\\]]|(?:\\[(?:[^\\[\\]]|(?:\\[(?:[^\\[\\]]|(?:\\[(?:[^\\[\\]]|(?!))*\\]))*\\]))*\\]))*\\])?(?=\\())",
+   "captures": {
+    "1": {
+     "name": "variable.other.go"
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "invalid.illegal.go",
+       "match": "\\d\\w*"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    },
+    "3": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "match": "\\{"
+      },
+      {
+       "match": "\\}"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "other_struct_interface_expressions": {
+   "patterns": [
+    {
+     "include": "#after_control_variables"
+    },
+    {
+     "match": "\\b(?!struct\\b|interface\\b)([\\w\\.]+)(\\[(?:[^\\[\\]]|(?:\\[(?:[^\\[\\]]|(?:\\[(?:[^\\[\\]]|(?:\\[(?:[^\\[\\]]|(?!))*\\]))*\\]))*\\]))*\\])?(?=\\{)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "match": "\\["
+        },
+        {
+         "match": "\\]"
+        },
+        {
+         "match": "\\{"
+        },
+        {
+         "match": "\\}"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "type_assertion_inline": {
+   "match": "(?:(?<=\\.\\()(?:(\\btype\\b)|((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[\\[\\]\\*]+)?(?:[\\w\\.]+)(?:\\[(?:(?:[\\w\\.\\*\\[\\]\\{\\}]+)(?:(?:\\,\\s*(?:[\\w\\.\\*\\[\\]\\{\\}]+))*))?\\])?))(?=\\)))",
+   "captures": {
+    "1": {
+     "name": "keyword.other.go"
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "match": "\\("
+      },
+      {
+       "match": "\\)"
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "match": "\\{"
+      },
+      {
+       "match": "\\}"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "struct_variables_types": {
+   "begin": "(\\bstruct\\b)\\s*(\\{)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.go"
+    }
+   },
+   "end": "\\}",
+   "patterns": [
+    {
+     "include": "#struct_variables_types_fields"
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "struct_variables_types_fields": {
+   "patterns": [
+    {
+     "include": "#struct_variable_types_fields_multi"
+    },
+    {
+     "match": "(?:(?<=\\{)\\s*((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[\\w\\.\\*\\[\\]]+))\\s*(?=\\}))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:(?<=\\{)\\s*((?:(?:\\w+\\,\\s*)+)?(?:\\w+\\s+))((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[\\w\\.\\*\\[\\]]+))\\s*(?=\\}))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:(?<=\\{)([^/\\`\"]*[^\\s/\\`\"])\\s*(?=\\}))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "match": "(?:((?:(?:\\w+\\,\\s*)+)?(?:\\w+\\s+))?((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[^\\s/\\`\"]+)(?:\\;)?))",
+         "captures": {
+          "1": {
+           "patterns": [
+            {
+             "include": "#type-declarations"
+            },
+            {
+             "name": "variable.other.go",
+             "match": "\\w+"
+            }
+           ]
+          },
+          "2": {
+           "patterns": [
+            {
+             "include": "#type-declarations"
+            },
+            {
+             "name": "variable.other.go",
+             "match": "\\w+"
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:((?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:[\\w\\.\\*]+)\\s*)(?:(?=\\`|\\/|\")|$))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(\\b\\w+(?:\\s*\\,\\s*\\b\\w+)*)\\s*([^\\`\"\\/]+)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "struct_variable_types_fields_multi": {
+   "patterns": [
+    {
+     "begin": "(?:((?:\\b\\w+(?:\\,\\s*\\b\\w+)*)(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:\\s*)(?:[\\[\\]\\*]+)?)(\\bstruct\\b)(?:\\s*)(\\{))",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "name": "keyword.other.go"
+      }
+     },
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#struct_variables_types_fields"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "(?:((?:\\b\\w+(?:\\,\\s*\\b\\w+)*)(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:\\s*)(?:[\\[\\]\\*]+)?)(\\binterface\\b)(?:\\s*)(\\{))",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "name": "keyword.other.go"
+      }
+     },
+     "end": "\\}",
+     "patterns": [
+      {
+       "include": "#interface_variables_types_field"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "(?:((?:\\b\\w+(?:\\,\\s*\\b\\w+)*)(?:(?:\\s*(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:\\s*)(?:[\\[\\]\\*]+)?)(\\bfunc\\b)(?:\\s*)(\\())",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "name": "keyword.other.go"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#function_param_types"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "include": "#parameter-variable-types"
+    }
+   ]
+  },
+  "interface_variables_types": {
+   "begin": "(\\binterface\\b)\\s*(\\{)",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.go"
+    }
+   },
+   "end": "\\}",
+   "patterns": [
+    {
+     "include": "#interface_variables_types_field"
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "interface_variables_types_field": {
+   "patterns": [
+    {
+     "include": "#support_functions"
+    },
+    {
+     "include": "#type-declarations-without-brackets"
+    },
+    {
+     "begin": "([\\w\\.\\*]+)?(\\[)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\]",
+     "patterns": [
+      {
+       "include": "#generic_param_types"
+      }
+     ]
+    },
+    {
+     "begin": "\\(",
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#function_param_types"
+      }
+     ]
+    },
+    {
+     "match": "([\\w\\.]+)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "single_type": {
+   "patterns": [
+    {
+     "match": "(?:(?:^\\s*)(\\btype\\b)(?:\\s*)([\\w\\.\\*]+)(?:\\s+)(?!(?:\\=\\s*)?(?:[\\[\\]\\*]+)?\\b(?:struct|interface)\\b)([\\s\\S]+))",
+     "captures": {
+      "1": {
+       "name": "keyword.other.go"
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "3": {
+       "patterns": [
+        {
+         "begin": "\\(",
+         "end": "\\)",
+         "patterns": [
+          {
+           "include": "#function_param_types"
+          },
+          {
+           "include": "#$self"
+          }
+         ]
+        },
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "include": "#generic_types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "(?:(?:^|\\s+)(\\btype\\b)(?:\\s*)([\\w\\.\\*]+)(?=\\[))",
+     "beginCaptures": {
+      "1": {
+       "name": "keyword.other.go"
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "(?:(?<=\\])((?:\\s+)(?:\\=\\s*)?(?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+)?(?:(?!(?:[\\[\\]\\*]+)?(?:\\bstruct\\b|\\binterface\\b|\\bfunc\\b))[\\w\\.\\-\\*\\[\\]]+(?:\\,\\s*[\\w\\.\\[\\]\\*]+)*))?)",
+     "endCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "match": "\\["
+        },
+        {
+         "match": "\\]"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "patterns": [
+      {
+       "include": "#struct_variables_types"
+      },
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "include": "#parameter-variable-types"
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "match": "\\{"
+      },
+      {
+       "match": "\\}"
+      },
+      {
+       "match": "\\("
+      },
+      {
+       "match": "\\)"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   ]
+  },
+  "multi_types": {
+   "begin": "(\\btype\\b)\\s*(\\()",
+   "beginCaptures": {
+    "1": {
+     "name": "keyword.other.go"
+    }
+   },
+   "end": "\\)",
+   "patterns": [
+    {
+     "include": "#struct_variables_types"
+    },
+    {
+     "include": "#interface_variables_types"
+    },
+    {
+     "include": "#type-declarations-without-brackets"
+    },
+    {
+     "include": "#parameter-variable-types"
+    },
+    {
+     "name": "variable.other.go",
+     "match": "\\w+"
+    }
+   ]
+  },
+  "after_control_variables": {
+   "match": "(?:(?<=\\brange\\b|\\;|\\bif\\b|\\bfor\\b|\\<|\\>|\\<\\=|\\>\\=|\\=\\=|\\!\\=|\\w(?:\\+|/|\\-|\\*|\\%)|\\w(?:\\+|/|\\-|\\*|\\%)\\=|\\|\\||\\&\\&)(?:\\s*)((?![\\[\\]]+)[a-zA-Z\\u00aa-\\u02af\\u0370-\\u1fff\\u3040-\\ud7ff0-9\\-\\_\\!\\.\\[\\]\\<\\>\\=\\*/\\+\\%\\:]+)(?:\\s*)(?=\\{))",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "syntax_errors": {
+   "patterns": [
+    {
+     "match": "\\[\\](\\s+)",
+     "captures": {
+      "1": {
+       "name": "invalid.illegal.go"
+      }
+     }
+    },
+    {
+     "name": "invalid.illegal.go",
+     "match": "\\b0[0-7]*[89]\\d*\\b"
+    }
+   ]
+  },
+  "built_in_functions": {
+   "patterns": [
+    {
+     "name": "variable.other.go",
+     "match": "\\b(append|cap|close|complex|copy|delete|imag|len|panic|print|println|real|recover|min|max|clear)\\b(?=\\()"
+    },
+    {
+     "begin": "(\\bnew\\b)(\\()",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.go"
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#functions"
+      },
+      {
+       "include": "#struct_variables_types"
+      },
+      {
+       "include": "#support_functions"
+      },
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "include": "#generic_types"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    },
+    {
+     "begin": "(?:(\\bmake\\b)(?:(\\()((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+(?:\\([^\\)]+\\))?)?(?:[\\[\\]\\*]+)?(?:(?!\\bmap\\b)(?:[\\w\\.]+))?(\\[(?:(?:[\\S]+)(?:(?:\\,\\s*(?:[\\S]+))*))?\\])?(?:\\,)?)?))",
+     "beginCaptures": {
+      "1": {
+       "name": "variable.other.go"
+      },
+      "3": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\)",
+     "patterns": [
+      {
+       "include": "#$self"
+      }
+     ]
+    }
+   ]
+  },
+  "struct_interface_declaration": {
+   "match": "(?:(?:^\\s*)(\\btype\\b)(?:\\s*)([\\w\\.]+))",
+   "captures": {
+    "1": {
+     "name": "keyword.other.go"
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "switch_types": {
+   "begin": "(?<=\\bswitch\\b)(?:\\s*)(?:(\\w+\\s*\\:\\=)?\\s*([\\w\\.\\*\\(\\)\\[\\]\\+/\\-\\%\\<\\>\\|\\&]+))(\\.\\(\\btype\\b\\)\\s*)(\\{)",
+   "beginCaptures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#operators"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#support_functions"
+      },
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    },
+    "3": {
+     "patterns": [
+      {
+       "include": "#delimiters"
+      },
+      {
+       "include": "#brackets"
+      },
+      {
+       "name": "keyword.other.go",
+       "match": "\\btype\\b"
+      }
+     ]
+    }
+   },
+   "end": "\\}",
+   "patterns": [
+    {
+     "match": "(?:^\\s*(\\bcase\\b))(?:\\s+)([\\w\\.\\,\\*\\=\\<\\>\\!\\s]+)(:)(\\s*/(?:/|\\*)\\s*.*)?$",
+     "captures": {
+      "1": {
+       "name": "keyword.control.go"
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "4": {
+       "patterns": [
+        {
+         "include": "#comments"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "\\bcase\\b",
+     "beginCaptures": {
+      "0": {
+       "name": "keyword.control.go"
+      }
+     },
+     "end": "\\:",
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    },
+    {
+     "include": "#$self"
+    }
+   ]
+  },
+  "switch_variables": {
+   "patterns": [
+    {
+     "match": "(?:(?:^\\s*(\\bcase\\b))(?:\\s+)([\\s\\S]+(?:\\:)\\s*(?:/(?:/|\\*).*)?)$)",
+     "captures": {
+      "1": {
+       "name": "keyword.control.go"
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "include": "#support_functions"
+        },
+        {
+         "include": "#variable_assignment"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "(?<=\\bswitch\\b)(?:\\s*)((?:[\\w\\.]+(?:\\s*(?:[\\:\\=\\!\\,\\+/\\-\\%\\<\\>\\|\\&]+)\\s*[\\w\\.]+)*\\s*(?:[\\:\\=\\!\\,\\+/\\-\\%\\<\\>\\|\\&]+))?(?:\\s*(?:[\\w\\.\\*\\(\\)\\[\\]\\+/\\-\\%\\<\\>\\|\\&]+)?\\s*(?:\\;\\s*(?:[\\w\\.\\*\\(\\)\\[\\]\\+/\\-\\%\\<\\>\\|\\&]+)\\s*)?))(\\{)",
+     "beginCaptures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#support_functions"
+        },
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "include": "#variable_assignment"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     },
+     "end": "\\}",
+     "patterns": [
+      {
+       "begin": "\\bcase\\b",
+       "beginCaptures": {
+        "0": {
+         "name": "keyword.control.go"
+        }
+       },
+       "end": "\\:",
+       "patterns": [
+        {
+         "include": "#support_functions"
+        },
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "include": "#variable_assignment"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    }
+   ]
+  },
+  "var_assignment": {
+   "patterns": [
+    {
+     "match": "(?:(?<=\\bvar\\b)(?:\\s*)(\\b[\\w\\.]+(?:\\,\\s*[\\w\\.]+)*)(?:\\s*)((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+(?:\\([^\\)]+\\))?)?(?!(?:[\\[\\]\\*]+)?\\b(?:struct|func|map)\\b)(?:[\\w\\.\\[\\]\\*]+(?:\\,\\s*[\\w\\.\\[\\]\\*]+)*)?(?:\\s*)(?:\\=)?)?)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#generic_types"
+        },
+        {
+         "match": "\\("
+        },
+        {
+         "match": "\\)"
+        },
+        {
+         "match": "\\["
+        },
+        {
+         "match": "\\]"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "(?:(?<=\\bvar\\b)(?:\\s*)(\\())",
+     "end": "\\)",
+     "patterns": [
+      {
+       "match": "(?:(?:^\\s*)(\\b[\\w\\.]+(?:\\,\\s*[\\w\\.]+)*)(?:\\s*)((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+(?:\\([^\\)]+\\))?)?(?!(?:[\\[\\]\\*]+)?\\b(?:struct|func|map)\\b)(?:[\\w\\.\\[\\]\\*]+(?:\\,\\s*[\\w\\.\\[\\]\\*]+)*)?(?:\\s*)(?:\\=)?)?)",
+       "captures": {
+        "1": {
+         "patterns": [
+          {
+           "include": "#delimiters"
+          },
+          {
+           "name": "variable.other.go",
+           "match": "\\w+"
+          }
+         ]
+        },
+        "2": {
+         "patterns": [
+          {
+           "include": "#type-declarations-without-brackets"
+          },
+          {
+           "include": "#generic_types"
+          },
+          {
+           "match": "\\("
+          },
+          {
+           "match": "\\)"
+          },
+          {
+           "match": "\\["
+          },
+          {
+           "match": "\\]"
+          },
+          {
+           "name": "variable.other.go",
+           "match": "\\w+"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    }
+   ]
+  },
+  "const_assignment": {
+   "patterns": [
+    {
+     "match": "(?:(?<=\\bconst\\b)(?:\\s*)(\\b[\\w\\.]+(?:\\,\\s*[\\w\\.]+)*)(?:\\s*)((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+(?:\\([^\\)]+\\))?)?(?!(?:[\\[\\]\\*]+)?\\b(?:struct|func|map)\\b)(?:[\\w\\.\\[\\]\\*]+(?:\\,\\s*[\\w\\.\\[\\]\\*]+)*)?(?:\\s*)(?:\\=)?)?)",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#generic_types"
+        },
+        {
+         "match": "\\("
+        },
+        {
+         "match": "\\)"
+        },
+        {
+         "match": "\\["
+        },
+        {
+         "match": "\\]"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "begin": "(?:(?<=\\bconst\\b)(?:\\s*)(\\())",
+     "end": "\\)",
+     "patterns": [
+      {
+       "match": "(?:(?:^\\s*)(\\b[\\w\\.]+(?:\\,\\s*[\\w\\.]+)*)(?:\\s*)((?:(?:(?:[\\*\\[\\]]+)?(?:\\<\\-\\s*)?\\bchan\\b(?:\\s*\\<\\-)?\\s*)+(?:\\([^\\)]+\\))?)?(?!(?:[\\[\\]\\*]+)?\\b(?:struct|func|map)\\b)(?:[\\w\\.\\[\\]\\*]+(?:\\,\\s*[\\w\\.\\[\\]\\*]+)*)?(?:\\s*)(?:\\=)?)?)",
+       "captures": {
+        "1": {
+         "patterns": [
+          {
+           "include": "#delimiters"
+          },
+          {
+           "name": "variable.other.go",
+           "match": "\\w+"
+          }
+         ]
+        },
+        "2": {
+         "patterns": [
+          {
+           "include": "#type-declarations-without-brackets"
+          },
+          {
+           "include": "#generic_types"
+          },
+          {
+           "match": "\\("
+          },
+          {
+           "match": "\\)"
+          },
+          {
+           "match": "\\["
+          },
+          {
+           "match": "\\]"
+          },
+          {
+           "name": "variable.other.go",
+           "match": "\\w+"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "include": "#$self"
+      }
+     ]
+    }
+   ]
+  },
+  "variable_assignment": {
+   "patterns": [
+    {
+     "match": "\\b\\w+(?:\\,\\s*\\w+)*(?=\\s*:=)",
+     "captures": {
+      "0": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "name": "invalid.illegal.go",
+         "match": "\\d\\w*"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "\\b[\\w\\.\\*]+(?:\\,\\s*[\\w\\.\\*]+)*(?=\\s*=(?!=))",
+     "captures": {
+      "0": {
+       "patterns": [
+        {
+         "include": "#delimiters"
+        },
+        {
+         "include": "#operators"
+        },
+        {
+         "name": "invalid.illegal.go",
+         "match": "\\d\\w*"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "generic_types": {
+   "match": "(?:([\\w\\.\\*]+)(\\[(?:[^\\]]+)?\\]))",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    },
+    "2": {
+     "patterns": [
+      {
+       "include": "#parameter-variable-types"
+      }
+     ]
+    }
+   }
+  },
+  "slice_index_variables": {
+   "match": "(?<=\\w\\[)((?:(?:\\b[\\w\\.\\*\\+/\\-\\%\\<\\>\\|\\&]+\\:)|(?:\\:\\b[\\w\\.\\*\\+/\\-\\%\\<\\>\\|\\&]+))(?:\\b[\\w\\.\\*\\+/\\-\\%\\<\\>\\|\\&]+)?(?:\\:\\b[\\w\\.\\*\\+/\\-\\%\\<\\>\\|\\&]+)?)(?=\\])",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "property_variables": {
+   "match": "((?:\\b[\\w\\.]+)(?:\\:(?!\\=)))",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "label_loop_variables": {
+   "match": "((?:^\\s*\\w+:\\s*$)|(?:^\\s*(?:\\bbreak\\b|\\bgoto\\b|\\bcontinue\\b)\\s+\\w+(?:\\s*/(?:/|\\*)\\s*.*)?$))",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "double_parentheses_types": {
+   "match": "(?:(?<!\\w)(\\((?:[\\[\\]\\*]+)?(?:[\\w\\.]+)(?:\\[(?:(?:[\\w\\.\\*\\[\\]\\{\\}]+)(?:(?:\\,\\s*(?:[\\w\\.\\*\\[\\]\\{\\}]+))*))?\\])?\\))(?=\\())",
+   "captures": {
+    "1": {
+     "patterns": [
+      {
+       "include": "#type-declarations-without-brackets"
+      },
+      {
+       "match": "\\("
+      },
+      {
+       "match": "\\)"
+      },
+      {
+       "match": "\\["
+      },
+      {
+       "match": "\\]"
+      },
+      {
+       "match": "\\{"
+      },
+      {
+       "match": "\\}"
+      },
+      {
+       "name": "variable.other.go",
+       "match": "\\w+"
+      }
+     ]
+    }
+   }
+  },
+  "hover": {
+   "patterns": [
+    {
+     "match": "(?:(?<=^\\bfield\\b)\\s+([\\w\\*\\.]+)\\s+([\\s\\S]+))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      },
+      "2": {
+       "patterns": [
+        {
+         "match": "\\binvalid\\b\\s+\\btype\\b"
+        },
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": "(?:(?<=^\\breturns\\b)\\s+([\\s\\S]+))",
+     "captures": {
+      "1": {
+       "patterns": [
+        {
+         "include": "#type-declarations-without-brackets"
+        },
+        {
+         "include": "#parameter-variable-types"
+        },
+        {
+         "name": "variable.other.go",
+         "match": "\\w+"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "other_variables": {
+   "name": "variable.other.go",
+   "match": "\\w+"
+  },
+  "$self": {
+   "patterns": [
+    {
+     "match": "(?<=^\\s*type\\s+)[A-Za-z_]\\w*",
+     "name": "support.function.newdef.go"
+    },
+    {
+     "match": "(?<=^(?:var|const))\\s+(?=\\w)"
+    },
+    {
+     "match": "(?<=^(?:var|const)\\s+)[A-Za-z_]\\w*",
+     "name": "support.function.newdef.go"
+    },
+    {
+     "include": "#statements"
+    }
+   ]
+  },
+  "sked-block": {
+   "begin": "/\\*",
+   "end": "\\*/",
+   "name": "comment.block.go"
+  }
+ }
+}

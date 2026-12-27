@@ -1,1 +1,1 @@
-["c.json", "python.json", "scan11.json", "scheme.json"]
+["c.json", "commonlisp.json", "cpp.json", "go.json", "haskell.json", "java.json", "javascript.json", "python.json", "rust.json", "scan11.json", "scheme.json", "sml.json"]

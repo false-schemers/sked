@@ -69,6 +69,7 @@
   // Strings with """ (string.quoted... .block) are mostly text, like comments.
   function inside(state) {
     for (var i = state.stack.length - 1; i >= 0; i--) {
+      if (/^source/.test(state.stack[i].rule.name || '')) return ''; // code in a string, as in `${x}`
       var kind = /^(string|comment)(?:.*\.(block))?/.exec(state.stack[i].rule.name || '');
       if (kind) return kind[2] ? 'comment' : kind[1];
     }

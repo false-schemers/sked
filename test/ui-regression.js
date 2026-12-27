@@ -1552,6 +1552,19 @@
     ta().setSelectionRange(30, 30);
     blockPair();
     ok(ta().selectionStart === 30, 'elsewhere there is nothing to go to');
+    // converted TextMate grammars
+    const spanAt = text => Array.from(ta().parentNode.querySelectorAll('pre code span')).filter(s => s.textContent === text).map(s => s.className).join(' ');
+    await inLang('javascript', 'const f = () => {\n  return `a${b(1)}\nc`;\n};\nfunction g() {}\n', 0);
+    await sleep(100);
+    ok(/tok-keyword/.test(spanAt('return')) && /newdef/.test(spanAt('g')) && /tok-string/.test(spanAt('c')), 'JavaScript has colors, over several lines, too');
+    ok(await (async () => { const at = ta().value.indexOf('{b('); ta().setSelectionRange(at, at); blockPair(); return ta().selectionStart; })() === ta().value.indexOf('}\nc'), 'and brackets in ${ }');
+    await inLang('rust', 'fn f() {', 8);
+    enterKey();
+    ok(ta().value === 'fn f() {\n  ', 'Rust: Enter after { indents (' + JSON.stringify(ta().value) + ')');
+    await inLang('cpp', 'auto s = R"x(\n)" (\n)x"; int i;', 0);
+    await sleep(100);
+    ok(/tok-keyword/.test(spanAt('int')) && /tok-string/.test(spanAt(')" (')), 'C++: raw strings end where they should');
+    ok(['C++', 'Common Lisp', 'Go', 'Haskell', 'Java', 'JavaScript', 'Rust', 'Standard ML'].every(n => qa('#new-list button').some(b => b.textContent === n)), 'New File offers all languages');
     await inLang('scan11', 'val f(x) =\n  do g(x)');
     enterKey();
     ok(ta().value.endsWith('g(x)\n     '), 'Scan-11: a line starts below the first of its block');
