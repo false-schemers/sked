@@ -166,7 +166,7 @@
     await goTo('abc');
     ok(where() === 'Ln 1, Col 1' && /Not a line number: abc/.test(q('#st-msg').textContent), 'anything else is refused with a message');
     ok(qa('#menubar .menu > button').map(b => b.textContent).join() === 'File,Edit,Selection,View,Go,Help' &&
-       qa('.menu[data-menu=go] [data-cmd]').map(b => b.dataset.cmd).join() === 'goto,jumpmatch,jumpstring' &&
+       qa('.menu[data-menu=go] [data-cmd]').map(b => b.dataset.cmd).join() === 'goto,definition,jumpmatch,jumpstring' &&
        !q('.menu[data-menu=edit] [data-cmd=goto]'), 'the Go menu has all of them');
 
     // --- encodings and line endings survive open + save ---
@@ -1003,6 +1003,101 @@
     pointer('pointerup', rowOf(3));
     ok(tall && wrapped && range() === 'b/ forward', 'with word wrap, too');
     await menu('format', 'wrap');
+
+    // --- Go to Definition ---
+    ctrl('n');
+    await pick('language', 'lang:scheme');
+    const toDef = () => key(ta(), '.', { ctrlKey: true, code: 'Period' });
+    const popup = () => q('#popup').hidden ? '' : q('#popup').textContent;
+    const stray = [];
+    // ^ is the caret; the numbers are the lines Ctrl+. goes to one after the other, 0 the start
+    const tour = (name, s, lines) => {
+      const from = s.indexOf('^'), text = s.replace('^', '');
+      type(text);
+      ta().setSelectionRange(from, from);
+      const went = lines.map(() => {
+        toDef();
+        const a = ta().selectionStart, b = ta().selectionEnd;
+        return a === from && b === from ? 0 : text.slice(a, b) === name ? text.slice(0, a).split('\n').length : text.slice(a, b);
+      });
+      if (went.join() !== lines.join()) stray.push(JSON.stringify(s) + ' ' + went);
+    };
+    tour('f', '(define (f a) a)\n(define g 1)\n(f^ 2)', [1, 0, 1]);
+    tour('f', '(define f 1)\n(define (f a) a)\n(^f 2)\n(define (f) 3)', [2, 1, 4, 0, 2]);
+    tour('later', '(define (g) (^later))\n(define (later) 1)', [2, 0]);
+    tour('h', '(define (f)\n  (define (h) 1)\n  (h))\n(define (h) 2)\n(define (g) (^h))', [4, 0]);
+    tour('h', '(define (h) 2)\n(define (f)\n  (define (h) 1)\n  (let ((x 1)) (^h)))', [3, 1, 0]);
+    tour('h', '(begin\n  (define (h) 1))\n(^h)', [2, 0]);
+    tour('r', '(define-values (q r) (f))\n(+ ^r 1)', [1, 0]);
+    tour('f', "(define f 1)\n'(define f 2)\n; (define f 3)\n#;(define f 4)\n(define ff 5)\n^f", [1, 0]);
+    tour('|a b|', '(define |a b| 1)\n(f |a^ b|)', [1, 0]);
+    tour('f', '(define f 1)\n(define ^f 2)', [1, 0]);
+    ok(!stray.length, 'Ctrl+. goes to the nearest definition above, the others, then back to the start ' + stray.join('; '));
+    ok(/No other definition of f/.test(popup()) && d.activeElement === ta(), 'a popup tells when it is back, and takes no focus');
+    d.body.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+    ok(!popup(), 'any click removes it');
+    const nowhere = (s, why) => {
+      const c = s.indexOf('^');
+      type(s.replace('^', ''));
+      ta().setSelectionRange(c, c);
+      toDef();
+      if (ta().selectionStart !== c || ta().selectionEnd !== c || !why.test(popup())) stray.push(s + ' ' + popup());
+    };
+    nowhere('(^nil)', /No definition of nil in this file/);
+    nowhere('(define (f) (define h 1) h)\n(^h)', /h is defined only inside other functions/);
+    nowhere('(define ^x 1) x', /No other definition of x/);
+    nowhere('( ^ )', /No name at the caret/);
+    ok(!stray.length, 'without a definition it stays there and says why ' + stray.join('; '));
+    type('(define f 1)\n' + '(g)\n'.repeat(300) + '(f 2)');
+    ta().setSelectionRange(1214, 1215, 'backward');
+    ta().scrollTop = 1e6;
+    await sleep(50);
+    const bottom = ta().scrollTop;
+    toDef();
+    const sawTop = ta().scrollTop < 50 && ta().selectionStart === 8;
+    toDef();
+    ok(sawTop && ta().scrollTop === bottom && ta().selectionStart === 1214 && ta().selectionEnd === 1215 && ta().selectionDirection === 'backward',
+       'coming back restores the selection and the place on the screen');
+    toDef();
+    ta().setSelectionRange(3, 3);
+    toDef();
+    ok(ta().selectionStart === 3 && /No definition of define/.test(popup()), 'moving the caret away starts anew');
+    key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
+    ok(/No bracket at the caret/.test(popup()) && popup() === q('#st-msg').textContent, 'other commands with nothing to do tell it the same way');
+    toDef();
+    key(ta(), 'a');
+    const stays = !!popup();
+    type('(define f 1) f');
+    ta().setSelectionRange(14, 14);
+    toDef();
+    ok(stays && !popup(), 'typing leaves the popup, the next command removes it');
+    key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
+    const shows = !!popup();
+    await sleep(3600);
+    ok(shows && !popup(), 'it goes away by itself');
+    type('(define f 1) f');
+    ta().setSelectionRange(14, 14);
+    const f12 = key(ta(), 'F12'), unmoved = ta().selectionStart === 14;
+    const yu = key(ta(), '\u044e', { ctrlKey: true, code: 'Period' });
+    ok(!f12.defaultPrevented && unmoved && yu.defaultPrevented && ta().selectionStart === 8,
+       'Ctrl+. works by the place of the key in another alphabet, and F12 is not used');
+    toDef();
+    await sleep(1500);
+    const readable = /back where you started/.test(popup());
+    await sleep(800);
+    ok(readable && !popup(), 'the message about being back goes away sooner');
+    await sleep(150);
+    ta().setSelectionRange(14, 14);
+    context(ta());
+    const offersIt = /Go to Definition/.test(parts().join());
+    key(w, 'Escape');
+    await menu('go', 'definition');
+    ok(offersIt && ta().selectionStart === 8, 'the Go menu and the right-click menu have it');
+    await pick('language', 'lang:plain');
+    q('.menu[data-menu=go] > button').click();
+    await sleep(100);
+    ok(q('#menubar [data-cmd=definition]').disabled, 'but not in Plain Text');
+    key(ta(), 'Escape');
 
     // --- files changed by other programs (a disk that exists only here) ---
     await api('recovery', '');

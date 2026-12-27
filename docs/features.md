@@ -48,8 +48,9 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] View > White Space (Ctrl+Alt+T): dots and arrows, also from the status bar
 - [x] View > Non-ASCII Characters (Ctrl+Alt+A): a grey rectangle around them, only on the
   screen; also from the status bar
-- [ ] Go > Go to Definition, for languages whose definitions are shown in bold: the nearest
-  definition of the selected name, searching back from the selection
+- [x] Go > Go to Definition (Ctrl+.): the nearest definition shown in bold, up from the caret,
+  then the others, then back to the start
+- [x] Messages about what could not be done pop up for a few seconds
 - [ ] Reorder tabs by dragging
 - [ ] Auto-close brackets and quotes, optional
 
@@ -76,6 +77,5 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 
 ## Suggested order
 
-1. Go to Definition
-2. Auto-indent, line commands
-3. Split with a read-only upper part
+1. Auto-indent, line commands
+2. Split with a read-only upper part

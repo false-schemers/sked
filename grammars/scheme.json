@@ -23,6 +23,9 @@
     "constant.language",
     "constant.character"
   ],
+  "definitionScopes": [
+    "support.function.newdef"
+  ],
   "brackets": [
     [
       "(",
@@ -376,26 +379,7 @@
         }
       ]
     },
-    "definition": {
-      "begin": "(\\()(\\s*)(define|define-syntax|define-inline|define-record-type)(\\s+)([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)",
-      "beginCaptures": {
-        "1": {
-          "name": "punctuation.section.expression.begin.scheme"
-        },
-        "3": {
-          "name": "keyword.control.scheme"
-        },
-        "5": {
-          "name": "support.function.newdef.scheme"
-        }
-      },
-      "end": "(\\))",
-      "endCaptures": {
-        "1": {
-          "name": "punctuation.section.expression.end.scheme"
-        }
-      },
-      "name": "meta.expression.scheme",
+    "definition-body": {
       "patterns": [
         {
           "include": "#comment"
@@ -462,8 +446,8 @@
         }
       ]
     },
-    "definition-curried": {
-      "begin": "(\\()(\\s*)(define|define-inline)(\\s+)(\\()([a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*)((?:\\s+(?:[a-zA-Z!$%&*/:<=>?@^_~][a-zA-Z0-9!$%&*/:<=>?@^_~.+-]*|\\.))*)\\s*(\\))",
+    "definition": {
+      "begin": "(\\()(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))(?=[\\s()\\[\\]{}\";]|$)",
       "beginCaptures": {
         "1": {
           "name": "punctuation.section.expression.begin.scheme"
@@ -472,16 +456,7 @@
           "name": "keyword.control.scheme"
         },
         "5": {
-          "name": "punctuation.section.expression.begin.scheme"
-        },
-        "6": {
           "name": "support.function.newdef.scheme"
-        },
-        "7": {
-          "name": "variable.parameter.function.scheme"
-        },
-        "8": {
-          "name": "punctuation.section.expression.end.scheme"
         }
       },
       "end": "(\\))",
@@ -493,67 +468,317 @@
       "name": "meta.expression.scheme",
       "patterns": [
         {
-          "include": "#comment"
+          "include": "#definition-body"
+        }
+      ]
+    },
+    "definition-curried": {
+      "patterns": [
+        {
+          "begin": "(\\()(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)(\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))((?:\\s+(?:(?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|)|#![a-z]+))*)\\s*(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "7": {
+              "name": "variable.parameter.function.scheme"
+            },
+            "8": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#block-comment"
+          "begin": "(\\()(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)(\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))(?=[\\s()\\[\\]{}\";]|$)((?:[^()\\[\\]\"|;]|\\([^()]*\\)|\\[[^()\\[\\]]*\\])*)(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "8": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#datum-comment"
+          "begin": "(\\()(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)(\\(\\s*\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))([^()\\[\\]\"|;]*)(\\))([^()\\[\\]\"|;]*)(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "7": {
+              "name": "variable.parameter.function.scheme"
+            },
+            "8": {
+              "name": "punctuation.section.expression.end.scheme"
+            },
+            "9": {
+              "name": "variable.parameter.function.scheme"
+            },
+            "10": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#definition"
+          "begin": "(\\()(\\s*)(define-values)(\\s+)(\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|)(?:\\s+(?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))*)\\s*(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "7": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\))",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#definition-curried"
+          "begin": "(\\[)(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))(?=[\\s()\\[\\]{}\";]|$)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "support.function.newdef.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#string"
+          "begin": "(\\[)(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)(\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))((?:\\s+(?:(?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|)|#![a-z]+))*)\\s*(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "7": {
+              "name": "variable.parameter.function.scheme"
+            },
+            "8": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#pipe-symbol"
+          "begin": "(\\[)(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)(\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))(?=[\\s()\\[\\]{}\";]|$)((?:[^()\\[\\]\"|;]|\\([^()]*\\)|\\[[^()\\[\\]]*\\])*)(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "8": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#character"
+          "begin": "(\\[)(\\s*)(define|define-syntax|define-inline|define-record-type|define-macro|define-structure)(\\s+)(\\(\\s*\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))([^()\\[\\]\"|;]*)(\\))([^()\\[\\]\"|;]*)(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "7": {
+              "name": "variable.parameter.function.scheme"
+            },
+            "8": {
+              "name": "punctuation.section.expression.end.scheme"
+            },
+            "9": {
+              "name": "variable.parameter.function.scheme"
+            },
+            "10": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         },
         {
-          "include": "#boolean"
-        },
-        {
-          "include": "#number"
-        },
-        {
-          "include": "#shared-label"
-        },
-        {
-          "include": "#quoted-datum"
-        },
-        {
-          "include": "#quasiquote-datum"
-        },
-        {
-          "include": "#box-atom"
-        },
-        {
-          "include": "#vector"
-        },
-        {
-          "include": "#list-paren"
-        },
-        {
-          "include": "#list-bracket"
-        },
-        {
-          "include": "#keyword"
-        },
-        {
-          "include": "#quote-punctuation"
-        },
-        {
-          "include": "#dot"
-        },
-        {
-          "include": "#identifier"
+          "begin": "(\\[)(\\s*)(define-values)(\\s+)(\\()((?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|)(?:\\s+(?:[^\\s()\\[\\]{}\";'`,|#][^\\s()\\[\\]{}\";'`,|]*|\\|(?:[^|\\\\]|\\\\.)*\\|))*)\\s*(\\))",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.begin.scheme"
+            },
+            "3": {
+              "name": "keyword.control.scheme"
+            },
+            "5": {
+              "name": "punctuation.section.expression.begin.scheme"
+            },
+            "6": {
+              "name": "support.function.newdef.scheme"
+            },
+            "7": {
+              "name": "punctuation.section.expression.end.scheme"
+            }
+          },
+          "end": "(\\])",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.section.expression.alt.end.scheme"
+            }
+          },
+          "name": "meta.expression.scheme",
+          "patterns": [
+            {
+              "include": "#definition-body"
+            }
+          ]
         }
       ]
     },

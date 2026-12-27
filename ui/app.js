@@ -492,7 +492,7 @@
   async function reopenClosedTab() {
     var c;
     do c = closedFiles.pop(); while (c && findTabByPath(c.path)); // opened again meanwhile
-    if (!c) { setMessage('No closed file to reopen'); return; }
+    if (!c) { tell('No closed file to reopen'); return; }
     await openRecentFile(c.path);
     var tab = findTabByPath(c.path);
     if (!tab) return; // it is gone: openRecentFile() has said so
@@ -514,7 +514,7 @@
       var done = document.execCommand('copy');
       t.remove();
       if (activeTab) activeTab.textarea.focus();
-      if (!done) { setMessage('Could not copy to the clipboard'); return; }
+      if (!done) { tell('Could not copy to the clipboard'); return; }
     }
     setMessage('Copied: ' + text);
   }
@@ -671,14 +671,14 @@
   }
 
   function undo(tab) {
-    if (tab.undoPos <= 0) { setMessage('Nothing to undo'); return; }
+    if (tab.undoPos <= 0) { tell('Nothing to undo'); return; }
     tab.undoPos--;
     tab.undoLastType = null;
     applyUndoState(tab, tab.undoStack[tab.undoPos]);
   }
 
   function redo(tab) {
-    if (tab.undoPos >= tab.undoStack.length - 1) { setMessage('Nothing to redo'); return; }
+    if (tab.undoPos >= tab.undoStack.length - 1) { tell('Nothing to redo'); return; }
     tab.undoPos++;
     tab.undoLastType = null;
     applyUndoState(tab, tab.undoStack[tab.undoPos]);
@@ -878,6 +878,118 @@
       }
     }
     return m;
+  }
+
+  /* ================= Go to Definition ================= */
+
+  // The name to look up, as {a, b}: the selection if it is one name, else the
+  // |symbol| or word at the caret. Or null.
+  function nameAtCaret(tab, g) {
+    var ta = tab.textarea, text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    if (a !== b) {
+      while (a < b && /\s/.test(text.charAt(a))) a++;
+      while (a < b && /\s/.test(text.charAt(b - 1))) b--;
+      return a < b && (!/\s/.test(text.slice(a, b)) || /^\|[^|\n]*\|$/.test(text.slice(a, b))) ? { a: a, b: b } : null;
+    }
+    var bars = g.comments().bars && findQuotedExtent(tab, a);
+    if (bars && !bars.unmatched && text.charAt(bars.a) === '|') return bars;
+    var word = new RegExp(Search.wordClass(g.wordChars(), true), 'u');
+    while (a > 0 && word.test(text.charAt(a - 1))) a--;
+    while (b < text.length && word.test(text.charAt(b))) b++;
+    return a < b ? { a: a, b: b } : null;
+  }
+
+  // The definition name of the grammar (definitionScopes) at offset pos, as
+  // {a, b}. It can hold several names: (define-values (q r)
+  function definitionToken(tab, g, starts, pos) {
+    var line = lineAt(starts, pos), at = pos - starts[line];
+    if (!tab.lineCache[line]) return null;
+    var c = tab.lineCache[line];
+    if (!c.defs) {
+      c.defs = g.tokenizeLine(c.text, c.stateIn).tokens.filter(function (t) {
+        return anyScopeIs(t.scope || '', g.json.definitionScopes);
+      });
+    }
+    var found = c.defs.filter(function (t) { return t.start <= at && at < t.end; })[0];
+    return found ? { a: starts[line] + found.start, b: starts[line] + found.end } : null;
+  }
+
+  // Where name is defined, in the order to go there: up from offset pos, the
+  // nearest first, then those below. The one at pos itself is left out, and so
+  // are those inside another function, which counts them in hidden.
+  function findDefinitions(tab, g, name, pos) {
+    var text = tab.textarea.value, word = new RegExp(Search.wordClass(g.wordChars(), true), 'u');
+    var places = [], hidden = 0, at, starts = lineStarts(text);
+    for (at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + name.length)) {
+      if (at === pos || name.charAt(0) !== '|' &&
+          (at && word.test(text.charAt(at - 1)) || word.test(text.charAt(at + name.length)))) continue;
+      var token = definitionToken(tab, g, starts, at);
+      if (token) places.push({ a: at, token: token, inside: [] });
+    }
+    if (!places.length) return { list: [], hidden: 0 };
+    // the brackets around each of them, and where these end
+    var real = realBrackets(text, g.comments()), open = [], ends = new Map(), next = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (next < places.length && places[next].a === i) places[next++].inside = open.slice();
+      if (!real[i]) continue;
+      if (OPEN[text[i]]) open.push(i);
+      else if (open.length && OPEN[text[open[open.length - 1]]] === text[i]) ends.set(open.pop(), i);
+    }
+    var visible = places.filter(function (p) {
+      var out = p.inside.some(function (o) {
+        if (o < pos && (!ends.has(o) || ends.get(o) >= pos)) return false; // pos is in there, too
+        // does it define something else, as in (define (f or (define f?
+        var line = text.slice(o, (text.indexOf('\n', o) + 1 || text.length + 1) - 1);
+        var head = /^.\s*[^\s()\[\]{}"]+\s+[(\[{\s]*/.exec(line);
+        var owner = head && definitionToken(tab, g, starts, o + head[0].length);
+        return !!owner && owner.a !== p.token.a;
+      });
+      if (out) hidden++;
+      return !out;
+    }).map(function (p) { return p.a; });
+    return { list: visible.filter(function (a) { return a < pos; }).reverse()
+                          .concat(visible.filter(function (a) { return a > pos; })), hidden: hidden };
+  }
+
+  // Go > Go to Definition. Pressed again right there, it goes on to the next
+  // one, and after the last one back to where it all began.
+  function goToDefinition(tab) {
+    var g = grammarForTab(tab), ta = tab.textarea, text = ta.value, tour = tab.definitions;
+    if (!g || !g.json.definitionScopes) { tell('Definitions are not known in this language'); return; }
+    var go = function () {
+      var at = tour.list[tour.next++];
+      ta.focus();
+      ta.setSelectionRange(at, at + tour.name.length);
+      scrollCaretIntoView(tab);
+      updateStatus();
+    };
+    if (tour && tour.text === text && ta.selectionStart === tour.list[tour.next - 1] &&
+        ta.selectionEnd === ta.selectionStart + tour.name.length) {
+      if (tour.next < tour.list.length) { go(); return; }
+      tab.definitions = null;
+      ta.focus();
+      ta.setSelectionRange(tour.start, tour.end, tour.direction);
+      ta.scrollTop = tour.top;
+      ta.scrollLeft = tour.left;
+      updateStatus();
+      tell('No other definition of ' + tour.name + ' — back where you started', 2000);
+      return;
+    }
+    tab.definitions = null;
+    var at = nameAtCaret(tab, g);
+    if (!at) { tell('No name at the caret'); return; }
+    if (tab.hlText !== null && tab.hlText !== text) rehighlight(tab, false);
+    if (tab.hlText !== text) { tell('This text is too large for colors, which tell the definitions'); return; }
+    var name = text.slice(at.a, at.b), found = findDefinitions(tab, g, name, at.a);
+    if (!found.list.length) {
+      tell(definitionToken(tab, g, lineStarts(text), at.a) ? 'No other definition of ' + name
+         : found.hidden ? name + ' is defined only inside other functions'
+         : 'No definition of ' + name + ' in this file');
+      return;
+    }
+    tour = tab.definitions = { text: text, name: name, list: found.list, next: 0, start: ta.selectionStart, end: ta.selectionEnd,
+                               direction: ta.selectionDirection, top: ta.scrollTop, left: ta.scrollLeft };
+    go();
   }
 
   function currentBracketMatch(tab) {
@@ -1194,7 +1306,7 @@
     var ta = tab.textarea;
     var pos = ta.selectionStart;
     var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
-    if (problem) { setMessage(problem); return; }
+    if (problem) { tell(problem); return; }
     ta.focus();
     ta.setSelectionRange(m.a, m.b);
     updateStatus();
@@ -1251,8 +1363,8 @@
       return;
     }
     var m = findMatch(tab, pos);
-    if (!m) { setMessage('No bracket at the caret'); return; }
-    if (m.unmatched || m.b == null) { setMessage('No matching bracket'); return; }
+    if (!m) { tell('No bracket at the caret'); return; }
+    if (m.unmatched || m.b == null) { tell('No matching bracket'); return; }
     // caret at the opening side jumps to the closing bracket, and vice versa
     var target = (pos <= m.a + (m.head || 1)) ? m.b : m.a;
     tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
@@ -1280,7 +1392,7 @@
       return;
     }
     var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
-    if (problem) { setMessage(problem); return; }
+    if (problem) { tell(problem); return; }
     // at the closing delimiter → jump to the opening one; otherwise jump to
     // the closing delimiter (the paired quote/bar/marker)
     var close = m.b - (m.end || 1);
@@ -1296,7 +1408,7 @@
     var ta = tab.textarea;
     var m = findMatch(tab, ta.selectionStart);
     if (!m || m.unmatched || m.b == null) {
-      setMessage('No matching bracket at the caret');
+      tell('No matching bracket at the caret');
       return;
     }
     var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
@@ -1785,6 +1897,21 @@
     return skedDialog({ message: message, title: title, kind: 'prompt', value: value, okLabel: okLabel });
   }
 
+  // A message about something that did not work: also shown over the text for
+  // a few seconds (or ms), or until the next click. It takes no focus and no keys.
+  function tell(msg, ms) {
+    setMessage(msg);
+    var box = document.getElementById('popup');
+    clearTimeout(tell._t);
+    if (!msg) { box.hidden = true; return; }
+    box.textContent = msg;
+    box.hidden = false;
+    var area = document.getElementById('editors').getBoundingClientRect();
+    box.style.left = Math.round(area.left + (area.width - box.offsetWidth) / 2) + 'px';
+    box.style.top = Math.round(area.top + area.height / 4) + 'px';
+    tell._t = setTimeout(function () { box.hidden = true; }, ms || Math.min(8000, 2500 + 30 * msg.length));
+  }
+
   function setMessage(msg) {
     document.getElementById('st-msg').textContent = msg || '';
     if (msg) {
@@ -2041,7 +2168,7 @@
     var f = await Bridge.openByPath(path);
     if (!f) {
       // missing or unreadable: drop it from the list so it self-heals
-      setMessage('Could not open ' + Bridge.baseName(path) + ' — removed from Open Recent');
+      tell('Could not open ' + Bridge.baseName(path) + ' — removed from Open Recent');
       Bridge.recentRemove(path);
       return;
     }
@@ -2122,7 +2249,7 @@
 
   async function cmdSaveAll() {
     var dirtyTabs = tabs.filter(function (t) { return t.dirty; });
-    if (!dirtyTabs.length) { setMessage('Nothing to save'); return; }
+    if (!dirtyTabs.length) { tell('Nothing to save'); return; }
     var unsaved = await saveTabs(dirtyTabs);
     setMessage(unsaved ? 'Save All stopped — ' + unsaved.title + ' was not saved'
       : 'Saved ' + dirtyTabs.length + (dirtyTabs.length === 1 ? ' file' : ' files'));
@@ -2749,7 +2876,7 @@
       var n = r.starts.length;
       if (!n) {
         if (findState.visible) showFind(tab);
-        else setMessage(r.error || 'Cannot find "' + needle + '"');
+        else tell(r.error || 'Cannot find "' + needle + '"');
         return;
       }
       var i = currentMatch(tab);
@@ -2790,7 +2917,7 @@
     runSearch({ op: 'replace', query: query, text: text, pos: ta.selectionStart,
                 template: document.getElementById('replace-text').value }, function (r) {
       if (ta.value !== text || tabs.indexOf(tab) === -1) return;
-      if (r.error) { setMessage(r.error); return; }
+      if (r.error) { tell(r.error); return; }
       if (r.count) {
         var top = ta.scrollTop, left = ta.scrollLeft;
         ta.value = r.text;
@@ -2941,7 +3068,7 @@
     pass(text.slice(start ? text.lastIndexOf('\n', start - 1) + 1 : 0, start), false);
     pass(text.slice(start, end), true);
     if (out === text.slice(start, end)) {
-      setMessage(toTabs ? 'No spaces to convert in the selection' : 'No tabs in the selection');
+      tell(toTabs ? 'No spaces to convert in the selection' : 'No tabs in the selection');
       return;
     }
     ta.focus();
@@ -3028,14 +3155,14 @@
   // no others. The selection or caret stays on the same text.
   function commentLines(tab, insert) {
     var g = grammarForTab(tab), marker = g && g.lineComment(), ta = tab.textarea;
-    if (!marker) { setMessage('This language has no line comments'); return; }
+    if (!marker) { tell('This language has no line comments'); return; }
     var text = ta.value, lines = touchedLines(ta);
     if (tab.hlText !== null && tab.hlText !== text) rehighlight(tab, false);
     if (tab.hlText === text) { // else too large for colors: cannot tell
       var state = tab.lineCache[lineAt(lineStarts(text), lines[0].start)].stateIn;
       var token = g.tokenizeLine(marker, state).tokens[0];
       if (!token || !/^comment/.test(token.scope || '')) {
-        setMessage('No comment is possible here: the line starts inside a string');
+        tell('No comment is possible here: the line starts inside a string');
         return;
       }
     }
@@ -3065,7 +3192,7 @@
         var after = at + marker.length;
         edits.push({ at: at, remove: marker.length + (after < l.end && text.charAt(after) === ' ' ? 1 : 0), insert: '' });
       });
-      if (!edits.length) { setMessage('No line comment to remove'); return; }
+      if (!edits.length) { tell('No line comment to remove'); return; }
     }
     // where offset pos goes; stay: in front of a marker inserted there
     var moved = function (pos, stay) {
@@ -3164,7 +3291,7 @@
   function commentBlock(tab, insert) {
     var ta = tab.textarea, dir = ta.selectionDirection;
     var edit = insert ? blockCommentToInsert(tab) : blockCommentToRemove(tab);
-    if (edit.problem) { setMessage(edit.problem); return; }
+    if (edit.problem) { tell(edit.problem); return; }
     ta.focus();
     ta.setRangeText(edit.text, edit.a, edit.b, 'end'); // one undo step
     ta.setSelectionRange(edit.from, edit.to, dir);
@@ -3191,7 +3318,7 @@
     if (!answer || !answer.trim()) return;
     var m = /^\s*(\d+)\s*(?::\s*(\d*)\s*)?$/.exec(answer);
     var line = m ? parseInt(m[1], 10) : 0;
-    if (!line) { setMessage('Not a line number: ' + answer.trim()); return; }
+    if (!line) { tell('Not a line number: ' + answer.trim()); return; }
     var pos = text.length;
     if (line <= starts.length) {
       var end = line < starts.length ? starts[line] - 1 : text.length;
@@ -3209,7 +3336,7 @@
     var answer = await showPrompt('Column, 1 to ' + MAX_MARGIN, String(settings.rightMargin), 'Set', 'Right Margin');
     if (!answer || !answer.trim()) return;
     var column = /^\s*\d+\s*$/.test(answer) ? parseInt(answer, 10) : 0;
-    if (column < 1 || column > MAX_MARGIN) { setMessage('Not a column from 1 to ' + MAX_MARGIN + ': ' + answer.trim()); return; }
+    if (column < 1 || column > MAX_MARGIN) { tell('Not a column from 1 to ' + MAX_MARGIN + ': ' + answer.trim()); return; }
     settings.rightMargin = column;
     applySettings();
     setMessage('Right margin: column ' + column + (settings.showRightMargin ? '' : ' (its line is hidden)'));
@@ -3225,6 +3352,10 @@
       menu.querySelector('[data-cmd=comment]').disabled = menu.querySelector('[data-cmd=uncomment]').disabled = none;
       none = !g || !g.blockComments().length;
       menu.querySelector('[data-cmd=blockcomment]').disabled = menu.querySelector('[data-cmd=unblockcomment]').disabled = none;
+    },
+    go: function (menu) {
+      var g = activeTab && grammarForTab(activeTab);
+      menu.querySelector('[data-cmd=definition]').disabled = !g || !g.json.definitionScopes;
     },
     file: function (menu) {
       buildNewMenu();
@@ -3259,7 +3390,18 @@
     if (left < 2) dd.style.right = (left - 2) + 'px';
   }
 
+  function initPopup() {
+    var box = document.getElementById('popup');
+    box.addEventListener('mousedown', function (e) { e.preventDefault(); }); // the text keeps the keyboard
+    document.addEventListener('pointerdown', function () { box.hidden = true; }, true);
+    // the next command makes it outdated; typing does not
+    window.addEventListener('keydown', function (e) {
+      if (/^F\d/.test(e.key) || (e.ctrlKey || e.altKey || e.metaKey) && !/^(Control|Alt|Shift|Meta|AltGraph)$/.test(e.key)) box.hidden = true;
+    }, true);
+  }
+
   function initMenus() {
+    initPopup();
     var bars = [document.getElementById('menubar'), document.getElementById('statusbar')];
     // Clicking menu buttons and items must NOT move focus out of the
     // editor: Chromium stops painting a textarea's ::selection the moment
@@ -3402,6 +3544,7 @@
       if (tab.hlText !== ta.value || !blockCommentToInsert(tab).problem) comments.push(item('blockcomment'));
       if (!blockCommentToRemove(tab).problem) comments.push(item('unblockcomment'));
     }
+    var named = g && g.json.definitionScopes && nameAtCaret(tab, g);
     if (hasSel) {
       items.push(item('cut'), item('copy'), item('paste'), item('find'), item('replace'));
       items = items.concat(comments, null, item('selectall'));
@@ -3411,6 +3554,7 @@
       selectionCommands.forEach(function (c, i) {
         items.push({ label: c.label, shortcut: c.shortcutText, run: function () { runCommand('sel:' + i); } });
       });
+      if (named) items.push(null, item('definition'));
       return items;
     }
     var bracket = findMatch(tab, pos);
@@ -3422,6 +3566,7 @@
     if (bracket) items.push(item('selectmatch'));
     if (quote) items.push(item('selectstring'));
     items.push(null, item('goto'));
+    if (named) items.push(item('definition'));
     if (bracket) items.push(item('jumpmatch'));
     if (quote) items.push(item('jumpstring'));
     return items;
@@ -3993,8 +4138,8 @@
     var sel = ta.value.slice(start, end);
     var result;
     try { result = SELECT_TRANSFORMS[c.symbol].fn(sel); }
-    catch (e) { setMessage(c.label + ' failed: ' + ((e && e.message) || e)); return; }
-    if (typeof result !== 'string' || result === sel) { setMessage(c.label + ': no change'); return; }
+    catch (e) { tell(c.label + ' failed: ' + ((e && e.message) || e)); return; }
+    if (typeof result !== 'string' || result === sel) { tell(c.label + ': no change'); return; }
     ta.setRangeText(result, start, end, 'select'); // one undo step, result stays selected
     onTabInput(tab);
     setMessage(c.label + ' applied');
@@ -4025,24 +4170,24 @@
     setMessage('Running: ' + c.label + '…');
     var res = await Bridge.runFilter(cmdline, sel, settings.selectionOutputLimit, settings.selectionTimeout);
     if (tabs.indexOf(tab) === -1) return; // the tab was closed meanwhile
-    if (!res) { setMessage(c.label + ': external commands need the native app or the dev server'); return; }
+    if (!res) { tell(c.label + ': external commands need the native app or the dev server'); return; }
     if (!res.ok) {
-      setMessage(c.label + ': ' + (res.error || 'failed') +
+      tell(c.label + ': ' + (res.error || 'failed') +
                  (res.size ? ' (' + res.size + ' bytes, limit ' + settings.selectionOutputLimit + ')' : ''));
       return;
     }
-    if (res.code !== 0) { setMessage(c.label + ' exited with code ' + res.code + ' — selection unchanged'); return; }
-    if (res.data == null) { setMessage(c.label + ' produced no output file — selection unchanged'); return; }
+    if (res.code !== 0) { tell(c.label + ' exited with code ' + res.code + ' — selection unchanged'); return; }
+    if (res.data == null) { tell(c.label + ' produced no output file — selection unchanged'); return; }
     var bytes = Bridge.b64ToBytes(res.data);
     for (var i = 0; i < bytes.length; i++) {
-      if (bytes[i] === 0) { setMessage(c.label + ': output contains zero bytes — selection unchanged'); return; }
+      if (bytes[i] === 0) { tell(c.label + ': output contains zero bytes — selection unchanged'); return; }
     }
     var out;
     try { out = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-    catch (e) { setMessage(c.label + ': output is not valid UTF-8 — selection unchanged'); return; }
+    catch (e) { tell(c.label + ': output is not valid UTF-8 — selection unchanged'); return; }
     out = out.replace(/\r\n/g, '\n');
     if (end > ta.value.length || ta.value.slice(start, end) !== sel) {
-      setMessage(c.label + ': the text changed while the command ran — result discarded');
+      tell(c.label + ': the text changed while the command ran — result discarded');
       return;
     }
     ta.setRangeText(out, start, end, 'select'); // one undo step, result stays selected
@@ -4148,6 +4293,7 @@
       case 'find': openFind(false); break;
       case 'replace': openFind(true); break;
       case 'goto': gotoLine(); break;
+      case 'definition': goToDefinition(tab); break;
       case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
       case 'datetime': insertDateTime(tab); break;
       case 'comment': commentLines(tab, true); break;
@@ -4236,6 +4382,10 @@
                (e.key === ';' || e.key === ':' || e.code === 'Semicolon' && /[^\x00-\x7F]/.test(e.key))) {
         e.preventDefault();
         runCommand((e.key === ':' || e.key !== ';' && e.shiftKey ? 'un' : '') + (e.altKey ? 'block' : '') + 'comment');
+      }
+      else if (mod && (e.key === '.' || e.code === 'Period' && /[^\x00-\x7F]/.test(e.key))) {
+        e.preventDefault();
+        if (!e.repeat) runCommand('definition');
       }
       else if (mod && e.key === 'Tab') {
         e.preventDefault();

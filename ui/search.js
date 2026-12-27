@@ -156,7 +156,7 @@
     return { text: out.join(''), count: count, pos: newPos };
   }
 
-  var api = { wordStop: wordStop, escapeRegExp: escapeRegExp, findAll: findAll, replacementAt: replacementAt, replaceAll: replaceAll };
+  var api = { wordClass: wordClass, wordStop: wordStop, escapeRegExp: escapeRegExp, findAll: findAll, replacementAt: replacementAt, replaceAll: replaceAll };
 
   if (typeof WorkerGlobalScope !== 'undefined' && global instanceof WorkerGlobalScope) {
     global.onmessage = function (e) {

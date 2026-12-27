@@ -88,8 +88,14 @@
       gre = new RegExp(re.source, flags);
       rule[gkey] = gre;
     }
+    // The last search in this line still holds if it began before pos and
+    // found something from pos on, or nothing: else long lines take forever.
+    var last = rule['_last_' + kind];
+    if (last && last.line === line && last.from <= pos && (!last.found || last.found.index >= pos)) return last.found;
     gre.lastIndex = pos;
-    return gre.exec(line);
+    var found = gre.exec(line);
+    rule['_last_' + kind] = { line: line, from: pos, found: found };
+    return found;
   }
 
   /* ------------------------------------------------------------------ */

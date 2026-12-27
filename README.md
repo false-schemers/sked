@@ -70,8 +70,16 @@ Sked is a portable text editor prototype:
 - **Line numbers**: a click selects the whole line, dragging selects several
   (and scrolls at the edges), `Shift`+click extends the selection to a line.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
-  Matching Bracket (`Ctrl+]`), Go to Matching Quote, `|Bar|` or
+  Matching Bracket (`Ctrl+]`), Go to Definition (`Ctrl+.`), Go to Matching Quote, `|Bar|` or
   Comment (`Ctrl+[`).
+- **Go to Definition** (`Ctrl+.`, Go menu, right-click menu) looks up the selected
+  name, or the one at the caret, among the definitions the colorizer shows in
+  bold: the nearest one above, or else below. Those inside other functions are
+  left out. Pressed again, it goes on to the next definition of the same name,
+  and after the last one back to where you started. It knows the current file
+  only, and no parameters or `let` variables.
+- **Messages** about something that could not be done pop up over the text for a
+  few seconds, or until the next click or command, and never get in the way of typing.
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
   Matching Bracket, Select String, `|Symbol|` or Comment; Convert Spaces to Tabs and
   Convert Tabs to Spaces, which change only the selection and, with the current
@@ -342,6 +350,7 @@ dev-server modes; on plain static hosting add its name to `grammars/index.json`)
   "extensions": ["foo", "bar"],       // auto-selected for *.foo, *.bar
   "lineComment": "//",                // optional: else taken from the rule comment.line
   "expressionComment": "#;",          // optional: comments out the expression after it
+  "definitionScopes": ["entity.name"],  // optional: names that Go to Definition finds
   "brackets": [["(", ")"]],
   "patterns": [ { "include": "#comment" }, { "include": "#string" } ],
   "repository": {

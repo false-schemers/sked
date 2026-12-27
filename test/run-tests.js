@@ -224,6 +224,17 @@ for (const [text, end] of [["#;'(a b) c", 8], ['#;{a} b', 5], ['#;#\\) b', 5], [
   if (!good) failures++;
   console.log((good ? 'ok   ' : 'FAIL ') + 'expression comment ' + text.slice(0, end) + ' in ' + text);
 }
+for (const [text, names] of [['(define ((curry a) b) a)', 'curry'], ['(define-values (q r) 1)', 'q r'], ['(define-macro (m x) x)', 'm'],
+    ['(define-structure pt x)', 'pt'], ['(define |odd name| 1)', '|odd name|'], ['(define (|f g| a) 1)', '|f g|'], ['(define \u03bb 1)', '\u03bb'],
+    ['[define (br a) a]', 'br'], ['(define (opt #!optional a) a)', 'opt'], ['(define (d [x 1]) x)', 'd'], ['(define (g) (define h 1) (h))', 'g,h'],
+    ['(define 1+ 1)', '1+'], ["'(define x 1)", ''], ['#;(define x 1)', ''], ['(define-foo x 1)', '']]) {
+  checks++;
+  const got = new Grammar(grammarJson).tokenizeLine(text, null);
+  const good = !got.state.stack.length &&
+    got.tokens.filter(t => /newdef/.test(t.scope || '')).map(t => text.slice(t.start, t.end)).join() === names;
+  if (!good) failures++;
+  console.log((good ? 'ok   ' : 'FAIL ') + 'definitions in ' + text);
+}
 checkBlocks('none in a language without them', { patterns: [{ begin: '"', end: '"', name: 'string.x' }] }, '');
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

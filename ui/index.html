@@ -100,6 +100,7 @@
       <button type="button">Go</button>
       <div class="menu-dropdown">
         <button data-cmd="goto">Go to Line… <span class="shortcut">Ctrl+G</span></button>
+        <button data-cmd="definition">Go to Definition <span class="shortcut">Ctrl+.</span></button>
         <button data-cmd="jumpmatch">Go to Matching Bracket <span class="shortcut">Ctrl+]</span></button>
         <button data-cmd="jumpstring">Go to Matching Quote, |Bar| or Comment <span class="shortcut">Ctrl+[</span></button>
       </div>
@@ -159,6 +160,7 @@
 
   <div id="dialog-veil" tabindex="-1" style="display:none"></div>
 
+  <div id="popup" role="status" hidden></div>
   <div id="statusbar">
     <!-- Messages on the left, clickable indicators on the right. The .menu
          items work exactly like those of the menu bar: see MENU_BUILDERS in
