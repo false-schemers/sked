@@ -213,14 +213,15 @@ int main(void) {
         char *js;
         remove(tmp);
         ok(config_init(tmp) == 0, "first run: no config file yet");
-        config_defaults_first_run();
+        config_add_missing_sections();
         f = fopen(tmp, "rb");
         ok(f != NULL, "first run creates the config file");
         if (f) {
-            char buf[4096];
+            char buf[8192];
             size_t n = fread(buf, 1, sizeof buf - 1, f);
             fclose(f);
             buf[n] = 0;
+            ok(strstr(buf, "\n[characters]\n") != NULL, "with all sections");
             ok(strstr(buf, "[selection]") != NULL &&
                strstr(buf, "0: Convert to lowercase = lowercase") != NULL &&
                strstr(buf, "1: Convert to UPPERCASE = uppercase") != NULL,
@@ -264,19 +265,81 @@ int main(void) {
               "3: Added later = uppercase\n"
               "\n[recent]\n/a.scm\n", f);
         fclose(f);
-        config_reload_selection();
+        config_reload_sections();
         js = config_selection_json();
         ok(js && strstr(js, "3: Added later = uppercase") != NULL,
-           "config_reload_selection() picks up a hand edit on disk without a full reload");
+           "config_reload_sections() picks up a hand edit on disk without a full reload");
         free(js);
-        /* an existing config WITHOUT [selection] gains no hardwired defaults */
+        /* an existing config WITHOUT [selection] gets the default one; an empty one stays */
         f = fopen(tmp, "wb");
         fputs("[settings]\ntheme = y.css\n[recent]\n/b.scm\n", f);
         fclose(f);
         config_init(tmp);
-        config_defaults_first_run(); /* must not touch an existing config */
+        config_add_missing_sections();
         js = config_selection_json();
-        ok(js && strcmp(js, "[]") == 0, "existing config without [selection]: empty selection list, no hardwired defaults");
+        ok(js && strstr(js, "0: Convert to lowercase = lowercase") && file_contains(tmp, "\n[selection]\n0: Convert") &&
+           file_contains(tmp, "theme = y.css") && file_contains(tmp, "/b.scm"),
+           "existing config without [selection]: the default commands are added");
+        free(js);
+        f = fopen(tmp, "wb");
+        fputs("[settings]\ntheme = y.css\n[selection]\n[characters]\nm = -\n", f);
+        fclose(f);
+        config_init(tmp);
+        config_add_missing_sections();
+        js = config_selection_json();
+        ok(js && strcmp(js, "[]") == 0, "an empty [selection] stays empty");
+        free(js);
+        ok(!file_contains(tmp, "# Sked configuration"), "a file with all sections is not written at startup");
+    }
+
+    /* [characters]: a default set if the section is missing, else as it is */
+    {
+        FILE *f = fopen(tmp, "wb");
+        char *js;
+        fputs("[settings]\ntheme = y.css\n[selection]\n0: A = lowercase\n[recent]\n/b.scm\n", f);
+        fclose(f);
+        config_init(tmp);
+        js = config_characters_json();
+        ok(js && strcmp(js, "[]") == 0, "no [characters] in the file: none yet");
+        free(js);
+        config_add_missing_sections();
+        ok(file_contains(tmp, "\n[characters]\nm = \xE2\x80\x94\nn = ") && file_contains(tmp, "\nt = U+0009 (Tab)\n\n' = \xE2\x80\x9C\xE2\x80\x9D\n"),
+           "at startup the default set is added to the file, with its rows");
+        ok(file_contains(tmp, "theme = y.css") && file_contains(tmp, "0: A = lowercase") && file_contains(tmp, "/b.scm"),
+           "the other sections stay");
+
+        f = fopen(tmp, "wb");
+        fputs("[characters]\n# mine\nm = -\n\n\n[ = \xE2\x80\x9C\n; no key\n] = [x]\n\n[recent]\n/c.scm\n", f);
+        fclose(f);
+        config_init(tmp);
+        config_add_missing_sections();
+        config_set("fontSize", "15");
+        config_set("fontSize", "16");
+        config_init(tmp);
+        js = config_characters_json();
+        ok(js && strcmp(js, "[\"# mine\",\"m = -\",\"\",\"\",\"[ = \xE2\x80\x9C\",\"; no key\",\"] = [x]\"]") == 0,
+           "a section that is there is used as it is and kept: comments, blank lines, the key [");
+        free(js);
+        ok(config_recent_count() == 1, "the next section is found");
+
+        f = fopen(tmp, "wb");
+        fputs("[characters]\nq = ?\n", f);
+        fclose(f);
+        config_reload_sections();
+        js = config_characters_json();
+        ok(js && strcmp(js, "[\"q = ?\"]") == 0, "a hand edit is picked up without a restart");
+        free(js);
+
+        f = fopen(tmp, "wb");
+        fputs("[characters]\n\n[settings]\ntheme = z.css\n", f);
+        fclose(f);
+        config_init(tmp);
+        config_add_missing_sections();
+        config_set("fontSize", "17");
+        config_init(tmp);
+        config_add_missing_sections();
+        js = config_characters_json();
+        ok(js && strcmp(js, "[]") == 0 && file_contains(tmp, "[characters]"), "an empty section stays empty");
         free(js);
     }
 

@@ -748,24 +748,25 @@ static void cb_recent_clear(webui_event_t *e) {
 }
 
 static void cb_get_config(webui_event_t *e) {
-    config_reload_selection(); /* hand-edited [selection] lines show up live */
+    config_reload_sections(); /* hand edits of the last two sections show up live */
     char *settings = config_settings_json();
     char *recent = config_recent_json();
     char *selection = config_selection_json();
+    char *characters = config_characters_json();
     char *path = json_escape(config_path());
     size_t len = (settings ? strlen(settings) : 2) + (recent ? strlen(recent) : 2) +
-                 (selection ? strlen(selection) : 2) +
-                 (path ? strlen(path) : 0) + 80;
+                 (selection ? strlen(selection) : 2) + (characters ? strlen(characters) : 2) +
+                 (path ? strlen(path) : 0) + 100;
     char *json = (char *)malloc(len);
-    if (!settings || !recent || !selection || !path || !json) {
-        free(settings); free(recent); free(selection); free(path); free(json);
+    if (!settings || !recent || !selection || !characters || !path || !json) {
+        free(settings); free(recent); free(selection); free(characters); free(path); free(json);
         webui_return_string(e, "{\"ok\":false}");
         return;
     }
-    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"selection\":%s}",
-             path, settings, recent, selection);
+    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"selection\":%s,\"characters\":%s}",
+             path, settings, recent, selection, characters);
     webui_return_string(e, json);
-    free(settings); free(recent); free(selection); free(path); free(json);
+    free(settings); free(recent); free(selection); free(characters); free(path); free(json);
 }
 
 /* ---------------- unsaved-buffer recovery ----------------
@@ -2207,11 +2208,11 @@ int main(int argc, char **argv) {
         had_config = config_init(store);
         if (!had_config) {
             /* first run with the config file: pull in the old MRU list and
-               create ~/.skedrc with the default [selection] commands */
+               create ~/.skedrc */
             legacy_recent_path(legacy, sizeof legacy);
             if (legacy[0]) config_import_recent_file(legacy);
-            config_defaults_first_run();
         }
+        config_add_missing_sections(); /* a new file, or one of an older version */
     }
     webui_bind(win, "recent_files", cb_recent_files);
     webui_bind(win, "recent_touch", cb_recent_touch);

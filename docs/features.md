@@ -86,6 +86,9 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] The text and the preview scroll together (a button in the pane, on at first)
 - [x] View > Auto Preview: open the preview pane with each Markdown or HTML document (off at first)
 - [x] View > Open in Browser: the saved HTML file as it really is
+- [x] Edit > Insert Character (Alt+V): dashes, quotes, math signs and others, by key or mouse;
+  characters, pairs and their keys are set in the config file
+- [x] Config files of older versions get the sections they do not have yet, with the default lines
 - [x] Undo and redo put the caret where the change was and bring it into view
 
 ## Set aside

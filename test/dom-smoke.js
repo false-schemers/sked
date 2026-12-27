@@ -707,7 +707,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(30);
   ok(!!q('.sked-dialog'), 'About opens the in-page dialog');
   ok(q('.sked-dialog-title').textContent === 'Sked', 'About dialog is titled Sked');
-  ok(q('.sked-dialog-body').textContent.indexOf('Notepad-like') !== -1, 'About text shown in the body');
+  ok(q('.sked-dialog-body').textContent.indexOf('simple tabbed editor') !== -1, 'About text shown in the body');
   ok(!q('.sked-dialog-input'), 'About dialog has no input, only buttons');
   q('.sked-dialog-ok').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(30);

@@ -32,10 +32,77 @@ static int g_nsettings = 0;
 static char *g_recent[SKED_RECENT_MAX];
 static int g_nrecent = 0;
 
-/* Raw [selection] lines, stored verbatim (comments included) and in order,
- * so hand-written command definitions and their comments survive rewrites. */
-static char **g_selection = NULL;
-static int g_nselection = 0;
+/* The default lines of the sections below. Those of [characters] are in UTF-8
+ * whatever the compiler takes the source for: a copy of DEFAULTS in
+ * ui/characters.js, compared by test/characters-test.js. */
+static const char *const SELECTION[] = {
+    "0: Convert to lowercase = lowercase",
+    "1: Convert to UPPERCASE = uppercase"
+};
+static const char *const CHARACTERS[] = {
+    "m = \342\200\224",
+    "n = \342\200\223",
+    ". = \342\200\246",
+    "b = \342\200\242",
+    "s = \302\247",
+    "k = U+00A0 (nbsp)",
+    "t = U+0009 (Tab)",
+    "",
+    "' = \342\200\234\342\200\235",
+    "q = \342\200\230\342\200\231",
+    "f = \302\253\302\273",
+    "[ = \342\200\234",
+    "] = \342\200\235",
+    "` = \342\200\230",
+    ", = \342\200\231",
+    "",
+    "x = \303\227",
+    "/ = \303\267",
+    "= = \342\211\240",
+    "- = \342\210\222",
+    "p = \302\261",
+    "l = \342\211\244",
+    "g = \342\211\245",
+    "w = \342\211\210",
+    "i = \342\210\236",
+    "r = \342\210\232",
+    "z = \342\210\221",
+    "j = \342\210\253",
+    "o = \302\260",
+    "",
+    "4 = \342\206\220",
+    "6 = \342\206\222",
+    "8 = \342\206\221",
+    "2 = \342\206\223",
+    "a = \316\261",
+    "d = \316\224",
+    "3 = \317\200",
+    "u = \302\265",
+    "e = \342\202\254",
+    "c = \302\251"
+};
+
+/* Sections whose lines are stored as written (comments included) and in order,
+ * so that hand-written lines survive rewrites. One that the file does not have
+ * is added with its default lines at startup, see config_add_missing_sections();
+ * so a new section only needs an entry here. One that is there stays as it is,
+ * even if it is empty. */
+typedef struct {
+    const char *header;
+    int blanks;                   /* are blank lines kept? */
+    const char *const *defaults;
+    int ndefaults;
+    char **lines;
+    int n;
+    int present;                  /* in the file, or added */
+} section_t;
+
+#define LINES(list) list, (int)(sizeof list / sizeof list[0])
+enum { SEC_SELECTION, SEC_CHARACTERS, SECTIONS };
+static section_t g_sections[SECTIONS] = {
+    { "[selection]", 0, LINES(SELECTION), NULL, 0, 0 },
+    { "[characters]", 1, LINES(CHARACTERS), NULL, 0, 0 } /* a blank line starts a new row */
+};
 
 static char g_store[CONFIG_PATH_MAX] = "";
 
@@ -111,13 +178,37 @@ static int recent_find(const char *path) {
     return -1;
 }
 
+/* What is read after a line with a header: settings, recent, an entry of
+ * g_sections, or an unknown section, which is ignored. */
+enum { IN_UNKNOWN = -1, IN_SETTINGS = -2, IN_RECENT = -3, NO_HEADER = -4 };
+
+/* Which section starts with this line, or NO_HEADER: it is a line of the
+ * current one. (The key [ is allowed in [characters].) */
+static int section_of(const char *s, int current) {
+    int i;
+    if (*s != '[' || (current == SEC_CHARACTERS && strchr(s, '='))) return NO_HEADER;
+    if (strcmp(s, "[settings]") == 0) return IN_SETTINGS;
+    if (strcmp(s, "[recent]") == 0) return IN_RECENT;
+    for (i = 0; i < SECTIONS; i++)
+        if (strcmp(s, g_sections[i].header) == 0) return i;
+    return IN_UNKNOWN;
+}
+
+/* blank lines at the end only separate the section from the next one */
+static void drop_blank_end(char **list, int *n) {
+    while (*n > 0 && !*list[*n - 1]) free(list[--*n]);
+}
+
 static void clear_all(void) {
     int i;
     for (i = 0; i < g_nsettings; i++) { free(g_settings[i].key); free(g_settings[i].value); }
     g_nsettings = 0;
     for (i = 0; i < g_nrecent; i++) free(g_recent[i]);
     g_nrecent = 0;
-    list_free(&g_selection, &g_nselection);
+    for (i = 0; i < SECTIONS; i++) {
+        list_free(&g_sections[i].lines, &g_sections[i].n);
+        g_sections[i].present = 0;
+    }
 }
 
 /* ---------------- save / load ---------------- */
@@ -126,12 +217,12 @@ static int jappend(char **out, size_t *used, size_t *cap, const char *s);
 
 static void save(void) {
     FILE *f;
-    int i, good;
+    int i, k, good;
     size_t cap = 8192, used = 0;
     char *out;
     if (!g_store[0]) return; /* memory-only mode */
     f = fopen_utf8(g_store, "rb");
-    if (f) { fclose(f); config_reload_selection(); } /* never clobber hand edits */
+    if (f) { fclose(f); config_reload_sections(); } /* never clobber hand edits */
     out = (char *)malloc(cap);
     if (!out) return;        /* persistence is best-effort, never fatal */
     good = jappend(&out, &used, &cap,
@@ -141,7 +232,8 @@ static void save(void) {
           "# settings in the editor. To change settings by hand, edit the\n"
           "# values below and restart Sked. Unknown keys are preserved when\n"
           "# the editor writes the file; hand-written comments are not —\n"
-          "# except inside [selection], which is kept exactly as written.\n"
+          "# except inside [selection] and [characters], which are kept as\n"
+          "# written.\n"
           "#\n"
           "# [settings] keys (all values are strings):\n"
           "#   theme        file name of a stylesheet in themes/\n"
@@ -186,6 +278,18 @@ static void save(void) {
           "# Example:\n"
           "#   2: Reverse = run rev ${IN} > ${OUT}\n"
           "#\n"
+          "# A missing section [selection] or [characters] is added with its\n"
+          "# default lines when Sked starts.\n"
+          "#\n"
+          "# [characters] configures Edit > Insert Character (Alt+V), one\n"
+          "# character per line (also preserved verbatim):\n"
+          "#   <key> = <character or pair> (<what the panel shows instead>)\n"
+          "# The key is a letter, digit or sign, but not v, # or ;. Capitals\n"
+          "# are the same as small letters. A character can also be written\n"
+          "# as its code, e.g. U+2014. Two characters are a pair: they go\n"
+          "# around the selected text, or the cursor goes between them. The\n"
+          "# part in parentheses is optional. A blank line starts a new row.\n"
+          "#\n"
           "# [recent] holds the Open Recent list, one path per line,\n"
           "# most recently used first (at most 10); the editor manages it.\n"
           "\n[settings]\n");
@@ -194,10 +298,15 @@ static void save(void) {
                jappend(&out, &used, &cap, " = ") &&
                jappend(&out, &used, &cap, g_settings[i].value) &&
                jappend(&out, &used, &cap, "\n");
-    good = good && jappend(&out, &used, &cap, "\n[selection]\n");
-    for (i = 0; i < g_nselection && good; i++)
-        good = jappend(&out, &used, &cap, g_selection[i]) &&
+    for (k = 0; k < SECTIONS; k++) {
+        const section_t *sec = &g_sections[k];
+        if (!sec->present) continue;
+        good = good && jappend(&out, &used, &cap, "\n") && jappend(&out, &used, &cap, sec->header) &&
                jappend(&out, &used, &cap, "\n");
+        for (i = 0; i < sec->n && good; i++)
+            good = jappend(&out, &used, &cap, sec->lines[i]) &&
+                   jappend(&out, &used, &cap, "\n");
+    }
     good = good && jappend(&out, &used, &cap, "\n[recent]\n");
     for (i = 0; i < g_nrecent && good; i++)
         good = jappend(&out, &used, &cap, g_recent[i]) &&
@@ -206,21 +315,21 @@ static void save(void) {
     free(out);
 }
 
-/* Re-read ONLY the [selection] section from the store file. Hand edits to
- * the section therefore show up live (the UI re-reads the config whenever
- * the Selection menu opens), and a settings/recent rewrite can never
- * clobber freshly hand-written command lines. If the file cannot be read,
- * what is in memory stays (e.g. the first-run seeds before the file
- * exists); a file without a [selection] section yields an empty list. */
-void config_reload_selection(void) {
+/* Re-read ONLY the sections of g_sections from the store file. Hand edits to
+ * them therefore show up live (the UI re-reads the config whenever the
+ * Selection menu or the character panel opens), and a settings/recent rewrite
+ * can never clobber freshly hand-written lines. If the file cannot be read, or
+ * does not have a section, what is in memory stays. */
+void config_reload_sections(void) {
     FILE *f;
     char line[CONFIG_PATH_MAX];
-    int section = 0, first = 1, n = 0, good = 1;
-    char **tmp = NULL;
+    int section = IN_UNKNOWN, first = 1, good = 1, next, i;
+    struct { char **lines; int n; int present; } found[SECTIONS];
     if (!g_store[0]) return;
     f = fopen_utf8(g_store, "rb");
     if (!f) return;
-    while (fgets(line, (int)sizeof line, f)) {
+    memset(found, 0, sizeof found);
+    while (good && fgets(line, (int)sizeof line, f)) {
         char *s = line;
         if (first) {
             first = 0;
@@ -228,29 +337,30 @@ void config_reload_selection(void) {
                 (unsigned char)s[2] == 0xBF) s += 3;
         }
         s = trim(s);
-        if (!*s) continue;
-        if (*s == '[') {
-            if (strcmp(s, "[settings]") == 0) section = 1;
-            else if (strcmp(s, "[recent]") == 0) section = 2;
-            else if (strcmp(s, "[selection]") == 0) section = 3;
-            else section = 0;
-            continue;
+        next = section_of(s, section);
+        if (next != NO_HEADER) {
+            section = next;
+            if (section >= 0) found[section].present = 1;
+        } else if (section >= 0 && (*s || g_sections[section].blanks)) {
+            good = list_push(&found[section].lines, &found[section].n, s);
         }
-        if (section == 3 && !list_push(&tmp, &n, s)) { good = 0; break; }
     }
     if (ferror(f)) good = 0;
     fclose(f);
-    if (!good) { list_free(&tmp, &n); return; } /* keep what is in memory */
-    list_free(&g_selection, &g_nselection);
-    g_selection = tmp;
-    g_nselection = n;
+    for (i = 0; i < SECTIONS; i++) {
+        if (!good || !found[i].present) { list_free(&found[i].lines, &found[i].n); continue; }
+        drop_blank_end(found[i].lines, &found[i].n);
+        list_free(&g_sections[i].lines, &g_sections[i].n);
+        g_sections[i].lines = found[i].lines;
+        g_sections[i].n = found[i].n;
+        g_sections[i].present = 1;
+    }
 }
 
 static int load(void) {
     FILE *f;
     char line[CONFIG_PATH_MAX];
-    int section = 0; /* 0 = none yet, 1 = settings, 2 = recent, 3 = selection */
-    int first = 1;
+    int section = IN_UNKNOWN, first = 1, next, i;
     clear_all();
     if (!g_store[0]) return 0;
     f = fopen_utf8(g_store, "rb");
@@ -264,21 +374,19 @@ static int load(void) {
                 (unsigned char)s[2] == 0xBF) s += 3;
         }
         s = trim(s);
-        if (!*s) continue;
-        if (*s == '[') {
-            if (strcmp(s, "[settings]") == 0) section = 1;
-            else if (strcmp(s, "[recent]") == 0) section = 2;
-            else if (strcmp(s, "[selection]") == 0) section = 3;
-            else section = 0; /* unknown section: ignored on read */
+        next = section_of(s, section);
+        if (next != NO_HEADER) {
+            section = next;
+            if (section >= 0) g_sections[section].present = 1;
             continue;
         }
-        if (*s == '#' || *s == ';') {
-            /* comments are dropped everywhere except inside [selection],
-               which the editor preserves verbatim */
-            if (section == 3 && !list_push(&g_selection, &g_nselection, s)) break;
+        if (section >= 0) { /* as written, comments included */
+            section_t *sec = &g_sections[section];
+            if ((*s || sec->blanks) && !list_push(&sec->lines, &sec->n, s)) break;
             continue;
         }
-        if (section == 1) {
+        if (!*s || *s == '#' || *s == ';') continue; /* these comments are dropped */
+        if (section == IN_SETTINGS) {
             char *eq = strchr(s, '=');
             if (eq) {
                 char *key, *value;
@@ -287,7 +395,7 @@ static int load(void) {
                 strip_comment(eq + 1);
                 value = trim(eq + 1);
                 if (*key && g_nsettings < (int)(sizeof g_settings / sizeof g_settings[0])) {
-                    int i = setting_find(key);
+                    i = setting_find(key);
                     if (i >= 0) { /* last one wins, like hand editors expect */
                         free(g_settings[i].value);
                         g_settings[i].value = rdup(value);
@@ -298,33 +406,33 @@ static int load(void) {
                     }
                 }
             }
-        } else if (section == 2) {
+        } else if (section == IN_RECENT) {
             if (g_nrecent < SKED_RECENT_MAX && recent_find(s) < 0) {
                 char *copy = rdup(s);
                 if (!copy) break;
                 g_recent[g_nrecent++] = copy;
             }
-        } else if (section == 3) {
-            /* stored verbatim, comments included, order preserved */
-            if (!list_push(&g_selection, &g_nselection, s)) break;
         }
     }
     fclose(f);
+    for (i = 0; i < SECTIONS; i++) drop_blank_end(g_sections[i].lines, &g_sections[i].n);
     return 1;
 }
 
 /* ---------------- public API ---------------- */
 
-/* First run (no config file yet): seed the [selection] section with the
- * two default transforms and create the file. The defaults live in the
- * GENERATED FILE only — the editor itself hardwires nothing: an existing
- * config without a [selection] section gets an empty Selection menu. */
-void config_defaults_first_run(void) {
-    if (g_nselection == 0 && g_nsettings == 0 && g_nrecent == 0) {
-        if (list_push(&g_selection, &g_nselection, "0: Convert to lowercase = lowercase") &&
-            list_push(&g_selection, &g_nselection, "1: Convert to UPPERCASE = uppercase"))
-            save();
+/* The defaults live in the FILE only: what the user removes from a section, or
+ * all of it, stays away. */
+void config_add_missing_sections(void) {
+    int i, k, added = 0;
+    for (i = 0; i < SECTIONS; i++) {
+        section_t *sec = &g_sections[i];
+        if (sec->present) continue;
+        for (k = 0; k < sec->ndefaults; k++)
+            if (!list_push(&sec->lines, &sec->n, sec->defaults[k])) break;
+        sec->present = added = 1;
     }
+    if (added) save();
 }
 
 int config_init(const char *store_path) {
@@ -514,14 +622,14 @@ char *config_settings_json(void) {
     return out;
 }
 
-char *config_selection_json(void) {
+static char *list_json(char **list, int n) {
     size_t cap = 128, used = 1;
     char *out = (char *)malloc(cap);
     int i;
     if (!out) return NULL;
     out[0] = '[';
-    for (i = 0; i < g_nselection; i++) {
-        char *esc = json_escape(g_selection[i]);
+    for (i = 0; i < n; i++) {
+        char *esc = json_escape(list[i]);
         int ok_;
         if (!esc) { free(out); return NULL; }
         if (i > 0 && !jappend(&out, &used, &cap, ",")) { free(esc); free(out); return NULL; }
@@ -535,23 +643,6 @@ char *config_selection_json(void) {
     return out;
 }
 
-char *config_recent_json(void) {
-    size_t cap = 128, used = 1;
-    char *out = (char *)malloc(cap);
-    int i;
-    if (!out) return NULL;
-    out[0] = '[';
-    for (i = 0; i < g_nrecent; i++) {
-        char *esc = json_escape(g_recent[i]);
-        int ok_;
-        if (!esc) { free(out); return NULL; }
-        if (i > 0 && !jappend(&out, &used, &cap, ",")) { free(esc); free(out); return NULL; }
-        ok_ = jappend(&out, &used, &cap, "\"") && jappend(&out, &used, &cap, esc) &&
-              jappend(&out, &used, &cap, "\"");
-        free(esc);
-        if (!ok_) { free(out); return NULL; }
-    }
-    if (!jappend(&out, &used, &cap, "]")) { free(out); return NULL; }
-    out[used] = '\0';
-    return out;
-}
+char *config_selection_json(void) { return list_json(g_sections[SEC_SELECTION].lines, g_sections[SEC_SELECTION].n); }
+char *config_characters_json(void) { return list_json(g_sections[SEC_CHARACTERS].lines, g_sections[SEC_CHARACTERS].n); }
+char *config_recent_json(void) { return list_json(g_recent, g_nrecent); }

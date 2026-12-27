@@ -1533,6 +1533,17 @@
 
   // Scroll the caret of a tab (or offset pos) into view: setSelectionRange
   // alone does not.
+  function columnWidth(tab) {
+    var probe = document.createElement('span'); // monospace: measure one column
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;' +
+      'font-family:var(--editor-font);font-size:var(--editor-font-size)';
+    probe.textContent = new Array(101).join('0');
+    tab.wrapEl.appendChild(probe);
+    var cw = probe.getBoundingClientRect().width / 100;
+    probe.remove();
+    return cw;
+  }
+
   function scrollCaretIntoView(tab, pos) {
     var ta = tab.textarea;
     var before = ta.value.slice(0, pos === undefined ? ta.selectionStart : pos);
@@ -1551,14 +1562,7 @@
     if (y < ta.scrollTop + lineHeight) ta.scrollTop = Math.max(0, y - lineHeight);
     else if (y > ta.scrollTop + ta.clientHeight - 2 * lineHeight) ta.scrollTop = y - ta.clientHeight + 2 * lineHeight;
     if (settings.wordWrap) return;
-    var probe = document.createElement('span'); // monospace: measure one column
-    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;' +
-      'font-family:var(--editor-font);font-size:var(--editor-font-size)';
-    probe.textContent = new Array(101).join('0');
-    tab.wrapEl.appendChild(probe);
-    var cw = probe.getBoundingClientRect().width / 100;
-    probe.remove();
-    var cols = 0;
+    var cw = columnWidth(tab), cols = 0;
     for (var i = lineStart; i < before.length; i++) cols += before.charAt(i) === '\t' ? settings.tabSize - cols % settings.tabSize : 1;
     var x = cols * cw;
     if (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - 4 * cw) {
@@ -4796,6 +4800,172 @@
     onTabInput(tab);
   }
 
+  /* ================= Edit > Insert Character =================
+   * A panel with the characters of the section [characters] in ~/.skedrc, see
+   * characters.js. Alt+V opens it, and the key of a character inserts that.
+   * Alt may stay down for all of this, so it makes no difference here. The
+   * keyboard focus stays in the text (or the field of the find bar), as with
+   * showContextMenu(); charactersKey() gets the keys first. */
+  var characters = { lines: Characters.DEFAULTS, panel: null, target: null, last: null, altDown: false };
+
+  function openCharacters() {
+    var tab = activeTab, focus = document.activeElement;
+    closeMenus();
+    if (!tab || modalOpen()) return;
+    var field = focus && /^(find|replace)-text$/.test(focus.id) ? focus : null;
+    characters.target = field || tab.textarea;
+    if (!field) { tab.textarea.focus({ preventScroll: true }); scrollCaretIntoView(tab); }
+    var panel = characters.panel = document.createElement('div');
+    panel.id = 'characters';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Insert Character');
+    ['click', 'contextmenu'].forEach(function (type) {
+      panel.addEventListener(type, function (e) { e.preventDefault(); e.stopPropagation(); }); // these close menus
+    });
+    panel.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    document.body.appendChild(panel);
+    window.addEventListener('keydown', charactersKey, true);
+    drawCharacters();
+    // the config file may have got others since the last time
+    Bridge.getConfig().then(function (cfg) {
+      if (!cfg || !Array.isArray(cfg.characters) || cfg.characters.join('\n') === characters.lines.join('\n')) return;
+      characters.lines = cfg.characters;
+      if (characters.panel === panel) drawCharacters();
+    });
+  }
+
+  function closeCharacters() {
+    if (!characters.panel) return;
+    window.removeEventListener('keydown', charactersKey, true);
+    characters.panel.remove();
+    characters.panel = characters.target = null;
+  }
+
+  function drawCharacters() {
+    var panel = characters.panel, set = Characters.parse(characters.lines);
+    panel.innerHTML = '';
+    characters.items = {};
+    set.rows.forEach(function (row) {
+      var el = panel.appendChild(document.createElement('div'));
+      el.className = 'row';
+      row.forEach(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.tabIndex = -1;
+        b.dataset.key = c.key;
+        b.setAttribute('aria-label', c.info);
+        var shown = b.appendChild(document.createElement('span'));
+        shown.textContent = c.label;
+        if (/\w\w/.test(c.label)) shown.className = 'word';
+        b.appendChild(document.createElement('kbd')).textContent = c.key.toUpperCase();
+        b.addEventListener('mouseenter', function () { chooseCharacter(b); });
+        b.addEventListener('click', function (e) { insertCharacter(c, e.ctrlKey || e.metaKey); });
+        el.appendChild(b);
+        characters.items[c.key] = c;
+      });
+    });
+    var info = panel.appendChild(document.createElement('div'));
+    info.className = 'info';
+    info.appendChild(document.createElement('span'));
+    if (set.skipped) {
+      info.appendChild(document.createElement('span')).textContent =
+        set.skipped + (set.skipped === 1 ? ' line' : ' lines') + ' in [characters] not understood';
+    }
+    var buttons = Array.from(panel.querySelectorAll('button'));
+    chooseCharacter(buttons.filter(function (b) { return b.dataset.key === characters.last; })[0] || buttons[0]);
+    if (!buttons.length) info.firstChild.textContent = 'The section [characters] of the config file is empty';
+    placeCharacters();
+  }
+
+  // Below the caret, or above it if there is no room.
+  function placeCharacters() {
+    var panel = characters.panel, target = characters.target, box = target.getBoundingClientRect();
+    var x = box.left, top = box.top, bottom = box.bottom;
+    if (target === activeTab.textarea) {
+      var ta = target, lh = lineHeightPx(), style = getComputedStyle(ta);
+      var before = ta.value.slice(0, ta.selectionStart), line = before.split('\n').length - 1;
+      var row = settings.wordWrap ? activeTab.codeEl.children[line] : null, cols = 0;
+      for (var i = before.lastIndexOf('\n') + 1; i < before.length; i++) {
+        cols += before.charAt(i) === '\t' ? settings.tabSize - cols % settings.tabSize : 1;
+      }
+      top = box.top + parseFloat(style.paddingTop) + (row ? row.offsetTop : line * lh) - ta.scrollTop;
+      bottom = top + (row ? row.offsetHeight : lh);
+      if (!settings.wordWrap) x += parseFloat(style.paddingLeft) + cols * columnWidth(activeTab) - ta.scrollLeft;
+    }
+    var h = panel.offsetHeight, y = bottom + 4;
+    if (y + h > window.innerHeight && top - 4 - h >= 0) y = top - 4 - h;
+    panel.style.left = Math.max(0, Math.min(x, window.innerWidth - panel.offsetWidth)) + 'px';
+    panel.style.top = Math.max(0, Math.min(y, window.innerHeight - h)) + 'px';
+  }
+
+  function chooseCharacter(button) {
+    var panel = characters.panel, old = panel.querySelector('.current');
+    if (old) old.classList.remove('current');
+    if (!button) return;
+    button.classList.add('current');
+    button.scrollIntoView({ block: 'nearest' });
+    panel.querySelector('.info span').textContent = characters.items[button.dataset.key].info;
+  }
+
+  // The one next to the current one; up and down: the nearest in the next row.
+  function nextCharacter(key) {
+    var panel = characters.panel, current = panel.querySelector('.current');
+    if (!current) return null;
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      var all = Array.from(panel.querySelectorAll('button')), at = all.indexOf(current) + (key === 'ArrowLeft' ? -1 : 1);
+      return all[(at + all.length) % all.length];
+    }
+    var rows = Array.from(panel.querySelectorAll('.row')), r = rows.indexOf(current.parentNode) + (key === 'ArrowUp' ? -1 : 1);
+    var middle = function (b) { return b.offsetLeft + b.offsetWidth / 2; };
+    return Array.from(rows[(r + rows.length) % rows.length].children).reduce(function (a, b) {
+      return Math.abs(middle(b) - middle(current)) < Math.abs(middle(a) - middle(current)) ? b : a;
+    });
+  }
+
+  function charactersKey(e) {
+    var altGr = e.getModifierState('AltGraph'), digit = /^Numpad\d$/.test(e.code);
+    if (/^(Control|Shift|Meta|AltGraph)$/.test(e.key)) return;
+    if (digit && e.altKey) return; // Windows makes a character of them
+    if ((e.ctrlKey || e.metaKey) && !altGr && !(e.ctrlKey && e.altKey) || /^F\d+$/.test(e.key)) {
+      closeCharacters(); // a shortcut, which now does its work
+      return;
+    }
+    e.preventDefault(); // nothing is typed, and Alt does not reach the browser
+    e.stopPropagation();
+    if (/^Arrow/.test(e.key)) { if (!digit) chooseCharacter(nextCharacter(e.key)); return; }
+    if (e.repeat || digit || e.key === 'Alt') return;
+    var current = characters.panel.querySelector('.current');
+    if (e.key === 'Escape') { closeCharacters(); return; }
+    if (e.key === 'Enter') { if (current) insertCharacter(characters.items[current.dataset.key]); return; }
+    var key = Characters.keyOf(e, function (k) { return k === 'v' || !!characters.items[k]; });
+    if (key === 'v') closeCharacters();
+    else if (characters.items[key]) insertCharacter(characters.items[key]);
+  }
+
+  // One character replaces the selection; a pair goes around it.
+  function insertCharacter(c, stay) {
+    var el = characters.target, tab = activeTab, s = el.selectionStart, e = el.selectionEnd;
+    var pair = c.parts.length === 2, inside = pair ? el.value.slice(s, e) : '';
+    var text = c.parts.join(inside);
+    characters.last = c.key;
+    if (!stay) closeCharacters();
+    if (el === tab.textarea) {
+      noteCaret(tab);
+      el.setRangeText(text, s, e, 'end');
+      if (pair) el.setSelectionRange(s + c.parts[0].length, s + c.parts[0].length + inside.length);
+      onTabInput(tab);
+      scrollCaretIntoView(tab);
+    } else {
+      // so that the field can undo it
+      if (!document.execCommand || !document.execCommand('insertText', false, text)) {
+        el.setRangeText(text, s, e, 'end');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (pair) el.setSelectionRange(s + c.parts[0].length, s + c.parts[0].length + inside.length);
+    }
+    if (stay) placeCharacters();
+  }
+
   // "123" or "123:45" (line:column), counted as in the status bar. What is
   // beyond the end of the text or of the line means that end.
   async function gotoLine() {
@@ -5042,7 +5212,7 @@
     }
     var named = g && g.json.definitionScopes && nameAtCaret(tab, g);
     if (hasSel) {
-      items.push(item('cut'), item('copy'), item('paste'), item('copyindent'), item('pasteindent'), item('find'), item('replace'));
+      items.push(item('cut'), item('copy'), item('paste'), item('copyindent'), item('pasteindent'), item('insertchar'), item('find'), item('replace'));
       items = items.concat(comments, null, item('selectall'));
       var sel = ta.value.slice(pos, ta.selectionEnd);
       if (/ [ \t]|\t /.test(sel)) items.push(item('tabify'));
@@ -5057,7 +5227,7 @@
     var quote = findEnclosing(tab, pos);
     bracket = bracket && !bracket.unmatched && bracket.b != null;
     quote = quote && !quote.unmatched;
-    items.push(item('paste'), item('pasteindent'), item('datetime'));
+    items.push(item('paste'), item('pasteindent'), item('insertchar'), item('datetime'));
     items = items.concat(comments, null, item('selectall', !ta.value));
     if (bracket) items.push(item('selectmatch'));
     if (quote) items.push(item('selectstring'));
@@ -5080,6 +5250,7 @@
   }
 
   function closeMenus() {
+    closeCharacters();
     var context = document.getElementById('context-menu');
     if (context) {
       window.removeEventListener('keydown', contextMenuKey, true);
@@ -5861,6 +6032,7 @@
       case 'goto': gotoLine(); break;
       case 'definition': goToDefinition(tab); break;
       case 'selectall': tab.textarea.focus(); tab.textarea.select(); break;
+      case 'insertchar': setTimeout(openCharacters, 0); break; // after the click that would close it
       case 'datetime': insertDateTime(tab); break;
       case 'comment': commentLines(tab, true); break;
       case 'uncomment': commentLines(tab, false); break;
@@ -5902,7 +6074,7 @@
       case 'about':
         skedDialog({ kind: 'alert', logo: true, message:
                   'Sked' + (appVersion ? ' ' + appVersion : '') +
-                  ' — a Notepad-like tabbed editor with syntax coloring.\n\n' +
+                  ' — a simple tabbed editor with syntax coloring.\n\n' +
                   'C99 + WebUI shell, zero-dependency JS frontend.\n' +
                   'Grammars are data-only JSON files in grammars/.\n' +
                   'Running mode: ' + Bridge.mode() +
@@ -5919,6 +6091,12 @@
   }
 
   function initKeys() {
+    // letting go of Alt after Alt+V must not take the keyboard to the browser's menu
+    window.addEventListener('keyup', function (e) {
+      if (e.key !== 'Alt' || !characters.altDown && !characters.panel) return;
+      e.preventDefault();
+      characters.altDown = false;
+    });
     window.addEventListener('keydown', function (e) {
       // Ctrl+Alt combinations are for the [selection] shortcuts first (and
       // typed with AltGr on many keyboards); only a few are built-in.
@@ -5934,6 +6112,13 @@
       }
       if (e.key === 'Escape' && document.querySelector('.menu.open')) { e.preventDefault(); closeMenus(); return; }
       if (runSelectionShortcut(e)) { e.preventDefault(); return; }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.getModifierState('AltGraph') &&
+          Characters.keyOf(e, function (k) { return k === 'v'; }) === 'v') {
+        e.preventDefault();
+        characters.altDown = true;
+        if (!e.repeat) openCharacters();
+        return;
+      }
       if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && /^[at]$/i.test(e.key)) {
         e.preventDefault();
         if (!e.repeat) runCommand(e.key.toLowerCase() === 't' ? 'whitespace' : 'nonascii');
@@ -6121,6 +6306,7 @@
     await Bridge.init();
     var cfg = await loadBackendSettings();
     if (cfg && Array.isArray(cfg.selection)) applySelectionConfig(cfg.selection);
+    if (cfg && Array.isArray(cfg.characters)) characters.lines = cfg.characters;
     await loadExtensions();
     applySettings();
     initMenus();

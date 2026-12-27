@@ -18,7 +18,7 @@ Sked is a portable text editor prototype:
   (custom per-tab
   undo history that survives tab switches; undo and redo also bring the place
   of the change into view), cut/copy/paste, find & replace,
-  go-to-line, word wrap, time/date (F5), status bar with Ln/Col, encoding
+  go-to-line, word wrap, time/date (F5), special characters (Alt+V), status bar with Ln/Col, encoding
   (UTF-8/UTF-16 LE/BE, BOM) and EOL (CRLF/LF/CR) preservation. Files that are
   not valid Unicode open as Windows-1252 and are saved back unharmed; files
   with mixed line endings are saved with the most frequent one, which the
@@ -166,9 +166,9 @@ Sked is a portable text editor prototype:
   bytes; a non-zero exit code, a missing output file or invalid output leaves
   the selection untouched and a message says why. The replacement — by a
   transform or by a `run` command — is inserted as a single undo step and
-  stays selected. The two default commands are written into `~/.skedrc` when it is
-  created for the first time — nothing is hardwired: an empty or missing
-  `[selection]` section yields no commands. The section is preserved
+  stays selected. The two default commands are written into `~/.skedrc` when the file is
+  created or has no `[selection]` section — nothing is hardwired: an empty section
+  yields no commands. The section is preserved
   verbatim (comments included) and hand edits show up the next time the
   menu opens, without a restart. Menus never steal the editor's keyboard
   focus, so the selection highlight stays visible while a menu is pulled
@@ -209,6 +209,18 @@ Sked is a portable text editor prototype:
   makes the preview larger or smaller, too.
 - **Open in Browser** (View menu) opens the saved HTML file in your default browser, scripts
   and all. A message reminds you of unsaved changes, which are not in it.
+- **Insert Character**: `Alt+V` (Edit menu, right-click menu) shows characters that are not
+  on the keyboard, in the font of the text, each with the key that inserts it: `Alt+V`, then
+  `M` inserts an em dash.
+  - `Alt` can stay down, and `Shift` makes no difference for letters.
+  - The arrow keys and `Enter`, or a click, work as well; `Ctrl`+click keeps the panel open.
+    The last character used is chosen already, so `Alt+V`, `Enter` repeats it.
+  - `V`, `Esc` or a click elsewhere closes the panel.
+  - A pair, such as quotes, goes around the selected text; if nothing is selected, the cursor
+    goes between the two.
+  - It works in the find bar, too.
+  - At first there are dashes, quotes, math signs, arrows, some Greek letters and others. The
+    characters and their keys are in the config file, see `[characters]` below.
 - **White space and non-ASCII characters**: View → White Space (`Ctrl+Alt+T`)
   shows spaces as dots and tabs as arrows; View → Non-ASCII Characters
   (`Ctrl+Alt+A`) draws a thin rectangle around everything that is not ASCII, also
@@ -332,13 +344,14 @@ Sked is a portable text editor prototype:
 | Path | Purpose |
 |---|---|
 | `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `open_in_browser`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
-| `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings + Open Recent list) — pure C99, no WebUI dependency, unit-tested standalone. |
+| `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings, Open Recent list, Selection menu commands, characters; adds missing sections) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
 | `ui/logo.png` | The logo: About dialog and window icon. |
 | `ui/app.js` | Tabs, editor overlay (transparent `textarea` over a colored `<pre>`), menus, find/replace, reference pane, preview, encodings, status bar. |
 | `ui/bridge.js` | File-I/O abstraction: native WebUI → dev server → plain browser (File System Access API / `<input type=file>` + download). |
 | `ui/search.js` | The search engine of the find bar; runs regular expressions as a Web Worker, so that a runaway one can be stopped. |
+| `ui/characters.js` | The characters of Insert Character: the default set and the lines of the config file. |
 | `ui/indent.js` | The rules of Auto Indent, and where blocks without brackets start and end. |
 | `ui/preview.js` | The preview: Markdown with GitHub's additions, files beside the text, the frame without scripts. |
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). Reads converted TextMate grammars by TextMate's own rules. |
@@ -349,7 +362,7 @@ Sked is a portable text editor prototype:
 | `vendor/markdown-it/` | [markdown-it](https://github.com/markdown-it/markdown-it) 14.4.1 (MIT), unchanged. Loaded when a Markdown text is previewed for the first time. |
 | `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
-| `test/` | Tests of the coloring engine, grammars, search, Auto Indent, preview, user interface and C code, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
+| `test/` | Tests of the coloring engine, grammars, search, Auto Indent, preview, Insert Character, user interface and C code, and `test.scm`, a Scheme torture-test corpus (numbers, chars, strings, vectors, datum comments). |
 
 ## Build (native app)
 
@@ -413,8 +426,9 @@ Sked keeps its settings and the Open Recent list in one human-editable
 file in the user's home directory — `~/.skedrc` (`%USERPROFILE%\.skedrc`
 on Windows). It is created on first run and rewritten when you change
 settings in the editor; to change settings by hand, edit it and restart
-Sked (hand-written comments are replaced when the editor writes the file,
-but unknown keys are preserved). Help → About shows the exact path.
+Sked. When the editor writes the file, unknown keys are preserved, and so are
+your comments in `[selection]` and `[characters]`; comments elsewhere are
+replaced. Help → About shows the exact path.
 
 ```ini
 [settings]
@@ -453,14 +467,36 @@ selectionEmbellishment = false  # true allows the browser's selection
 1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
 3: Reverse = run rev ${IN} > ${OUT}
 
+[characters]
+# Edit > Insert Character (Alt+V), one per line, verbatim:
+#   <key> = <character or pair> (<shown instead>)
+m = —
+[ = “
+t = U+0009 (Tab)
+
+' = “”
+= = ≠
+
 [recent]
 # Open Recent list, one path per line, most recently used first (max 10)
 C:\Users\me\notes.scm
 C:\Users\me\todo.txt
 ```
 
-In `[settings]` a `#` after a space starts a comment. In the other two
+In `[settings]` a `#` after a space starts a comment. In the other
 sections a comment needs a line of its own.
+
+In `[characters]` the key is one letter, digit or sign, but not `v`, which closes the
+panel, nor `#` or `;`, which start a comment. Capitals are the same as small letters; if a
+key is there twice, the last line counts. After the `=` comes the character, or two for a
+pair, or their codes: `U+00AB U+00BB` is `«»`. What follows in parentheses, after a space, is
+shown in the panel instead, for characters one cannot see. A blank line starts a new row.
+Changes count the next time the panel opens.
+
+If the file has no section `[selection]` or `[characters]`, for example because it comes from
+an older version, Sked adds the section with its default lines when it starts. A section
+that is there is used as it is, even if it is empty. Versions before 1.1.6 do not know
+`[characters]` and remove it when they write the file.
 
 If you upgraded from a version that kept the recent list in
 `sked-recent.txt` next to the executable, those paths are imported once
@@ -578,6 +614,7 @@ node test/search-test.js   # 38 checks of the search engine
 node test/indent-test.js   # 112 checks of Auto Indent and blocks
 node test/textmate-test.js # 86 checks of converted grammars and the converter
 node test/preview-test.js  # 35 checks of the preview: Markdown, addresses of files
+node test/characters-test.js # 27 checks of Insert Character: config lines, keys
 make test                  # the above, plus the C unit tests: config file and native bindings
 ```
 
@@ -597,7 +634,7 @@ They reset the dev server's own settings, never `~/.skedrc`.
 `Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
 `Ctrl+Shift+]` select to matching bracket, or a block · `Ctrl+Shift+[` select string ·
 `Ctrl+]`/`Ctrl+[` jump to the paired bracket or other end of a block / string quote or `|`
-(press again to jump back) · `Esc` close the find bar, or go back to the text from a pane · `F5` insert time/date ·
+(press again to jump back) · `Esc` close the find bar, or go back to the text from a pane · `F5` insert time/date · `Alt+V` insert character ·
 `Ctrl+;`/`Ctrl+Shift+;` insert/remove line comment ·
 `Ctrl+Alt+;`/`Ctrl+Shift+Alt+;` insert/remove block comment ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·

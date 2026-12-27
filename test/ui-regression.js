@@ -583,7 +583,7 @@
     };
     await api('config/reset');
     ctrl('n');
-    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Paste and Indent,Time/Date|Select All-|Go to Line…',
+    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Paste and Indent,Insert Character…,Time/Date|Select All-|Go to Line…',
        'right-click in an empty text (' + parts().join('|') + ')');
     key(w, 'Escape');
     type('one two');
@@ -591,7 +591,7 @@
     ta().setSelectionRange(0, 3);
     context(ta());
     await sleep(150);
-    ok(parts().length === 2 && parts()[0] === 'Undo,Redo-,Cut,Copy,Paste,Copy Indented,Paste and Indent,Find…,Replace…' &&
+    ok(parts().length === 2 && parts()[0] === 'Undo,Redo-,Cut,Copy,Paste,Copy Indented,Paste and Indent,Insert Character…,Find…,Replace…' &&
        parts()[1] === 'Select All,Convert to lowercase,Convert to UPPERCASE', 'and on a selection (' + parts().join('|') + ')');
     key(w, 'Escape');
     type('a  b\tc d');
@@ -1839,6 +1839,80 @@
     await pick('indent', 'autoindent');
     await inLang('c', 'f() {');
     ok(enterKey() && ta().value === 'f() {\n  ', 'and on again');
+
+    // --- Edit > Insert Character ---
+    {
+      const panel = () => q('#characters'), alt = { altKey: true };
+      const press = (k, o) => key(d.activeElement, k, Object.assign({ code: 'Key' + k.toUpperCase() }, o));
+      const cell = k => q('#characters [data-key="' + k + '"]');
+      const state = () => ta().value.slice(0, ta().selectionStart) + '<' + ta().value.slice(ta().selectionStart, ta().selectionEnd) + '>' + ta().value.slice(ta().selectionEnd);
+      ctrl('n');
+      typed('ab');
+      ta().setSelectionRange(1, 1);
+      ok(press('v', alt).defaultPrevented && panel() && w.document.activeElement === ta(), 'Alt+V opens the characters, the keyboard stays in the text');
+      ok(press('m', alt).defaultPrevented && !panel() && state() === 'a\u2014<>b', 'Alt+M inserts an em dash');
+      press('v', alt);
+      press('M', { shiftKey: true });
+      ok(state() === 'a\u2014\u2014<>b', 'as do M and Shift+M');
+      press('v', alt);
+      ok(cell('m').classList.contains('current') && /^U\+2014 .*em dash/.test(q('#characters .info').textContent), 'the last one is chosen, its name below');
+      key(ta(), 'ArrowRight', alt);
+      key(ta(), 'Enter', alt);
+      ok(state() === 'a\u2014\u2014\u2013<>b' && !panel(), 'arrows and Enter work, too, with Alt');
+      ctrl('z');
+      ok(ta().value === 'a\u2014\u2014b', 'each is one undo step');
+      ta().setSelectionRange(0, 1);
+      press('v', alt);
+      press("'", { code: 'Quote' });
+      ok(state() === '\u201C<a>\u201D\u2014\u2014b', 'a pair goes around the selection');
+      ctrl('z');
+      ok(ta().value === 'a\u2014\u2014b', 'and one undo removes it');
+      ta().setSelectionRange(4, 4);
+      press('v', alt);
+      press('q');
+      ok(state() === 'a\u2014\u2014b\u2018<>\u2019', 'without one the caret goes between them');
+      press('v', alt);
+      press('v', Object.assign({ repeat: true }, alt));
+      ok(panel(), 'holding Alt+V does not close it');
+      press('v', alt);
+      ok(!panel(), 'V closes it');
+      press('v', alt);
+      ok(key(ta(), 'ArrowLeft', alt).defaultPrevented && press('d', alt).defaultPrevented, 'the browser does not get Alt+Left and Alt+D');
+      const textWas = ta().value;
+      press('v', alt);
+      press('h');
+      ok(panel() && ta().value === textWas, 'a key without a character does nothing');
+      key(ta(), 'Escape');
+      ok(!panel() && ta().value === textWas, 'Esc closes it');
+      await menu('edit', 'insertchar');
+      cell('x').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+      ok(panel() && ta().value.includes('\u00D7'), 'Ctrl+click inserts and keeps it open');
+      cell('c').click();
+      ok(!panel() && ta().value.includes('\u00D7\u00A9'), 'a click closes it');
+      press('v', alt);
+      q('#statusbar').click();
+      ok(!panel(), 'so does a click elsewhere');
+      ctrl('f');
+      q('#find-text').value = '';
+      press('v', alt);
+      press('m');
+      ok(q('#find-text').value === '\u2014' && w.document.activeElement === q('#find-text'), 'it works in the find bar');
+      key(q('#find-text'), 'Escape');
+      await api('characters', JSON.stringify(['# mine', 'h = \u2665', 'nonsense', '', 'j = U+200B (none)']));
+      ta().focus();
+      press('v', alt);
+      await sleep(100);
+      ok(qa('#characters button').length === 2 && qa('#characters .row').length === 2 && cell('j').textContent === 'noneJ' &&
+         /1 line in \[characters\] not understood/.test(panel().textContent), 'the config file is read again: ' + panel().textContent);
+      press('h');
+      ok(ta().value.includes('\u2665'), 'and its characters are inserted');
+      await api('characters', '[]');
+      press('v', alt);
+      await sleep(100);
+      ok(/is empty/.test(panel().textContent), 'an empty section says so');
+      key(ta(), 'Escape');
+      await api('characters', JSON.stringify(w.Characters.DEFAULTS));
+    }
 
     // --- Auto Preview for documents that come back ---
     await menu('view', 'autopreview');

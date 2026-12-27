@@ -18,6 +18,10 @@
  *   lineNumbers = true
  *   statusBar = true
  *
+ *   [selection]                <- see the README, as for [characters]
+ *   [characters]
+ *   m = —
+ *
  *   [recent]
  *   C:\Users\me\foo.scm        <- one path per line, most recent first
  *
@@ -61,14 +65,15 @@ int config_import_recent_file(const char *path);
 char *config_settings_json(void);
 char *config_recent_json(void);
 char *config_selection_json(void);   /* raw [selection] lines, verbatim */
+char *config_characters_json(void);  /* the same of [characters], with blank lines */
 
-/* Seed [selection] with lowercase+uppercase and create the file — call
- * only on the very first run (no config file existed). The defaults live
- * in the generated file, never in the editor's runtime behavior. */
-void config_defaults_first_run(void);
+/* At startup, with or without a config file: add the sections [selection] and
+ * [characters] with their default lines if the file does not have them. A
+ * section that is there is used as it is, even if it is empty. */
+void config_add_missing_sections(void);
 
-/* Re-read only the [selection] section from the store file (live hand
- * edits; called by the UI's get_config and before every file rewrite). */
-void config_reload_selection(void);
+/* Re-read only these sections from the store file (live hand edits; called by
+ * the UI's get_config and before every file rewrite). */
+void config_reload_sections(void);
 
 #endif /* SKED_CONFIG_H */
