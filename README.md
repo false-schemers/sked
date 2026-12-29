@@ -7,14 +7,16 @@ Sked is a portable text editor prototype:
   lists Text plus every loaded grammar — C, C++, Common Lisp, CSS, Go, Haskell,
   HTML, Java, JavaScript, Markdown, Python, Rust, Scan-11, Scheme (R7RS) and
   Standard ML out of the box — and opens the new buffer with that language preselected and its
-  extension in the untitled name; open/save/save-as; Sked can also run with **no tabs at
+  extension in the untitled name (`Ctrl+Shift+N`, or `Shift`+click on `+`, uses the
+  language chosen last again; right-clicking `+` shows the list, too); open/save/save-as; Sked can also run with **no tabs at
   all** (it starts that way when no file is given: the empty editor area shows
   the logo with New File and Open File, and so it does after the last tab
   is closed); an **Open Recent** submenu
   (File → Open Recent) listing the 10 most recently used files — the C
   backend keeps the list in the config file, so it survives between
   sessions, re-opening an already-open file just switches tabs, and entries
-  whose file has disappeared remove themselves — undo/redo
+  whose file has disappeared remove themselves; Reopen Closed Tab (`Ctrl+Shift+T`) is
+  above them — undo/redo
   (custom per-tab
   undo history that survives tab switches; undo and redo also bring the place
   of the change into view), cut/copy/paste, find & replace,
@@ -127,8 +129,12 @@ Sked is a portable text editor prototype:
 - **Line numbers**: a click selects the whole line, dragging selects several
   (and scrolls at the edges), `Shift`+click extends the selection to a line.
 - **Go menu**: Go to Line (`Ctrl+G`; `123` or `123:45` = line:column), Go to
-  Matching Bracket (`Ctrl+]`), Go to Definition (`Ctrl+.`), Go to Matching Quote, `|Bar|` or
-  Comment (`Ctrl+[`).
+  Definition (`Ctrl+.`), Go to Matching Delimiter (`Ctrl+]`).
+- **Matching delimiters**: Select to Matching Delimiter (`Ctrl+Shift+]`, Selection menu) selects
+  what belongs together at the caret, and Go to Matching Delimiter (`Ctrl+]`, Go menu) goes to its
+  other end, and back if pressed again. A bracket beside the caret comes first, it is the one
+  that is highlighted; then the string, `|symbol|` or block comment that the caret is in; then a
+  block without brackets, as in Python.
 - **Go to Definition** (`Ctrl+.`, Go menu, right-click menu) looks up the selected
   name, or the one at the caret, among the definitions the colorizer shows in
   bold: the nearest one above, or else below. Those inside other functions are
@@ -140,7 +146,7 @@ Sked is a portable text editor prototype:
 - **Messages** about something that could not be done pop up over the text for a
   moment, or until the next click or command, and never get in the way of typing.
 - **Selection menu** (right of Edit): Select All (`Ctrl+A`), Select to
-  Matching Bracket, Select String, `|Symbol|` or Comment; Convert Spaces to Tabs and
+  Matching Delimiter; Convert Spaces to Tabs and
   Convert Tabs to Spaces, which change only the selection and, with the current
   tab stops (`Tabs` in the status bar), leave the text where it is on the screen
   (a single space between words stays a space); followed by commands
@@ -229,14 +235,17 @@ Sked is a portable text editor prototype:
   picture, never the text. A command in `[selection]` with the same
   shortcut takes precedence. Not shown with word wrap in files of more than a
   million characters, and only the first 20,000 signs around the visible part.
-- **Themes**: two light ones, `sked-light` and `vscode-light` (the colors of VS Code), and two dark
-  ones, `sked-dark` and `nord-dark` (the colors of Nord), in the Theme menu of the status bar.
+- **Themes**, in the Theme menu of the status bar: four light ones, `gruvbox-light`, `sked-light`,
+  `solarized-light` and `vscode-light`, and six dark ones, `dracula-dark`, `monokai-dark`,
+  `nord-dark`, `one-dark`, `sked-dark` and `solarized-dark`.
   More can be added, see [Adding a theme](#adding-a-theme).
 - **Editor font**: any installed font whose characters all have the same width, set as
   `editorFont` in the config file, see [below](#configuration-file).
-- **Clickable status bar** (as in VS Code): `Ln, Col` opens Go to Line;
-  the character count, language, font size, theme and gear icons open the
-  Selection, Language, Format, Theme and View menus; `Spaces` sets the
+- **Clickable status bar** (as in VS Code): the size of the text comes first, and its menu shows
+  lines, characters and bytes and sets which of them the status bar has. Bytes are those of the
+  file if it were saved now. `Ln, Col` opens Go to Line;
+  the language, font size, theme and gear icons open the
+  Language, Format (font size, word wrap), Theme and View menus; `Spaces` sets the
   indentation and Auto Indent, `Tabs` how wide actual tabs in the text are displayed (tab stops
   every 1, 2, 4 or 8 columns, 8 at first). The two are independent, and neither
   changes tabs already in the text. Language, Format and Theme are found only here: if the status
@@ -253,7 +262,7 @@ Sked is a portable text editor prototype:
   the caret (brackets inside strings, `|pipe-quoted symbols|` and comments
   are ignored — vertical bars act as double quotes for symbols; unmatched
   brackets flagged red),
-  `Ctrl+Shift+]` selects to the matching bracket (`Ctrl+]` jumps there and
+  `Ctrl+Shift+]` selects to the matching one (`Ctrl+]` jumps there and
   back), and Tab/Shift-Tab
   indent/dedent the selected lines by a configurable width (2 spaces by
   default — `Spaces` in the status bar).
@@ -261,8 +270,8 @@ Sked is a portable text editor prototype:
   word that starts a block (`def`, `if`, `else`... in Python, `do`, `of`, `cond`, `handle`
   or `record` and its name in Scan-11) selects from there to its end, and `Ctrl+]` goes to
   the end; from the end, both go back to the start of the innermost block there. In Python
-  the `:` counts, too, and double-clicking it selects the block. Brackets at the caret come
-  first. Comments behind the last line of a block are not part of it.
+  the `:` counts, too, and double-clicking it selects the block. Brackets and strings at the caret
+  come first. Comments behind the last line of a block are not part of it.
 - **Language-sensitive double-click**: double-clicking a name, number or
   other constant selects the whole atom as the grammar of the language tokenizes
   it (in Scheme `string->number`, `#x17`, `#\newline`...), and
@@ -271,10 +280,10 @@ Sked is a portable text editor prototype:
   Double-clicking a string quote (opening or closing) or a vertical bar
   selects the whole string literal or `|pipe-quoted symbol|` — multiline
   literals and escaped quotes included, exactly where the colorizer detects
-  their start and end — and `Ctrl+Shift+[` does the same for the literal at
+  their start and end — and `Ctrl+Shift+]` does the same for the literal at
   the caret (also from anywhere inside it).
   Block comments work the same way: double-clicking `#|` or `|#` selects the
-  whole comment, `Ctrl+Shift+[` does so from anywhere inside it, and `Ctrl+[`
+  whole comment, `Ctrl+Shift+]` does so from anywhere inside it, and `Ctrl+]`
   jumps to its other end. Comments nested in it are balanced; nothing
   else inside plays any role, be it quotes, `;`, bars or brackets. The markers
   come from the `comment.block` rules of the grammar; comments nest if the rule
@@ -315,7 +324,8 @@ Sked is a portable text editor prototype:
   Go to Definition finds functions, classes and other types; in Haskell, functions with
   a type signature; in Go, also variables and constants declared in the first column,
   but not those in a `const ( )` or `var ( )` group.
-- **Tabs**, with an undo history for each tab, dirty markers, middle-click close.
+- **Tabs**, with an undo history for each tab, dirty markers, middle-click close. If they do not all
+  fit, arrows at both ends scroll them, also while held down, and so does the mouse wheel.
 - **Find and replace** in a bar above the text (Ctrl+F, Ctrl+H): match case,
   whole word, regular expressions (`^`/`$` per line; `$1`, `$&`, `\n`, `\t` in the
   replacement), all matches marked in pale orange and counted. Words are
@@ -349,7 +359,7 @@ Sked is a portable text editor prototype:
 | Path | Purpose |
 |---|---|
 | `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `open_in_browser`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
-| `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings, Open Recent list, Selection menu commands, characters; adds missing sections) — pure C99, no WebUI dependency, unit-tested standalone. |
+| `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings, Open Recent list, languages of file extensions, Selection menu commands, characters; adds missing sections) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
 | `ui/logo.png` | The logo: About dialog and window icon. |
@@ -362,7 +372,7 @@ Sked is a portable text editor prototype:
 | `ui/highlight.js` | Zero-dependency tokenizer engine: `match` / `begin`+`end` rules, repository includes, capture scopes, multi-line rule stack (TextMate-style `tokenizeLine(line, ruleStack)`). Reads converted TextMate grammars by TextMate's own rules. |
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `grammars/LICENSES.md` | Sources and licenses of the grammars converted from TextMate grammars. |
-| `themes/*.css` | The themes: scope→color stylesheets, which can also set the colors of the window (see `nord-dark.css`). `sked-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support), `nord-dark.css` has the colors of [Nord](https://www.nordtheme.com), `vscode-light.css` those of Light 2026, the default light theme of VS Code. See [Adding a theme](#adding-a-theme). |
+| `themes/*.css` | The themes: scope→color stylesheets, which can also set the colors of the window (see `nord-dark.css`). `sked-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support), `nord-dark.css` has the colors of [Nord](https://www.nordtheme.com), `vscode-light.css` those of Light 2026, the default light theme of VS Code, and the others those of the themes they are named after ([Dracula](https://draculatheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), Monokai, One Dark of Atom, [Solarized](https://ethanschoonover.com/solarized)). See [Adding a theme](#adding-a-theme). |
 | `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `vendor/markdown-it/` | [markdown-it](https://github.com/markdown-it/markdown-it) 14.4.1 (MIT), unchanged. Loaded when a Markdown text is previewed for the first time. |
 | `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
@@ -432,12 +442,12 @@ file in the user's home directory — `~/.skedrc` (`%USERPROFILE%\.skedrc`
 on Windows). It is created on first run and rewritten when you change
 settings in the editor; to change settings by hand, edit it and restart
 Sked. When the editor writes the file, unknown keys are preserved, and so are
-your comments in `[selection]` and `[characters]`; comments elsewhere are
+your comments in `[extensions]`, `[selection]` and `[characters]`; comments elsewhere are
 replaced. Help → About shows the exact path.
 
 ```ini
 [settings]
-theme = sked-light.css     # any stylesheet in themes/: sked-dark.css, nord-dark.css, vscode-light.css, ...
+theme = sked-light.css     # any stylesheet in themes/: sked-dark.css, one-dark.css, solarized-light.css, ...
 editorFont = auto          # editor font, e.g. Cascadia Mono (see below)
 fontSize = 14              # editor font size in pixels (8..40)
 indentSize = 2             # Tab/Shift-Tab indent: 1, 2, 4 or 8 spaces
@@ -456,11 +466,18 @@ findRegexp = false         # regular expression,
 findMarkAll = true         # mark all matches, in the text and beside the scroll bar
 previewSync = true         # the preview pane and the text scroll together
 autoPreview = false        # open the preview pane with each Markdown or HTML document
+statusCount = characters   # what the status bar counts: lines, characters or bytes
+newFileType = python.json  # the last choice under New File, used by Ctrl+Shift+N
 selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
 selectionEmbellishment = false  # true allows the browser's selection
                                 # popups (e.g. Rewrite with Copilot)
+
+[extensions]
+# optional: languages of file extensions, if not the usual ones
+.abc =                     # Plain Text
+.xyz = javascript.json     # the name of a file in grammars/
 
 [selection]
 # Selection menu commands, one per line, verbatim:
@@ -489,8 +506,16 @@ C:\Users\me\notes.scm
 C:\Users\me\todo.txt
 ```
 
-In `[settings]` a `#` after a space starts a comment. In the other
+In `[settings]` and `[extensions]` a `#` after a space starts a comment. In the other
 sections a comment needs a line of its own.
+
+`newFileType` is there only after a language has been chosen under New File; without it
+`Ctrl+Shift+N` is the same as `Ctrl+N`. Text does not count as a choice, since it has `Ctrl+N`.
+
+`[extensions]` is optional, and Sked does not add it. Each line gives an extension a language, by
+the name of its file in `grammars/`, whatever the grammar files say. With nothing after the `=`
+such files open as Plain Text. Changes count after a restart. Versions up to 1.1.8 remove the
+section when they write the file.
 
 `editorFont` is the name of an installed font, without quotes. `auto` is Consolas or, where that is
 missing, Courier New or the system's own monospaced font. The same font is used if the one named
@@ -542,8 +567,8 @@ to an `<input type=file>` picker and downloads in other browsers.
 
 ## Adding a language (the extension mechanism)
 
-Drop a JSON file into `grammars/`. It is auto-discovered at startup (native and
-dev-server modes; on plain static hosting add its name to `grammars/index.json`).
+Drop a JSON file into `grammars/`, and restart: Sked uses all `.json` files there. (On plain
+static hosting this needs a server that lists the files of a folder, as many do.)
 
 ```jsonc
 {
@@ -579,7 +604,8 @@ turns `constant.language.boolean.true.scheme` into cumulative CSS classes
 tok-constant-language-boolean-true tok-constant-language-boolean-true-scheme`),
 so themes can style scopes as broadly or narrowly as they like — TextMate-style.
 
-The file extensions of a language are changed in the same place: edit `extensions` in
+To change the file extensions of a language just for yourself, use `[extensions]` in the
+[config file](#configuration-file). To change them for good, edit `extensions` in
 its grammar file and restart Sked. New files get the first one. For a converted
 grammar, change them in `tools/textmate.json` as well, or the next conversion brings
 the old ones back.
@@ -624,7 +650,7 @@ The tool is part of the source code, not of the packages.
 ## Adding a theme
 
 Copy a stylesheet in `themes/` under another name, change its colors and restart Sked: it is in
-the Theme menu. (On plain static hosting add its name to `themes/index.json`.) If the name
+the Theme menu, which has all `.css` files of this folder. If the name
 contains `dark`, the window with its scroll bars is dark, too, and printing uses the colors of
 `sked-light`.
 
@@ -659,13 +685,12 @@ They reset the dev server's own settings, never `~/.skedrc`.
 
 ## Keyboard shortcuts
 
-`Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+P` print · `Ctrl+Shift+P` print selection · `Ctrl+Z/Y` undo/redo ·
+`Ctrl+N/O/S/Shift+S/W/Q` new text file/open/save/save-as/close tab/exit · `Ctrl+Shift+N` new file in the language chosen last · `Ctrl+P` print · `Ctrl+Shift+P` print selection · `Ctrl+Z/Y` undo/redo ·
 `Ctrl+F/H` find/replace · `F3/Shift+F3` find next/prev (in the find bar also
 `Enter/Shift+Enter`; `Alt+C/W/R/A` match case/whole word/regular expression/mark all) · `Ctrl+G` go to line or line:column ·
 `Ctrl+.` go to definition · `Ctrl+Shift+C` copy indented · `Ctrl+Shift+V` paste and indent ·
-`Ctrl+Shift+]` select to matching bracket, or a block · `Ctrl+Shift+[` select string ·
-`Ctrl+]`/`Ctrl+[` jump to the paired bracket or other end of a block / string quote or `|`
-(press again to jump back) · `Esc` close the find bar, or go back to the text from a pane · `F5` insert time/date · `Alt+V` insert character ·
+`Ctrl+Shift+]` select to matching delimiter: a bracket, string, `|symbol|`, comment or block ·
+`Ctrl+]` go to matching delimiter (press again to jump back) · `Esc` close the find bar, or go back to the text from a pane · `F5` insert time/date · `Alt+V` insert character ·
 `Ctrl+;`/`Ctrl+Shift+;` insert/remove line comment ·
 `Ctrl+Alt+;`/`Ctrl+Shift+Alt+;` insert/remove block comment ·
 `Ctrl+=`/`Ctrl+-`, touchpad pinch or `Ctrl`+wheel font size · `Ctrl+Tab` next tab ·

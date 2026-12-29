@@ -1,0 +1,49 @@
+/* one-dark.css — the colors of One Dark, the theme of the Atom editor (MIT license).
+ * Order matters: more specific rules come later. */
+
+/* The window: see ui/style.css for the default colors */
+body.dark {
+  --ui-bg: #21252b; --ui-border: #3e4451; --ui-text: #abb2bf; --ui-active: #282c34;
+  --ui-menu: #21252b; --ui-hover: #3a3f4b; --ui-tab: #21252b; --ui-tab-hover: #3a3f4b;
+  --ui-accent: #4d78cc;
+  --gutter-bg: #282c34; --gutter-text: #636d83; --gutter-border: #353b45;
+}
+body.dark .bracket-match { background: #3e4451; outline-color: #528bff; }
+body.dark .bracket-unmatched { background: #5c3238; outline-color: #e06c75; }
+body.dark .preview-sync.on { border-color: #61afef; color: #61afef; }
+/* The preview of Markdown */
+html.dark { background: #282c34; color: #abb2bf; --line: #3e4451; --soft: #2c313a; --link: #61afef; }
+
+.editor-surface {
+  background: #282c34;
+  color: #abb2bf;
+  caret-color: #528bff;
+}
+.tok-comment { color: #5c6370; }
+.tok-keyword { color: #c678dd; }
+.tok-keyword-control-directive { color: #c678dd; }
+.tok-keyword-other-tag { color: #e06c75; }
+.tok-constant { color: #d19a66; }
+.tok-constant-language-quoted, .tok-constant-other { color: #56b6c2; }
+.tok-constant-numeric { color: #d19a66; }
+.tok-constant-character { color: #98c379; }
+.tok-string { color: #98c379; }
+.tok-string-regexp { color: #56b6c2; }
+.tok-constant-character-escape { color: #56b6c2; }
+.tok-variable { color: #abb2bf; }
+.tok-variable-other-attribute { color: #d19a66; }
+.tok-support-function-newdef { color: #61afef; font-weight: bold; }
+.tok-punctuation { color: #abb2bf; }
+
+/* Documents (Markdown). Bold and italic letters are as wide as others */
+.tok-markup-heading { color: #e06c75; font-weight: bold; }
+.tok-markup-heading-rule { font-weight: normal; }
+.tok-markup-bold { font-weight: bold; }
+.tok-markup-italic, .tok-markup-bold-italic { font-style: italic; }
+.tok-markup-strikethrough { text-decoration: line-through; }
+.tok-markup-raw { color: #98c379; }
+.tok-markup-link { color: #61afef; }
+.tok-markup-list { color: #e06c75; }
+.tok-markup-quote { color: #7f848e; }
+
+.tok-invalid { color: #ffffff; background: #be5046; }

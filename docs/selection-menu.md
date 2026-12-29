@@ -1,5 +1,9 @@
 # Design: the Selection menu
 
+> **Since version 1.1.9** Select to Matching Bracket and Select String or |Symbol| are one
+> command, Select to Matching Delimiter (`Ctrl+Shift+]`), and the Go menu is between Selection
+> and View. The text below is the original design.
+
 > **Phase 2 as implemented (supersedes §2 below):** external commands are
 > recognized by the **prefix word `run`** — `2: Reverse = run rev ${IN} > ${OUT}`
 > — not by double-quoting (quoting plus backslash escaping was rejected as

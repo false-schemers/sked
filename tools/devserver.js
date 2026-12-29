@@ -39,6 +39,7 @@ const MIME = {
 const STATE_FILE = path.join(ROOT, '.sked-state.json');
 let recent = [];
 let settings = {};
+let extensions = []; // [extensions] lines: none in a fresh ~/.skedrc
 let recovery = null; // unsaved-buffer recovery data (mirrors ~/.sked-recovery-<pid>.json)
 // [selection] lines: like the native app, the defaults exist only in the
 // freshly generated config, so a brand-new dev state starts with them.
@@ -49,11 +50,12 @@ try {
   if (Array.isArray(v.recent)) recent = v.recent.filter(x => typeof x === 'string').slice(0, 10);
   if (v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings)) settings = v.settings;
   if (Array.isArray(v.recovery)) recovery = v.recovery;
+  if (Array.isArray(v.extensions)) extensions = v.extensions.filter(x => typeof x === 'string');
   if (Array.isArray(v.characters)) characters = v.characters.filter(x => typeof x === 'string');
   if (Array.isArray(v.selection)) selection = v.selection.filter(x => typeof x === 'string');
 } catch (e) { /* first run or unreadable: start with the selection defaults */ }
 function stateSave() {
-  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ settings: settings, recent: recent, recovery: recovery, selection: selection, characters: characters })); } catch (e) {}
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ settings: settings, recent: recent, recovery: recovery, extensions: extensions, selection: selection, characters: characters })); } catch (e) {}
 }
 function readBody(req, cb) {
   let body = '';
@@ -124,7 +126,7 @@ const server = http.createServer((req, res) => {
 
   // /api/config -> {"ok":true,"path":...,"settings":{...},"recent":[...]}
   if (url.pathname === '/api/config') {
-    sendJson(res, { ok: true, path: '.sked-state.json (dev server)', settings: settings, recent: recent, selection: selection, characters: characters });
+    sendJson(res, { ok: true, path: '.sked-state.json (dev server)', settings: settings, recent: recent, extensions: extensions, selection: selection, characters: characters });
     return;
   }
 
@@ -134,6 +136,16 @@ const server = http.createServer((req, res) => {
       try { characters = JSON.parse(body).filter(x => typeof x === 'string'); } catch (e) { characters = []; }
       stateSave();
       sendJson(res, { ok: true, characters: characters });
+    });
+    return;
+  }
+
+  // /api/extensions: the same for [extensions]
+  if (url.pathname === '/api/extensions' && req.method === 'POST') {
+    readBody(req, body => {
+      try { extensions = JSON.parse(body).filter(x => typeof x === 'string'); } catch (e) { extensions = []; }
+      stateSave();
+      sendJson(res, { ok: true, extensions: extensions });
     });
     return;
   }
@@ -157,6 +169,7 @@ const server = http.createServer((req, res) => {
     settings = {};
     recent = [];
     recovery = null;
+    extensions = [];
     characters = require('../ui/characters.js').DEFAULTS;
     selection = ['0: Convert to lowercase = lowercase', '1: Convert to UPPERCASE = uppercase']; // mirrors a fresh native ~/.skedrc
     stateSave();

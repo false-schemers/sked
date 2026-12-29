@@ -1,0 +1,46 @@
+/* gruvbox-light.css — the light colors of Gruvbox by Pavel Pertsev (https://github.com/morhetz/gruvbox, MIT license).
+ * Order matters: more specific rules come later. */
+
+/* The window: see ui/style.css for the default colors */
+body {
+  --ui-bg: #ebdbb2; --ui-border: #d5c4a1; --ui-text: #3c3836; --ui-active: #fbf1c7;
+  --ui-menu: #f9f5d7; --ui-hover: #d5c4a1; --ui-tab: #e4d3a8; --ui-tab-hover: #d5c4a1;
+  --ui-accent: #076678;
+  --gutter-bg: #f2e5bc; --gutter-text: #928374; --gutter-border: #ebdbb2;
+}
+body .bracket-match { background: #d5c4a1; outline-color: #427b58; }
+body .bracket-unmatched { background: #f3bfae; outline-color: #9d0006; }
+
+.editor-surface {
+  background: #fbf1c7;
+  color: #3c3836;
+  caret-color: #282828;
+}
+.tok-comment { color: #928374; }
+.tok-keyword { color: #9d0006; }
+.tok-keyword-control-directive { color: #427b58; }
+.tok-keyword-other-tag { color: #076678; }
+.tok-constant { color: #8f3f71; }
+.tok-constant-language-quoted, .tok-constant-other { color: #427b58; }
+.tok-constant-numeric { color: #8f3f71; }
+.tok-constant-character { color: #79740e; }
+.tok-string { color: #79740e; }
+.tok-string-regexp { color: #427b58; }
+.tok-constant-character-escape { color: #af3a03; }
+.tok-variable { color: #3c3836; }
+.tok-variable-other-attribute { color: #427b58; }
+.tok-support-function-newdef { color: #b57614; font-weight: bold; }
+.tok-punctuation { color: #504945; }
+
+/* Documents (Markdown). Bold and italic letters are as wide as others */
+.tok-markup-heading { color: #79740e; font-weight: bold; }
+.tok-markup-heading-rule { font-weight: normal; }
+.tok-markup-bold { font-weight: bold; }
+.tok-markup-italic, .tok-markup-bold-italic { font-style: italic; }
+.tok-markup-strikethrough { text-decoration: line-through; }
+.tok-markup-raw { color: #427b58; }
+.tok-markup-link { color: #076678; }
+.tok-markup-list { color: #076678; }
+.tok-markup-quote { color: #7c6f64; }
+
+.tok-invalid { color: #fbf1c7; background: #cc241d; }

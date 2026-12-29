@@ -8,8 +8,8 @@
  *       get_config / set_setting / ui_ready
  *  2. Dev server (/api/list responds): server.js, a dependency-free Node
  *     static server that mimics the bridge for browser development.
- *  3. Plain static hosting: grammars/index.json + themes/index.json
- *     manifests, and browser file picker / download for open & save.
+ *  3. Plain static hosting: the server's lists of grammars/ and themes/
+ *     (if it shows any), and browser file picker / download for open & save.
  *
  * The editor core never needs to know which mode it runs in.
  */
@@ -111,11 +111,14 @@
       if (!r.ok) return [];
       return await r.json();
     }
-    // static: read the manifest file dir/index.json
+    // static: the links on the page that many web servers show for a folder
     try {
-      var mr = await fetch(rootUrl(dir + '/index.json'));
-      if (!mr.ok) return [];
-      return await mr.json();
+      var lr = await fetch(rootUrl(dir + '/'));
+      if (!lr.ok) return [];
+      var links = new DOMParser().parseFromString(await lr.text(), 'text/html').querySelectorAll('a[href]');
+      return Array.from(links, function (a) {
+        return decodeURIComponent(a.getAttribute('href').replace(/[?#].*$/, '').replace(/^.*\//, ''));
+      }).filter(function (name, i, all) { return name && all.indexOf(name) === i; });
     } catch (e) { return []; }
   }
 

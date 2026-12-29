@@ -343,6 +343,30 @@ int main(void) {
         free(js);
     }
 
+    /* [extensions]: optional, so it is never added, but kept as it is */
+    {
+        FILE *f = fopen(tmp, "wb");
+        char *js;
+        fputs("[settings]\ntheme = y.css\n", f);
+        fclose(f);
+        config_init(tmp);
+        config_add_missing_sections();
+        js = config_extensions_json();
+        ok(js && strcmp(js, "[]") == 0 && file_contains(tmp, "\n[selection]\n") && !file_contains(tmp, "\n[extensions]\n"),
+           "[extensions] is not added to a file without it");
+        free(js);
+        f = fopen(tmp, "wb");
+        fputs("[extensions]\n.abc =  # none\n\n# mine\n.xyz = javascript.json\n\n[selection]\n[characters]\n", f);
+        fclose(f);
+        config_init(tmp);
+        config_set("fontSize", "18");
+        config_init(tmp);
+        js = config_extensions_json();
+        ok(js && strcmp(js, "[\".abc =  # none\",\"\",\"# mine\",\".xyz = javascript.json\"]") == 0 && config_get("fontSize"),
+           "its lines are kept as written, with their comments");
+        free(js);
+    }
+
     /* inline comments after a value, as in the README example */
     {
         FILE *f = fopen(tmp, "wb");

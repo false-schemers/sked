@@ -18,6 +18,9 @@
  *   lineNumbers = true
  *   statusBar = true
  *
+ *   [extensions]               <- optional
+ *   .xyz = javascript.json
+ *
  *   [selection]                <- see the README, as for [characters]
  *   [characters]
  *   m = —
@@ -64,6 +67,7 @@ int config_import_recent_file(const char *path);
  */
 char *config_settings_json(void);
 char *config_recent_json(void);
+char *config_extensions_json(void);  /* raw [extensions] lines, verbatim */
 char *config_selection_json(void);   /* raw [selection] lines, verbatim */
 char *config_characters_json(void);  /* the same of [characters], with blank lines */
 

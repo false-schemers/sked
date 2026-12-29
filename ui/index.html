@@ -74,8 +74,7 @@
         <button data-cmd="replace">Replace… <span class="shortcut">Ctrl+H</span></button>
         <div class="sep"></div>
         <button data-cmd="insertchar">Insert Character… <span class="shortcut">Alt+V</span></button>
-        <button data-cmd="datetime">Time/Date <span class="shortcut">F5</span></button>
-        <div class="sep"></div>
+        <button data-cmd="datetime">Insert Time/Date <span class="shortcut">F5</span></button>
         <button data-cmd="comment">Insert Line Comment <span class="shortcut">Ctrl+;</span></button>
         <button data-cmd="uncomment">Remove Line Comment <span class="shortcut">Ctrl+Shift+;</span></button>
         <button data-cmd="blockcomment">Insert Block Comment <span class="shortcut">Ctrl+Alt+;</span></button>
@@ -86,11 +85,18 @@
       <button type="button">Selection</button>
       <div class="menu-dropdown">
         <button data-cmd="selectall">Select All <span class="shortcut">Ctrl+A</span></button>
-        <button data-cmd="selectmatch">Select to Matching Bracket <span class="shortcut">Ctrl+Shift+]</span></button>
-        <button data-cmd="selectstring">Select String, |Symbol| or Comment <span class="shortcut">Ctrl+Shift+[</span></button>
+        <button data-cmd="selectmatch">Select to Matching Delimiter <span class="shortcut">Ctrl+Shift+]</span></button>
         <div class="sep"></div>
         <button data-cmd="tabify">Convert Spaces to Tabs</button>
         <button data-cmd="untabify">Convert Tabs to Spaces</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="go">
+      <button type="button">Go</button>
+      <div class="menu-dropdown">
+        <button data-cmd="goto">Go to Line… <span class="shortcut">Ctrl+G</span></button>
+        <button data-cmd="definition">Go to Definition <span class="shortcut">Ctrl+.</span></button>
+        <button data-cmd="jumpmatch">Go to Matching Delimiter <span class="shortcut">Ctrl+]</span></button>
       </div>
     </div>
     <div class="menu" data-menu="view">
@@ -110,15 +116,6 @@
         <button data-cmd="openinbrowser">Open in Browser</button>
       </div>
     </div>
-    <div class="menu" data-menu="go">
-      <button type="button">Go</button>
-      <div class="menu-dropdown">
-        <button data-cmd="goto">Go to Line… <span class="shortcut">Ctrl+G</span></button>
-        <button data-cmd="definition">Go to Definition <span class="shortcut">Ctrl+.</span></button>
-        <button data-cmd="jumpmatch">Go to Matching Bracket <span class="shortcut">Ctrl+]</span></button>
-        <button data-cmd="jumpstring">Go to Matching Quote, |Bar| or Comment <span class="shortcut">Ctrl+[</span></button>
-      </div>
-    </div>
     <div class="menu" data-menu="help">
       <button type="button">Help</button>
       <div class="menu-dropdown">
@@ -127,7 +124,11 @@
     </div>
   </div>
 
+  <!-- the arrows are there only if not all tabs fit: layoutTabs() in app.js -->
   <div id="tabbar">
+    <button type="button" class="tabs-arrow" id="tabs-left" title="Scroll the tabs to the left"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4L6 8l4 4"/></svg></button>
+    <div id="tabstrip"></div>
+    <button type="button" class="tabs-arrow" id="tabs-right" title="Scroll the tabs to the right"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg></button>
     <button id="newtab" type="button" title="New tab (Ctrl+N)">+</button>
   </div>
 
@@ -180,11 +181,11 @@
          items work exactly like those of the menu bar: see MENU_BUILDERS in
          app.js, which fills both. -->
     <div id="st-msg"></div>
-    <button type="button" class="needs-tab" id="st-pos" data-cmd="goto" title="Go to Line (Ctrl+G)">Ln 1, Col 1</button>
-    <div class="menu needs-tab" data-menu="selection">
-      <button type="button" id="st-len" title="Selection">0 characters</button>
+    <div class="menu needs-tab" data-menu="count">
+      <button type="button" id="st-len" title="Size of the text: lines, characters or bytes">0 characters</button>
       <div class="menu-dropdown"></div>
     </div>
+    <button type="button" class="needs-tab" id="st-pos" data-cmd="goto" title="Go to Line (Ctrl+G)">Ln 1, Col 1</button>
     <div class="menu needs-tab" data-menu="indent">
       <button type="button" id="st-indent" title="Indentation: spaces for the Tab key, Auto Indent">Spaces: 2</button>
       <div class="menu-dropdown"></div>

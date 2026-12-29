@@ -85,8 +85,8 @@ static const char *const CHARACTERS[] = {
 /* Sections whose lines are stored as written (comments included) and in order,
  * so that hand-written lines survive rewrites. One that the file does not have
  * is added with its default lines at startup, see config_add_missing_sections();
- * so a new section only needs an entry here. One that is there stays as it is,
- * even if it is empty. */
+ * so a new section only needs an entry here. One without default lines is
+ * optional and not added. One that is there stays as it is, even if it is empty. */
 typedef struct {
     const char *header;
     int blanks;                   /* are blank lines kept? */
@@ -98,8 +98,9 @@ typedef struct {
 } section_t;
 
 #define LINES(list) list, (int)(sizeof list / sizeof list[0])
-enum { SEC_SELECTION, SEC_CHARACTERS, SECTIONS };
-static section_t g_sections[SECTIONS] = {
+enum { SEC_EXTENSIONS, SEC_SELECTION, SEC_CHARACTERS, SECTIONS };
+static section_t g_sections[SECTIONS] = { /* in the order they are written */
+    { "[extensions]", 1, NULL, 0, NULL, 0, 0 }, /* optional: never added */
     { "[selection]", 0, LINES(SELECTION), NULL, 0, 0 },
     { "[characters]", 1, LINES(CHARACTERS), NULL, 0, 0 } /* a blank line starts a new row */
 };
@@ -232,8 +233,8 @@ static void save(void) {
           "# settings in the editor. To change settings by hand, edit the\n"
           "# values below and restart Sked. Unknown keys are preserved when\n"
           "# the editor writes the file; hand-written comments are not —\n"
-          "# except inside [selection] and [characters], which are kept as\n"
-          "# written.\n"
+          "# except inside [extensions], [selection] and [characters], which\n"
+          "# are kept as written.\n"
           "#\n"
           "# [settings] keys (all values are strings):\n"
           "#   theme        file name of a stylesheet in themes/\n"
@@ -258,12 +259,24 @@ static void save(void) {
           "#   previewSync  true | false (preview and text scroll together)\n"
           "#   autoPreview  true | false (open the preview pane with each\n"
           "#                Markdown or HTML document)\n"
+          "#   statusCount  lines | characters | bytes (what the status bar\n"
+          "#                shows of them)\n"
+          "#   newFileType  the language last chosen under New File, which\n"
+          "#                Ctrl+Shift+N uses again: a file name in grammars/\n"
           "#   selectionEmbellishment  true | false (allow the browser's\n"
           "#                selection popups, e.g. Rewrite with Copilot)\n"
           "#   selectionTimeout  seconds a run command may take before it is\n"
           "#                stopped (default 20, 0 = unlimited)\n"
           "#   selectionOutputLimit  max bytes read from a run command's\n"
           "#                ${OUT} file (default 1048576, 0 = unlimited)\n"
+          "#\n"
+          "# [extensions] is optional: which language the files with an\n"
+          "# extension have, if not the usual one, one per line:\n"
+          "#   .<extension> = <file name in grammars/>\n"
+          "# Nothing after the = means Plain Text. A comment may follow.\n"
+          "# Examples:\n"
+          "#   .xyz = javascript.json\n"
+          "#   .abc =\n"
           "#\n"
           "# [selection] configures the Selection menu, one command per line\n"
           "# (this section is preserved verbatim, comments included):\n"
@@ -430,7 +443,7 @@ void config_add_missing_sections(void) {
     int i, k, added = 0;
     for (i = 0; i < SECTIONS; i++) {
         section_t *sec = &g_sections[i];
-        if (sec->present) continue;
+        if (sec->present || !sec->defaults) continue;
         for (k = 0; k < sec->ndefaults; k++)
             if (!list_push(&sec->lines, &sec->n, sec->defaults[k])) break;
         sec->present = added = 1;
@@ -646,6 +659,7 @@ static char *list_json(char **list, int n) {
     return out;
 }
 
+char *config_extensions_json(void) { return list_json(g_sections[SEC_EXTENSIONS].lines, g_sections[SEC_EXTENSIONS].n); }
 char *config_selection_json(void) { return list_json(g_sections[SEC_SELECTION].lines, g_sections[SEC_SELECTION].n); }
 char *config_characters_json(void) { return list_json(g_sections[SEC_CHARACTERS].lines, g_sections[SEC_CHARACTERS].n); }
 char *config_recent_json(void) { return list_json(g_recent, g_nrecent); }

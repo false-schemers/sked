@@ -748,25 +748,27 @@ static void cb_recent_clear(webui_event_t *e) {
 }
 
 static void cb_get_config(webui_event_t *e) {
-    config_reload_sections(); /* hand edits of the last two sections show up live */
+    config_reload_sections(); /* hand edits of all but settings and recent show up live */
     char *settings = config_settings_json();
     char *recent = config_recent_json();
+    char *extensions = config_extensions_json();
     char *selection = config_selection_json();
     char *characters = config_characters_json();
     char *path = json_escape(config_path());
     size_t len = (settings ? strlen(settings) : 2) + (recent ? strlen(recent) : 2) +
+                 (extensions ? strlen(extensions) : 2) +
                  (selection ? strlen(selection) : 2) + (characters ? strlen(characters) : 2) +
                  (path ? strlen(path) : 0) + 100;
     char *json = (char *)malloc(len);
-    if (!settings || !recent || !selection || !characters || !path || !json) {
-        free(settings); free(recent); free(selection); free(characters); free(path); free(json);
+    if (!settings || !recent || !extensions || !selection || !characters || !path || !json) {
+        free(settings); free(recent); free(extensions); free(selection); free(characters); free(path); free(json);
         webui_return_string(e, "{\"ok\":false}");
         return;
     }
-    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"selection\":%s,\"characters\":%s}",
-             path, settings, recent, selection, characters);
+    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"extensions\":%s,\"selection\":%s,\"characters\":%s}",
+             path, settings, recent, extensions, selection, characters);
     webui_return_string(e, json);
-    free(settings); free(recent); free(selection); free(characters); free(path); free(json);
+    free(settings); free(recent); free(extensions); free(selection); free(characters); free(path); free(json);
 }
 
 /* ---------------- unsaved-buffer recovery ----------------

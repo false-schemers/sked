@@ -46,7 +46,9 @@
     findRegexp: false,
     findMarkAll: true,
     previewSync: true,
-    autoPreview: false // see autoPreview()
+    autoPreview: false, // see autoPreview()
+    statusCount: 'characters', // what the status bar counts, see textSizes()
+    newFileType: '' // the language last chosen under New File, by the name of its file
   };
   var INDENT_SIZES = [1, 2, 4, 8]; // what indentSize can be
   var TAB_SIZES = [1, 2, 4, 8];    // likewise tabSize
@@ -128,6 +130,8 @@
       return undefined;
     }
     if (key === 'theme') return String(raw);
+    if (key === 'statusCount') return /^(lines|characters|bytes)$/.test(raw) ? raw : undefined;
+    if (key === 'newFileType') return String(raw);
     if (key === 'editorFont') return String(raw).replace(/["'\\]/g, '').trim() || 'auto';
     return undefined;
   }
@@ -139,6 +143,7 @@
     if (!cfg) return null;
     configFilePath = cfg.path || null;
     if (cfg.settings) {
+      settings.newFileType = ''; // without the line in the file there is none
       for (var k in cfg.settings) {
         var v = coerceSetting(k, cfg.settings[k]);
         if (v !== undefined) settings[k] = v;
@@ -149,7 +154,7 @@
 
   // Write every setting to the backend config file (fire-and-forget).
   function persistBackendSettings() {
-    for (var k in settings) Bridge.setSetting(k, String(settings[k]));
+    for (var k in settings) if (settings[k] !== '') Bridge.setSetting(k, String(settings[k]));
   }
 
   /* ================= encoding ================= */
@@ -353,7 +358,8 @@
 
   async function loadExtensions() {
     var gfiles = await Bridge.listDir('grammars');
-    gfiles = gfiles.filter(function (f) { return /\.json$/i.test(f) && !/^index\.json$/i.test(f); });
+    // (up to version 1.1.8 there was a list of them in index.json)
+    gfiles = gfiles.filter(function (f) { return /\.json$/i.test(f) && !/^index\.json$/i.test(f); }).sort();
     // all at once: one after the other would delay the start
     var loading = gfiles.map(function (f) {
       return fetch(rootUrl('grammars/' + f)).then(function (r) { return r.json(); }).catch(function () { return null; });
@@ -362,6 +368,7 @@
       var f = gfiles[i], json = await loading[i];
       try {
         var g = registry.loadJson(json);
+        g.file = f;
         grammarsById[g.id] = g;
       } catch (e) {
         setMessage('Bad grammar file: ' + f);
@@ -380,7 +387,37 @@
     }
   }
 
+  // [extensions] in the config file: { ext: '.abc', grammar }, the longest first.
+  // The grammar is null if the extension is to have none.
+  var extensionRules = [];
+
+  // Lines like .abc = javascript.json or .abc = (nothing), also with a comment.
+  function applyExtensionConfig(lines) {
+    var rules = {}, bad = [];
+    lines.forEach(function (line) {
+      if (/^\s*([#;]|$)/.test(line)) return;
+      var m = line.match(/^\s*\.?([^\s=]+)\s*=(.*)$/);
+      var name = m && m[2].replace(/(^|\s)#.*$/, '').trim().toLowerCase();
+      var g = name && registry.grammars.filter(function (g) { return g.file.toLowerCase() === name; })[0];
+      if (!m || name && !g) bad.push(line.trim());
+      else rules['.' + m[1].toLowerCase()] = g || null;
+    });
+    extensionRules = Object.keys(rules).map(function (ext) { return { ext: ext, grammar: rules[ext] }; })
+      .sort(function (a, b) { return b.ext.length - a.ext.length; });
+    if (bad.length) tell('Not understood in the section [extensions], or no such file in grammars:\n' + bad.join('\n'));
+  }
+
+  // The extension for new files of a language, one that leads back to it if possible.
+  function extensionOf(g) {
+    var all = g.extensions.map(function (e) { return e.replace(/^\./, ''); });
+    extensionRules.forEach(function (r) { if (r.grammar === g) all.push(r.ext.slice(1)); });
+    return all.filter(function (e) { return grammarForFile('x.' + e) === g; })[0] || all[0] || 'txt';
+  }
+
   function grammarForFile(filename) {
+    var lower = String(filename || '').toLowerCase();
+    var rule = extensionRules.filter(function (r) { return lower.endsWith(r.ext); })[0];
+    if (rule) return rule.grammar;
     for (var i = 0; i < registry.grammars.length; i++) {
       if (registry.grammars[i].matchesExtension(filename)) return registry.grammars[i];
     }
@@ -663,12 +700,85 @@
 
   function tabLabel(tab) { return tab.title + versionMark(tab); }
 
+  /* ---- the strip of tabs: arrows at both ends if they do not all fit ---- */
+
+  var tabInFront = null; // when the tabs were drawn last
+
+  // How far the strip has to scroll for all of the active tab: 0 if it is in view.
+  function tabHidden() {
+    var strip = document.getElementById('tabstrip'), el = strip.querySelector('.tab.active');
+    if (!el) return 0;
+    var box = strip.getBoundingClientRect(), tab = el.getBoundingClientRect();
+    if (tab.left < box.left || tab.width > box.width) return Math.floor(tab.left - box.left);
+    return tab.right > box.right ? Math.ceil(tab.right - box.right) : 0;
+  }
+
+  function showActiveTab() {
+    document.getElementById('tabstrip').scrollLeft += tabHidden();
+  }
+
+  function layoutTabs() {
+    var bar = document.getElementById('tabbar'), strip = document.getElementById('tabstrip');
+    var scrolled = strip.scrollLeft;
+    bar.classList.remove('scrolls'); // do they fit without the arrows?
+    bar.classList.toggle('scrolls', strip.scrollWidth > strip.clientWidth);
+    strip.scrollLeft = scrolled;
+  }
+
+  function markTabEnds() {
+    var strip = document.getElementById('tabstrip');
+    document.getElementById('tabs-left').classList.toggle('end', strip.scrollLeft < 1);
+    document.getElementById('tabs-right').classList.toggle('end', strip.scrollLeft > strip.scrollWidth - strip.clientWidth - 1);
+  }
+
+  // By one tab: the next one that is not completely in view gets there.
+  function scrollTabs(right) {
+    var strip = document.getElementById('tabstrip'), box = strip.getBoundingClientRect();
+    var hidden = Array.from(strip.children, function (el) { return el.getBoundingClientRect(); })
+      .filter(function (r) { return right ? r.right > box.right + 1 : r.left < box.left - 1; });
+    if (!hidden.length) return;
+    strip.scrollLeft += right ? Math.ceil(hidden[0].right - box.right) : Math.floor(hidden[hidden.length - 1].left - box.left);
+    markTabEnds();
+  }
+
+  function initTabStrip() {
+    var bar = document.getElementById('tabbar'), strip = document.getElementById('tabstrip'), timer = null, width = -1;
+    ['tabs-left', 'tabs-right'].forEach(function (id) {
+      var b = document.getElementById(id), right = id === 'tabs-right';
+      var stop = function () { clearTimeout(timer); };
+      b.addEventListener('mousedown', function (e) { e.preventDefault(); }); // the text keeps the keyboard
+      b.addEventListener('pointerdown', function (e) {
+        if (e.button) return;
+        stop();
+        scrollTabs(right);
+        timer = setTimeout(function again() { scrollTabs(right); timer = setTimeout(again, 120); }, 400);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (type) { b.addEventListener(type, stop); });
+      window.addEventListener('blur', stop);
+      b.addEventListener('click', function (e) { if (!e.detail) scrollTabs(right); }); // not by the mouse
+    });
+    strip.addEventListener('scroll', markTabEnds);
+    strip.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); }); // it closes a tab
+    strip.addEventListener('wheel', function (e) {
+      if (e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !bar.classList.contains('scrolls')) return;
+      e.preventDefault();
+      strip.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1);
+    }, { passive: false });
+    // also when the window gets its size after the start
+    new ResizeObserver(function () {
+      if (bar.clientWidth === width) return;
+      width = bar.clientWidth;
+      layoutTabs();
+      showActiveTab();
+      markTabEnds();
+    }).observe(bar);
+  }
+
   function renderTabBar() {
-    var bar = document.getElementById('tabbar');
-    var newBtn = document.getElementById('newtab');
-    // remove existing tab elements (keep the + button)
-    var els = bar.querySelectorAll('.tab');
-    for (var i = 0; i < els.length; i++) els[i].remove();
+    var strip = document.getElementById('tabstrip');
+    var scrolled = strip.scrollLeft, follow = tabInFront !== activeTab || tabHidden() === 0;
+    tabInFront = activeTab;
+    strip.innerHTML = '';
     for (var j = 0; j < tabs.length; j++) {
       (function (tab) {
         var el = document.createElement('div');
@@ -710,9 +820,13 @@
             { label: 'Show in Folder', disabled: !tab.path || !Bridge.isNative(), run: function () { showInFolder(tab); } }
           ]);
         });
-        bar.insertBefore(el, newBtn);
+        strip.appendChild(el);
       })(tabs[j]);
     }
+    layoutTabs();
+    strip.scrollLeft = scrolled;
+    if (follow) showActiveTab(); // unless the user has scrolled it away
+    markTabEnds();
     renderRecoveryBar();
   }
 
@@ -1521,22 +1635,23 @@
            (pos > 0 ? findQuotedExtent(tab, pos - 1) : null);
   }
 
-  // Why selecting it, or jumping to its other end, is impossible; '' if not.
-  function enclosingProblem(m) {
-    return !m ? 'No string, |symbol| or block comment at the caret'
-      : !m.unmatched ? '' : m.begin ? 'Block comment has no end marker' : 'String has no closing quote';
-  }
-
-  // Ctrl+Shift+[: select the whole string literal, |pipe-quoted symbol| or
-  // block comment at/in which the caret sits.
-  function selectString(tab) {
-    var ta = tab.textarea;
-    var pos = ta.selectionStart;
-    var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
-    if (problem) { tell(problem); return; }
-    ta.focus();
-    ta.setSelectionRange(m.a, m.b);
-    updateStatus();
+  // The pair of delimiters at the caret for both commands: { from, to } is all of
+  // it, { target } where jumping goes, or { problem } why there is none. Brackets
+  // beside the caret come first, as they are highlighted, then the string,
+  // |symbol| or block comment around it, then a block without brackets.
+  function delimitersAt(tab, pos) {
+    var m = findMatch(tab, pos), paired = m && !m.unmatched && m.b != null;
+    var q = paired && !m.block ? null : findEnclosing(tab, pos);
+    if (q && !q.unmatched) {
+      var close = q.b - (q.end || 1); // the closing quote, bar or marker
+      return { from: q.a, to: q.b, target: pos >= close ? q.a : close };
+    }
+    if (paired) { // from the opening side to the closing one, and vice versa
+      return { from: Math.min(m.a, m.b), to: Math.max(m.a, m.b) + 1,
+               target: m.block ? (pos === m.b + 1 ? m.a : m.b + 1) : pos <= m.a + (m.head || 1) ? m.b : m.a };
+    }
+    return { problem: m ? 'No matching bracket' : !q ? 'No bracket, string or comment at the caret'
+      : q.begin ? 'Block comment has no end marker' : 'String has no closing quote' };
   }
 
   // Scroll the caret of a tab (or offset pos) into view: setSelectionRange
@@ -1578,75 +1693,31 @@
     }
   }
 
-  // Jump (without selecting) to the bracket paired with the one at the caret.
-  // Pressing Ctrl+] again returns to the exact position the jump started from.
-  function jumpToMatchingBracket(tab) {
-    var ta = tab.textarea;
-    var pos = ta.selectionStart;
-    if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
-      var back = tab.jumpBack;
+  // Ctrl+]: jump (without selecting) to the other delimiter of the pair at the
+  // caret. Pressed again it returns to the exact position the jump started from.
+  function jumpToMatching(tab) {
+    var ta = tab.textarea, pos = ta.selectionStart, back = tab.jumpBack;
+    if (back && pos === ta.selectionEnd && pos === back.to) {
       tab.jumpBack = null;
-      ta.focus();
       ta.setSelectionRange(back.fromStart, back.fromEnd);
-      scrollCaretIntoView(tab);
-      updateStatus();
-      updateBracketMatch(tab);
-      return;
+    } else {
+      var found = delimitersAt(tab, pos);
+      if (found.problem) { tell(found.problem); return; }
+      tab.jumpBack = { fromStart: pos, fromEnd: ta.selectionEnd, to: found.target };
+      ta.setSelectionRange(found.target, found.target);
     }
-    var m = findMatch(tab, pos);
-    if (!m) { tell('No bracket at the caret'); return; }
-    if (m.unmatched || m.b == null) { tell('No matching bracket'); return; }
-    // caret at the opening side jumps to the closing bracket, and vice versa
-    var target = m.block ? (pos === m.b + 1 ? m.a : m.b + 1) : (pos <= m.a + (m.head || 1)) ? m.b : m.a;
-    tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
     ta.focus();
-    ta.setSelectionRange(target, target);
-    scrollCaretIntoView(tab);
-    updateStatus();
-    updateBracketMatch(tab);
-  }
-
-  // Jump (without selecting) to the other quote of the string literal or
-  // |pipe-quoted symbol|, or the other marker of the block comment, at the
-  // caret. Pressing Ctrl+[ again returns to the exact position the jump started
-  // from.
-  function jumpToMatchingQuote(tab) {
-    var ta = tab.textarea;
-    var pos = ta.selectionStart;
-    if (tab.jumpBack && ta.selectionStart === ta.selectionEnd && pos === tab.jumpBack.to) {
-      var back = tab.jumpBack;
-      tab.jumpBack = null;
-      ta.focus();
-      ta.setSelectionRange(back.fromStart, back.fromEnd);
-      scrollCaretIntoView(tab);
-      updateStatus();
-      return;
-    }
-    var m = findEnclosing(tab, pos), problem = enclosingProblem(m);
-    if (problem) { tell(problem); return; }
-    // at the closing delimiter → jump to the opening one; otherwise jump to
-    // the closing delimiter (the paired quote/bar/marker)
-    var close = m.b - (m.end || 1);
-    var target = pos >= close ? m.a : close;
-    tab.jumpBack = { fromStart: ta.selectionStart, fromEnd: ta.selectionEnd, to: target };
-    ta.focus();
-    ta.setSelectionRange(target, target);
     scrollCaretIntoView(tab);
     updateStatus();
   }
 
-  function selectToMatchingBracket(tab) {
-    var ta = tab.textarea;
-    var m = findMatch(tab, ta.selectionStart);
-    if (!m || m.unmatched || m.b == null) {
-      tell('No matching bracket at the caret');
-      return;
-    }
-    var lo = Math.min(m.a, m.b), hi = Math.max(m.a, m.b);
-    ta.focus();
-    ta.setSelectionRange(lo, hi + 1);
+  // Ctrl+Shift+]: select from one delimiter to the other, both included.
+  function selectToMatching(tab) {
+    var found = delimitersAt(tab, tab.textarea.selectionStart);
+    if (found.problem) { tell(found.problem); return; }
+    tab.textarea.focus();
+    tab.textarea.setSelectionRange(found.from, found.to);
     updateStatus();
-    updateBracketMatch(tab);
   }
 
   /* Render [s, e) of a line, splitting at bracket-mark boundaries. */
@@ -2627,6 +2698,21 @@
     document.getElementById('st-theme').title = 'Theme: ' + settings.theme.replace(/\.css$/i, '');
   }
 
+  // How large the text is; the bytes, which take longest, only if asked for.
+  // They are those of the file if it were saved now, in UTF-8 if its encoding
+  // does not have all the characters.
+  function textSizes(tab, only) {
+    var text = tab.textarea.value, out = { lines: lineStarts(text).length, characters: text.length };
+    if (only && only !== 'bytes') return out;
+    var known = tab.byteCount, format = fileFormat(tab);
+    if (!known || known.text !== text || known.format !== format) {
+      known = tab.byteCount = { text: text, format: format,
+        bytes: (encodeText(text, tab.encoding, tab.eol, tab.bom) || encodeText(text, 'UTF-8', tab.eol, false)).length };
+    }
+    out.bytes = known.bytes;
+    return out;
+  }
+
   function updateStatus() {
     var tab = activeTab;
     document.getElementById('statusbar').classList.toggle('no-tab', !tab);
@@ -2643,7 +2729,8 @@
     var ln = lineAt(starts, pos) + 1;
     var col = pos - starts[ln - 1] + 1;
     document.getElementById('st-pos').textContent = 'Ln ' + ln + ', Col ' + col;
-    document.getElementById('st-len').textContent = ta.value.length + ' characters';
+    var count = settings.statusCount, size = textSizes(tab, count)[count];
+    document.getElementById('st-len').textContent = size + ' ' + (size === 1 ? count.slice(0, -1) : count);
     var g = grammarForTab(tab);
     var langName = g ? g.name : 'Plain Text';
     if (tab.hlDisabled) langName += ' (coloring off: large file)';
@@ -2704,34 +2791,52 @@
     if (!kind || kind === 'text') { createTab({}); return; }
     var g = grammarsById[kind];
     if (!g) { createTab({}); return; }
-    var ext = (g.extensions && g.extensions[0]) || 'txt';
-    return createTab({ title: 'untitled-' + (untitledCounter + 1) + '.' + ext,
+    return createTab({ title: 'untitled-' + (untitledCounter + 1) + '.' + extensionOf(g),
                        grammarOverride: g.id });
   }
 
-  /* ---- New File submenu: Text + every supported grammar ---- */
+  // The language last chosen under New File, which Ctrl+Shift+N and Shift+click
+  // on the + button use again; null if there is none. Text is not kept: it has Ctrl+N.
+  function lastNewGrammar() {
+    return registry.grammars.filter(function (g) { return g.file === settings.newFileType; })[0] || null;
+  }
+
+  function cmdNewLast() {
+    var g = lastNewGrammar();
+    cmdNew(g ? g.id : 'text');
+  }
+
+  function chooseNew(kind) {
+    var g = grammarsById[kind];
+    if (g && g.file !== settings.newFileType) {
+      settings.newFileType = g.file;
+      saveSettings();
+    }
+    cmdNew(kind);
+  }
+
+  /* ---- New File submenu, also under the + button: Text + every grammar ---- */
+
+  function newFileItems() {
+    var last = lastNewGrammar();
+    return [{ kind: 'text', label: 'Text', shortcut: 'Ctrl+N' }].concat(registry.grammars.map(function (g) {
+      return { kind: g.id, label: g.name, shortcut: g === last ? 'Ctrl+Shift+N' : '' };
+    }));
+  }
 
   function buildNewMenu() {
     var list = document.getElementById('new-list');
-    if (!list) return;
     list.innerHTML = '';
-    var textBtn = document.createElement('button');
-    textBtn.type = 'button';
-    textBtn.dataset.cmd = 'new:text';
-    textBtn.textContent = 'Text';
-    var sc = document.createElement('span');
-    sc.className = 'shortcut';
-    sc.textContent = 'Ctrl+N';
-    textBtn.appendChild(sc);
-    list.appendChild(textBtn);
-    for (var i = 0; i < registry.grammars.length; i++) {
-      var g = registry.grammars[i];
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.cmd = 'new:' + g.id;
-      b.textContent = g.name;
-      list.appendChild(b);
-    }
+    newFileItems().forEach(function (item) { addSubmenuItem(list, 'new:' + item.kind, item.label, item.shortcut); });
+  }
+
+  function addSubmenuItem(list, cmd, label, shortcut) {
+    var b = list.appendChild(document.createElement('button'));
+    b.type = 'button';
+    b.dataset.cmd = cmd;
+    b.textContent = label;
+    if (shortcut) b.appendChild(Object.assign(document.createElement('span'), { className: 'shortcut', textContent: shortcut }));
+    return b;
   }
 
   // While a file dialog is open the UI is covered by a mostly-transparent
@@ -2825,6 +2930,8 @@
     var paths = await Bridge.recentFiles();
     recentPaths = paths || [];
     list.innerHTML = '';
+    addSubmenuItem(list, 'reopenclosed', 'Reopen Closed Tab', 'Ctrl+Shift+T').disabled = !closedFiles.length;
+    list.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
     if (paths === null || !recentPaths.length) {
       // null = the backend did not answer at all: say so instead of
       // pretending the list is merely empty
@@ -2913,7 +3020,7 @@
     }
     var suggested = tab.title;
     if (!/\.[a-zA-Z0-9]+$/.test(suggested) && grammarForTab(tab)) {
-      suggested += '.' + (grammarForTab(tab).extensions[0] || 'txt');
+      suggested += '.' + extensionOf(grammarForTab(tab));
     }
     var again = false;
     if (!saveAs && tab.path) { // did another program write to the file?
@@ -5072,9 +5179,9 @@
       refreshSelectionCommands().then(function () {
         if (!menu.classList.contains('open')) return;
         buildSelectionMenu(menu);
-        placeStatusMenu(menu);
       });
     },
+    count: buildCountMenu,
     format: buildFormatMenu,
     language: buildLanguageMenu,
     theme: buildThemeMenu,
@@ -5151,7 +5258,9 @@
     window.addEventListener('resize', closeMenus);
     document.getElementById('newtab').addEventListener('contextmenu', function (e) {
       showContextMenu(e, [{ label: 'Reopen Closed Tab', shortcut: 'Ctrl+Shift+T', disabled: !closedFiles.length,
-                            run: reopenClosedTab }]);
+                            run: reopenClosedTab }, null].concat(newFileItems().map(function (item) {
+        return { label: item.label, shortcut: item.shortcut, run: function () { chooseNew(item.kind); } };
+      })));
     });
     bars.forEach(function (bar) {
       bar.addEventListener('click', function (e) {
@@ -5263,18 +5372,13 @@
       if (named) items.push(null, item('definition'));
       return items;
     }
-    var bracket = findMatch(tab, pos);
-    var quote = findEnclosing(tab, pos);
-    bracket = bracket && !bracket.unmatched && bracket.b != null;
-    quote = quote && !quote.unmatched;
+    var paired = !delimitersAt(tab, pos).problem;
     items.push(item('paste'), item('pasteindent'), item('insertchar'), item('datetime'));
     items = items.concat(comments, null, item('selectall', !ta.value));
-    if (bracket) items.push(item('selectmatch'));
-    if (quote) items.push(item('selectstring'));
+    if (paired) items.push(item('selectmatch'));
     items.push(null, item('goto'));
     if (named) items.push(item('definition'));
-    if (bracket) items.push(item('jumpmatch'));
-    if (quote) items.push(item('jumpstring'));
+    if (paired) items.push(item('jumpmatch'));
     return items;
   }
 
@@ -5312,7 +5416,18 @@
     dd.appendChild(b);
   }
 
-  function addIndentItems(dd) {
+  function buildCountMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown'), sizes = activeTab ? textSizes(activeTab) : {};
+    dd.innerHTML = '';
+    ['lines', 'characters', 'bytes'].forEach(function (what) {
+      addRadio(dd, 'count:' + what, what.charAt(0).toUpperCase() + what.slice(1), settings.statusCount === what);
+      dd.lastChild.appendChild(Object.assign(document.createElement('span'), { className: 'shortcut', textContent: sizes[what] }));
+    });
+  }
+
+  function buildIndentMenu(menu) {
+    var dd = menu.querySelector('.menu-dropdown');
+    dd.innerHTML = '';
     INDENT_SIZES.forEach(function (n) {
       addRadio(dd, 'indent:' + n, 'Indent: ' + n + (n === 1 ? ' space' : ' spaces'), settings.indentSize === n);
     });
@@ -5321,22 +5436,12 @@
     dd.lastChild.className = settings.autoIndent ? 'check' : '';
   }
 
-  function buildIndentMenu(menu) {
-    var dd = menu.querySelector('.menu-dropdown');
-    dd.innerHTML = '';
-    addIndentItems(dd);
-  }
-
-  function addTabSizeItems(dd) {
-    TAB_SIZES.forEach(function (n) {
-      addRadio(dd, 'tabsize:' + n, 'Tab Stops: every ' + (n === 1 ? 'column' : n + ' columns'), settings.tabSize === n);
-    });
-  }
-
   function buildTabsMenu(menu) {
     var dd = menu.querySelector('.menu-dropdown');
     dd.innerHTML = '';
-    addTabSizeItems(dd);
+    TAB_SIZES.forEach(function (n) {
+      addRadio(dd, 'tabsize:' + n, 'Tab Stops: every ' + (n === 1 ? 'column' : n + ' columns'), settings.tabSize === n);
+    });
   }
 
   // UTF-16 always gets its BOM: without one the file could not be recognized
@@ -5467,10 +5572,6 @@
     add('wrap', 'Word Wrap', settings.wordWrap ? 'check' : '');
     add('fontbigger', 'Bigger Font', '', 'Ctrl+=');
     add('fontsmaller', 'Smaller Font', '', 'Ctrl+-');
-    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
-    addIndentItems(dd);
-    dd.appendChild(Object.assign(document.createElement('div'), { className: 'sep' }));
-    addTabSizeItems(dd);
   }
 
   /* ================= unsaved-buffer recovery ================= */
@@ -5664,6 +5765,7 @@
     if (front || wasFront) activateTab(front || wasFront); // later on: do not disturb
     if (missing.length) tell('Could not reopen ' + missing.join(', '));
     renderTabBar();
+    showActiveTab(); // the marks of unsaved text have moved it
     updateTitle();
     // This instance is the buffers' owner now: mirror them into its own
     // store immediately, so the chain survives further restarts.
@@ -5672,7 +5774,7 @@
   }
 
   /* ================= Selection menu ================= */
-  /* Fixed group: Select All, Select to Matching Bracket, Select String.
+  /* Fixed group: Select All, Select to Matching Delimiter.
      Below it the CONFIGURED commands from the [selection] section of the
      config file, in ascending command-ID order, enabled only when the
      selection is nonempty. Nothing is hardwired: the default commands
@@ -5887,8 +5989,7 @@
       dd.appendChild(b);
     }
     add('selectall', 'Select All', 'Ctrl+A', hasTab);
-    add('selectmatch', 'Select to Matching Bracket', 'Ctrl+Shift+]', hasTab);
-    add('selectstring', 'Select String, |Symbol| or Comment', 'Ctrl+Shift+[', hasTab);
+    add('selectmatch', 'Select to Matching Delimiter', 'Ctrl+Shift+]', hasTab);
     sep();
     add('tabify', 'Convert Spaces to Tabs', '', hasSel);
     add('untabify', 'Convert Tabs to Spaces', '', hasSel);
@@ -5989,12 +6090,12 @@
   function runCommand(cmd) {
     var tab = activeTab;
     if (tab) noteCaret(tab);
-    if (!tab && ['new', 'open', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
+    if (!tab && ['new', 'open', 'reopenclosed', 'about', 'selembell', 'exit', 'wrap', 'fontbigger', 'fontsmaller',
                  'linenumbers', 'statusbar', 'margin', 'margincolumn',
                  'whitespace', 'nonascii', 'autoindent'].indexOf(cmd) === -1 &&
         cmd.indexOf('theme:') !== 0 && cmd.indexOf('indent:') !== 0 && cmd.indexOf('tabsize:') !== 0 && cmd.indexOf('recent:') !== 0 &&
         cmd.indexOf('new:') !== 0) return;
-    if (cmd.indexOf('new:') === 0) { cmdNew(cmd.slice(4)); return; }
+    if (cmd.indexOf('new:') === 0) { chooseNew(cmd.slice(4)); return; }
     if (cmd.indexOf('sel:') === 0) { runSelectionCommand(parseInt(cmd.slice(4), 10)); return; }
     if (cmd.indexOf('recent:') === 0) {
       var r = cmd.slice(7);
@@ -6030,6 +6131,12 @@
       applySettings();
       return;
     }
+    if (cmd.indexOf('count:') === 0) {
+      settings.statusCount = cmd.slice(6);
+      saveSettings();
+      updateStatus();
+      return;
+    }
     if (cmd.indexOf('indent:') === 0) {
       settings.indentSize = parseInt(cmd.slice(7), 10) || 2;
       saveSettings();
@@ -6044,6 +6151,7 @@
       case 'new': cmdNew(); break;
       case 'exit': cmdExit(); break;
       case 'open': cmdOpen(); break;
+      case 'reopenclosed': reopenClosedTab(); break;
       case 'save': doSave(tab, false); break;
       case 'saveas': doSave(tab, true); break;
       case 'saveall': cmdSaveAll(); break;
@@ -6054,12 +6162,10 @@
       case 'reopenencoding': reopenWithEncoding(tab); break;
       case 'undo': tab.textarea.focus(); undo(tab); break;
       case 'redo': tab.textarea.focus(); redo(tab); break;
-      case 'selectmatch': selectToMatchingBracket(tab); break;
-      case 'selectstring': selectString(tab); break;
+      case 'selectmatch': selectToMatching(tab); break;
       case 'tabify': convertBlanks(tab, true); break;
       case 'untabify': convertBlanks(tab, false); break;
-      case 'jumpmatch': jumpToMatchingBracket(tab); break;
-      case 'jumpstring': jumpToMatchingQuote(tab); break;
+      case 'jumpmatch': jumpToMatching(tab); break;
       case 'cut': tab.textarea.focus(); document.execCommand('cut'); break;
       case 'copy':
         if (copyFromPreview(tab, true)) break;
@@ -6164,7 +6270,7 @@
         if (!e.repeat) runCommand(e.key.toLowerCase() === 't' ? 'whitespace' : 'nonascii');
         return;
       }
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); cmdNew(); }
+      if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); if (e.shiftKey) cmdNewLast(); else cmdNew(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); cmdOpen(); }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, false); }
       else if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (activeTab) doSave(activeTab, true); }
@@ -6215,10 +6321,8 @@
       }
       else if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (activeTab) undo(activeTab); }
       else if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); if (activeTab) redo(activeTab); }
-      else if (mod && e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) selectToMatchingBracket(activeTab); }
-      else if (mod && e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) selectString(activeTab); }
-      else if (mod && !e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) jumpToMatchingBracket(activeTab); }
-      else if (mod && !e.shiftKey && e.code === 'BracketLeft') { e.preventDefault(); if (activeTab) jumpToMatchingQuote(activeTab); }
+      else if (mod && e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) selectToMatching(activeTab); }
+      else if (mod && !e.shiftKey && e.code === 'BracketRight') { e.preventDefault(); if (activeTab) jumpToMatching(activeTab); }
       else if (e.key === 'F3') { e.preventDefault(); findNext(e.shiftKey); }
       else if (e.key === 'F5') { e.preventDefault(); if (activeTab) insertDateTime(activeTab); }
       else if (e.key === 'Escape' && findState.visible) { closeFind(); }
@@ -6349,7 +6453,9 @@
     if (cfg && Array.isArray(cfg.characters)) characters.lines = cfg.characters;
     await loadExtensions();
     applySettings();
+    applyExtensionConfig(cfg && Array.isArray(cfg.extensions) ? cfg.extensions : []);
     initMenus();
+    initTabStrip();
     initKeys();
     initFindBar();
     document.querySelector('#recoverybar button').addEventListener('click', function () {
@@ -6361,7 +6467,7 @@
     initLayoutResync();
     initZoomGesture();
     initUnloadGuard();
-    document.getElementById('newtab').addEventListener('click', function () { cmdNew(); });
+    document.getElementById('newtab').addEventListener('click', function (e) { if (e.shiftKey) cmdNewLast(); else cmdNew(); });
     document.getElementById('welcome').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-cmd]');
       if (b) runCommand(b.dataset.cmd);

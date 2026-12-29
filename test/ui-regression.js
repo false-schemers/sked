@@ -165,8 +165,8 @@
     ok(where() === 'Ln 1, Col 1', 'a colon without a column');
     await goTo('abc');
     ok(where() === 'Ln 1, Col 1' && /Not a line number: abc/.test(q('#st-msg').textContent), 'anything else is refused with a message');
-    ok(qa('#menubar .menu > button').map(b => b.textContent).join() === 'File,Edit,Selection,View,Go,Help' &&
-       qa('.menu[data-menu=go] [data-cmd]').map(b => b.dataset.cmd).join() === 'goto,definition,jumpmatch,jumpstring' &&
+    ok(qa('#menubar .menu > button').map(b => b.textContent).join() === 'File,Edit,Selection,Go,View,Help' &&
+       qa('.menu[data-menu=go] [data-cmd]').map(b => b.dataset.cmd).join() === 'goto,definition,jumpmatch' &&
        !q('.menu[data-menu=edit] [data-cmd=goto]'), 'the Go menu has all of them');
 
     // --- encodings and line endings survive open + save ---
@@ -225,7 +225,8 @@
     await sleep(50);
     ok(titles().join() === 'latin1.txt' && q('.tab.active'), 'otherwise only the chosen tab remains');
     context(q('#newtab'));
-    ok(items().join() === 'Reopen Closed TabCtrl+Shift+T-', 'the + button has a menu too, with nothing to reopen yet');
+    ok(items()[0] === 'Reopen Closed TabCtrl+Shift+T-' && items()[1] === 'TextCtrl+N' && items().indexOf('Python') > 1 && q('#context-menu').children[1].className === 'sep',
+       'the + button has a menu too, with nothing to reopen yet, and with the languages');
     key(q('#context-menu'), 'Escape');
     ta().setSelectionRange(3, 5);
     ctrl('w');
@@ -315,7 +316,8 @@
     await pick('eol', 'eol:CR');
     ok(!dirty(), 'an empty new buffer does not become unsaved');
     type('x');
-    for (const name of ['selection', 'view']) {
+    {
+      const name = 'view';
       const top = q('#menubar .menu[data-menu=' + name + ']');
       top.querySelector('button').click();
       await sleep(100);
@@ -324,23 +326,26 @@
       await sleep(100);
       ok(a && a === labels(bar(name)).join('|') && qa('.menu.open').length === 1, 'the status bar has the ' + name + ' menu');
     }
-    ok(['format', 'language', 'theme'].every(n => bar(n) && !q('#menubar [data-menu=' + n + ']')),
-       'the Format, Language and Theme menus are in the status bar only');
+    ok(['count', 'format', 'language', 'theme'].every(n => bar(n) && !q('#menubar [data-menu=' + n + ']')),
+       'the Size, Format, Language and Theme menus are in the status bar only');
+    bar('format').querySelector('button').click();
+    ok(!/Indent|Tab Stops/.test(labels(bar('format')).join()) && !/Theme|Encoding/.test(labels(bar('format')).join()), 'none repeats what another one has');
     key(ta(), 'Escape');
     ok(!q('.menu.open'), 'Escape closes a menu');
     const themesSeen = [], themeBefore = q('#theme-link').href.replace(/.*\//, '');
-    for (const name of ['nord-dark', 'sked-dark', 'vscode-light', 'sked-light']) {
+    for (const name of ['dracula-dark', 'monokai-dark', 'nord-dark', 'one-dark', 'sked-dark', 'solarized-dark',
+                        'gruvbox-light', 'solarized-light', 'vscode-light', 'sked-light']) {
       const loaded = new Promise(r => q('#theme-link').addEventListener('load', r, { once: true }));
       await pick('theme', 'theme:' + name + '.css');
       await Promise.race([loaded, sleep(3000)]);
-      const paper = w.getComputedStyle(q('.editor-surface.active')).backgroundColor, light = paper === 'rgb(255, 255, 255)';
+      const paper = w.getComputedStyle(q('.editor-surface.active')).backgroundColor, light = paper.match(/\d+/g).every(x => x > 180);
       const printed = q('#print-theme-link').href.replace(/.*\//, '');
       ok(light === /light/.test(name) && d.body.classList.contains('dark') === !light && /light/.test(printed),
          'the theme ' + name + ' colors the text, and is printed in light colors');
       ok(/dark/.test(w.getComputedStyle(ta()).colorScheme) === !light || !d.body.offsetWidth, 'so are its scroll bars (' + name + ')');
       themesSeen.push(paper + w.getComputedStyle(q('#menubar')).backgroundColor);
     }
-    ok(new Set(themesSeen).size === 4, 'each theme has a window of its own');
+    ok(new Set(themesSeen).size === 10 && labels(bar('theme')).length === 10, 'each theme has a window of its own');
     await pick('theme', 'theme:' + themeBefore);
     await pick('indent', 'indent:1');
     type('a\nb');
@@ -458,8 +463,8 @@
     ta().setSelectionRange(0, 1);
     key(ta(), 'Tab');
     ok(ta().value === '  \nabc', 'Tab indents a selected empty first line');
-    await pick('format', 'tabsize:8');
-    ok(q('#st-tabs').textContent === 'Tabs: 8', 'the font menu has them, too');
+    await pick('tabs', 'tabsize:8');
+    ok(q('#st-tabs').textContent === 'Tabs: 8', 'and back to 8');
     await pick('language', 'lang:scheme');
     ok(/Scheme/.test(q('#st-lang').textContent), 'the language indicator sets the language');
     await pick('format', 'fontbigger');
@@ -618,7 +623,7 @@
     };
     await api('config/reset');
     ctrl('n');
-    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Paste and Indent,Insert Character…,Time/Date|Select All-|Go to Line…',
+    ok(!context(ta()) && parts().join('|') === 'Undo-,Redo-,Paste,Paste and Indent,Insert Character…,Insert Time/Date|Select All-|Go to Line…',
        'right-click in an empty text (' + parts().join('|') + ')');
     key(w, 'Escape');
     type('one two');
@@ -648,14 +653,15 @@
     await sleep(150);
     const offered = async p => { ta().setSelectionRange(p, p); context(ta()); const s = parts().join('|'); key(w, 'Escape'); return s; };
     const offers = [await offered(0), await offered(4), await offered(6), await offered(9)];
-    ok(/\|Select All,Select to Matching Bracket\|Go to Line…,Go to Matching Bracket$/.test(offers[0]) && !/Quote/.test(offers[0]), 'beside a bracket it offers the matching one');
-    ok(/\|.*Select String.*\|.*Go to Matching Quote/.test(offers[1]) && /Quote/.test(offers[2]) && !/Bracket/.test(offers[1]), 'inside a string its ends, also over several lines');
-    ok(!/Matching|String/.test(offers[3]), 'elsewhere neither');
+    const paired = /\|Select All,Select to Matching Delimiter\|Go to Line…,(Go to Definition,)?Go to Matching Delimiter$/;
+    ok(paired.test(offers[0]), 'beside a bracket it offers the matching one');
+    ok(paired.test(offers[1]) && paired.test(offers[2]), 'inside a string its ends, also over several lines');
+    ok(!/Matching/.test(offers[3]), 'elsewhere neither');
     ok(q('#st-pos').textContent === 'Ln 2, Col 4', 'the status bar follows the right button (' + q('#st-pos').textContent + ')');
     ta().setSelectionRange(6, 6);
     context(ta());
-    await choose('Select String');
-    ok(ta().value.slice(ta().selectionStart, ta().selectionEnd) === '"a\nb"', 'Select String selects all of it');
+    await choose('Select to Matching');
+    ok(ta().value.slice(ta().selectionStart, ta().selectionEnd) === '"a\nb"', 'Select to Matching Delimiter selects all of a string');
 
     // --- line comments ---
     ctrl('n');
@@ -735,8 +741,8 @@
     await pick('language', 'lang:scheme');
     const misses = [];
     const dbl = () => ta().dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
-    const selCom = () => key(ta(), '{', { ctrlKey: true, shiftKey: true, code: 'BracketLeft' });
-    const jumpCom = () => key(ta(), '[', { ctrlKey: true, code: 'BracketLeft' });
+    const selCom = () => key(ta(), '}', { ctrlKey: true, shiftKey: true, code: 'BracketRight' });
+    const jumpCom = () => key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
     // text with < > around what must get selected, from each of the offsets
     const selects = (run, name, s, offsets, width) => {
       const from = s.indexOf('<'), to = s.indexOf('>') - 1, text = s.replace(/[<>]/g, '');
@@ -781,7 +787,14 @@
       jumpCom();
       return there === to && ta().selectionStart === from;
     };
-    ok(jumps(0, 15) && jumps(15, 0) && jumps(17, 0) && jumps(5, 10) && jumps(10, 5) && jumps(3, 15), 'Ctrl+[ jumps to the other marker and back');
+    ok(jumps(0, 15) && jumps(15, 0) && jumps(17, 0) && jumps(5, 10) && jumps(10, 5) && jumps(3, 15), 'Ctrl+] jumps to the other marker and back');
+    selects(selCom, 'bracket before string', '<("a")>', [0, 1, 4, 5]);
+    selects(selCom, 'string in brackets', '(<"a b">)', [2, 4]);
+    selects(selCom, 'an open bracket', '<"a">)', [3]);
+    selects(selCom, 'the old key', 'a <>"b c"', []);
+    ta().setSelectionRange(5, 5);
+    ok(!misses.length && !key(ta(), '[', { ctrlKey: true, shiftKey: true, code: 'BracketLeft' }).defaultPrevented && ta().selectionEnd === 5,
+       'brackets beside the caret come before strings, and Ctrl+Shift+[ is free ' + misses.join('; '));
     type('(a b)  c');
     ta().setSelectionRange(4, 7);
     dbl();
@@ -801,7 +814,7 @@
     dbl();
     ok(untouched && ta().selectionEnd === 9, 'markers in a line comment or string are none');
     type('#| a |# b');
-    ok(/Select String, .*Go to Matching Quote/.test(await offered(4)) && !/Select String/.test(await offered(9)), 'the right-click menu offers it in a block comment');
+    ok(paired.test(await offered(4)) && !/Matching/.test(await offered(9)), 'the right-click menu offers it in a block comment');
 
     // --- inserting and removing block comments ---
     // < and > show the selection, ^ the caret
@@ -1098,7 +1111,7 @@
     toDef();
     ok(ta().selectionStart === 3 && /No definition of define/.test(popup()), 'moving the caret away starts anew');
     key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
-    ok(/No bracket at the caret/.test(popup()) && popup() === q('#st-msg').textContent, 'other commands with nothing to do tell it the same way');
+    ok(/No bracket, string or comment at the caret/.test(popup()) && popup() === q('#st-msg').textContent, 'other commands with nothing to do tell it the same way');
     toDef();
     key(ta(), 'a');
     const stays = !!popup();
@@ -1108,7 +1121,7 @@
     ok(stays && !popup(), 'typing leaves the popup, the next command removes it');
     key(ta(), ']', { ctrlKey: true, code: 'BracketRight' });
     const shows = !!popup();
-    await sleep(1800);
+    await sleep(2300);
     ok(shows && !popup(), 'it goes away by itself');
     type('(define f 1) f');
     ta().setSelectionRange(14, 14);
@@ -1299,7 +1312,7 @@
     matches('^(a // ) \\\n) \n)', 13);
     matches("^(a 'b\n) c", 6);
     verdict('brackets of C are matched without its characters and strings, which end with the line');
-    const grab = (s, want) => { place(s); key(ta(), '[', { ctrlKey: true, shiftKey: true, code: 'BracketLeft' }); const have = ta().value.slice(ta().selectionStart, ta().selectionEnd); if (have !== want) amiss.push(s + ' -> ' + have); };
+    const grab = (s, want) => { place(s); key(ta(), ']', { ctrlKey: true, shiftKey: true, code: 'BracketRight' }); const have = ta().value.slice(ta().selectionStart, ta().selectionEnd); if (have !== want) amiss.push(s + ' -> ' + have); };
     grab('x = "a\\t^b (c" "d"', '"a\\t^b (c"'.replace('^', ''));
     grab('x = L"a^b"', 'L"ab"');
     grab('x = "a^b\ny = "c"', '');
@@ -1935,16 +1948,17 @@
       key(q('#find-text'), 'Escape');
       await api('characters', JSON.stringify(['# mine', 'h = \u2665', 'nonsense', '', 'j = U+200B (none)']));
       ta().focus();
+      const panelSays = async re => { for (let i = 0; i < 40 && !(panel() && re.test(panel().textContent)); i++) await sleep(50); }; // the config is fetched
       press('v', alt);
-      await sleep(100);
+      await panelSays(/not understood/);
       ok(qa('#characters button').length === 2 && qa('#characters .row').length === 2 && cell('j').textContent === 'noneJ' &&
          /1 line in \[characters\] not understood/.test(panel().textContent), 'the config file is read again: ' + panel().textContent);
       press('h');
       ok(ta().value.includes('\u2665'), 'and its characters are inserted');
       await api('characters', '[]');
       press('v', alt);
-      await sleep(100);
-      ok(/is empty/.test(panel().textContent), 'an empty section says so');
+      await panelSays(/is empty/);
+      ok(panel() && /is empty/.test(panel().textContent), 'an empty section says so');
       key(ta(), 'Escape');
       await api('characters', JSON.stringify(w.Characters.DEFAULTS));
     }
@@ -2567,6 +2581,131 @@
     await click('Discard');
     ok(!barText() && !q('.tab'), 'it goes away by itself when nothing recovered is left');
     await start();
+
+    // --- New File again ---
+    await start();
+    const newKey = () => key(w, 'N', { ctrlKey: true, shiftKey: true });
+    const plusShift = () => q('#newtab').dispatchEvent(new w.MouseEvent('click', { bubbles: true, shiftKey: true }));
+    const languages = async () => { q('.menu[data-menu=file] > button').click(); await sleep(150); const s = qa('#new-list button').map(b => b.textContent); key(w, 'Escape'); return s; };
+    const language = () => q('#st-lang').textContent;
+    newKey();
+    ok(titles().length === 2 && language() === 'Plain Text' && !(await languages()).some(s => /Shift/.test(s)),
+       'before any choice Ctrl+Shift+N is the same as Ctrl+N, and in no menu');
+    ok(!('newFileType' in (await api('config')).settings), 'nor is there a setting');
+    await menu('file', 'new:python');
+    await sleep(200);
+    ok(language() === 'Python' && (await languages()).filter(s => /Shift/.test(s)).join() === 'PythonCtrl+Shift+N' && (await api('config')).settings.newFileType === 'python.json',
+       'the choice is kept, and shown in the submenu');
+    ctrl('n');
+    newKey();
+    const byKey = language();
+    ctrl('n');
+    const byN = language();
+    plusShift();
+    ok(byKey === 'Python' && byN === 'Plain Text' && language() === 'Python' && titles().length === 7, 'Ctrl+Shift+N and Shift+click on + use it again ' + titles().join());
+    context(q('#newtab'));
+    ok(items().includes('PythonCtrl+Shift+N'), 'the menu of the + button shows it, too');
+    await choose('Text');
+    ok(language() === 'Plain Text' && (await languages()).includes('PythonCtrl+Shift+N'), 'Text, which has Ctrl+N, does not replace it');
+    context(q('#newtab'));
+    await choose('Rust');
+    await sleep(200);
+    w = await env.launch();
+    d = w.document;
+    newKey();
+    ok(language() === 'Rust', 'a choice there counts as well, also after a restart');
+    await api('config/reset');
+    w = await env.launch();
+    d = w.document;
+    newKey();
+    ok(language() === 'Plain Text', 'without the line in the config file it is forgotten');
+
+    // --- Reopen Closed Tab in the Open Recent submenu ---
+    const recentItems = async () => { q('.menu[data-menu=file] > button').click(); await sleep(200); return qa('#recent-list > *'); };
+    let recents = await recentItems();
+    ok(recents[0].textContent === 'Reopen Closed TabCtrl+Shift+T' && recents[0].disabled && recents[1].className === 'sep' && recents[2].textContent === '(Empty)', 'Reopen Closed Tab is above the recent files');
+    key(w, 'Escape');
+    await openRecent('test/latin1.txt');
+    ctrl('w');
+    recents = await recentItems();
+    recents[0].click();
+    await sleep(300);
+    ok(titles().includes('latin1.txt'), 'and works there');
+
+    // --- the size of the text ---
+    await start();
+    const sizes = async () => { bar('count').querySelector('button').click(); await sleep(30); const s = labels(bar('count')).join(); key(w, 'Escape'); return s; };
+    ok(q('#statusbar').children[1] === bar('count') && q('#st-len').textContent === '0 characters', 'the size comes first in the status bar');
+    await pick('encoding', 'enc:UTF-8');
+    await pick('eol', 'eol:CRLF');
+    type('\u00E9\nb');
+    ok(await sizes() === 'radio-off:Lines2,radio:Characters3,radio-off:Bytes5', 'its menu has lines, characters and bytes (' + await sizes() + ')');
+    await pick('count', 'count:bytes');
+    ok(q('#st-len').textContent === '5 bytes', 'bytes are those of the file');
+    await pick('eol', 'eol:LF');
+    const lfBytes = q('#st-len').textContent;
+    await pick('encoding', 'enc:UTF-16 LE BOM');
+    ok(lfBytes === '4 bytes' && q('#st-len').textContent === '8 bytes', 'and follow line endings and encoding');
+    await pick('count', 'count:lines');
+    type('x');
+    await sleep(200);
+    ok(q('#st-len').textContent === '1 line' && (await api('config')).settings.statusCount === 'lines', 'the choice is kept in the config file');
+
+    // --- [extensions] in the config file ---
+    await api('extensions', JSON.stringify(['# mine', '.txt = Python.json   # a comment', '.scm =  # none', '.TXT = C.json', '.q = nothing.json']));
+    w = await env.launch();
+    d = w.document;
+    ok(/\[extensions\]/.test(q('#popup').textContent) && /nothing\.json/.test(q('#popup').textContent) && !/mine|scm|txt/i.test(q('#popup').textContent), 'a line in [extensions] that names no grammar is reported');
+    await openRecent('test/latin1.txt');
+    const lastOne = language();
+    await openRecent('test/test.scm');
+    ok(lastOne === 'C' && language() === 'Plain Text', 'extensions have the language set there, or none (' + lastOne + ', ' + language() + ')');
+    await menu('file', 'new:python');
+    const pyName = titles().pop();
+    await menu('file', 'new:scheme');
+    ok(/\.py$/.test(pyName) && /\.ss$/.test(titles().pop()), 'new files get an extension that leads back to their language ' + titles().join());
+    await api('config/reset');
+
+    // --- the strip of tabs ---
+    if (d.body.offsetWidth) {
+      await start();
+      const strip = () => q('#tabstrip'), arrows = () => q('#tabbar').classList.contains('scrolls');
+      const inView = el => { const a = el.getBoundingClientRect(), b = strip().getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; };
+      const arrow = (id, type) => q(id).dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+      const push = id => { arrow(id, 'pointerdown'); arrow(id, 'pointerup'); };
+      ok(!arrows() && !q('#tabs-left').offsetWidth, 'tabs that fit have no arrows');
+      const barHeight = q('#tabbar').offsetHeight;
+      for (let i = 0; i < 40; i++) ctrl('n');
+      const plus = q('#newtab').getBoundingClientRect();
+      ok(arrows() && inView(q('.tab.active')) && q('#tabbar').offsetHeight === barHeight && plus.right <= w.innerWidth && plus.left >= q('#tabs-right').getBoundingClientRect().right,
+         'if they do not fit there are arrows instead of a scroll bar, and the new tab is in view');
+      ok(q('#tabs-right').classList.contains('end') && !q('#tabs-left').classList.contains('end'), 'the arrow at the end is grey');
+      const pos0 = strip().scrollLeft;
+      push('#tabs-left');
+      ok(strip().scrollLeft < pos0 && qa('.tab').filter(inView).length > 1, 'an arrow scrolls');
+      arrow('#tabs-left', 'pointerdown');
+      await sleep(900);
+      arrow('#tabs-left', 'pointerup');
+      const pos1 = strip().scrollLeft;
+      await sleep(300);
+      ok(pos0 - pos1 > 300 && strip().scrollLeft === pos1, 'and goes on while it is held down (' + pos0 + ', ' + pos1 + ')');
+      type('x');
+      ok(!inView(q('.tab.active')) && strip().scrollLeft === pos1 && q('.tab.active .dirty'), 'typing does not scroll the tabs back');
+      key(w, 'Tab', { ctrlKey: true });
+      ok(strip().scrollLeft === 0 && inView(qa('.tab')[0]) && q('#tabs-left').classList.contains('end'), 'the next tab comes into view');
+      const turn = new w.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 });
+      strip().dispatchEvent(turn);
+      ok(turn.defaultPrevented && strip().scrollLeft === 100, 'the wheel scrolls them, too');
+      const many = front => Array.from({ length: 30 }, (_, i) => ({ window: 'v', front: i === front, title: 'document' + i + '.txt', path: null, text: 'text ' + i, encoding: 'UTF-8', eol: 'LF' }));
+      const away = [];
+      for (const front of [0, 14, 29]) {
+        await start(many(front));
+        await sleep(100);
+        if (titles().length !== 30 || q('.tab.active .title').textContent !== 'document' + front + '.txt' || !inView(q('.tab.active'))) away.push(front);
+      }
+      ok(!away.length, 'after a recovery the active tab is in view ' + away.join());
+      await api('recovery', '');
+    }
 
     // --- find ---
     const field = (id, v) => { q(id).value = v; q(id).dispatchEvent(new w.Event('input', { bubbles: true })); };

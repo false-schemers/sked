@@ -129,7 +129,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   themeMenu.querySelector(':scope > button').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
   const themeItems = [...themeMenu.querySelectorAll('.menu-dropdown button')];
-  ok(themeItems.length === 4, 'four themes listed (' + themeItems.map(b => b.textContent).join(', ') + ')');
+  ok(themeItems.length === 10, 'ten themes listed (' + themeItems.map(b => b.textContent).join(', ') + ')');
   themeItems.find(b => /sked-dark/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
   ok(q('#theme-link').href.indexOf('sked-dark.css') !== -1, 'dark theme stylesheet applied');
@@ -259,12 +259,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(ta.selectionStart === 5 && ta.selectionEnd === 10,
      'Ctrl+Shift+] works on the inner pair too');
 
-  // --- Format menu: indent size options present ---
-  const fmtBtn = q('.menu[data-menu=format] > button');
+  // --- Indentation menu: size options present ---
+  const fmtBtn = q('.menu[data-menu=indent] > button');
   fmtBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
-  const indentItems = [...q('.menu[data-menu=format] .menu-dropdown').querySelectorAll('button')].filter(b => /Indent: \d/.test(b.textContent));
-  ok(indentItems.length === 4, 'Format menu offers Indent: 1/2/4/8 (' + indentItems.map(b => b.textContent).join(', ') + ')');
+  const indentItems = [...q('.menu[data-menu=indent] .menu-dropdown').querySelectorAll('button')].filter(b => /Indent: \d/.test(b.textContent));
+  ok(indentItems.length === 4, 'Indentation menu offers Indent: 1/2/4/8 (' + indentItems.map(b => b.textContent).join(', ') + ')');
   // switch to 4 and verify Tab now inserts 4 spaces
   indentItems.find(b => /4/.test(b.textContent)).dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
@@ -388,7 +388,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   schemeBtn3.dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(50);
   ok(q('#st-lang').textContent.indexOf('Scheme') !== -1, 'back in Scheme mode for string tests');
-  ok(!!q('.menu[data-menu=selection] .menu-dropdown [data-cmd=selectstring]'), 'Selection menu has Select String entry');
+  ok(!!q('.menu[data-menu=selection] .menu-dropdown [data-cmd=selectmatch]'), 'Selection menu has Select to Matching Delimiter');
 
   await typeIn('(display "foo bar" x)');
   // (display "foo bar" x): opening " at 9, closing " at 17, literal = 9..18
@@ -409,34 +409,34 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ta.setSelectionRange(18, 19); dbl(); await sleep(20);
   ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'multiline string selected whole from its closing quote');
 
-  // Ctrl+Shift+[ from inside the string
+  // Ctrl+Shift+] from inside the string
   ta.setSelectionRange(16, 16);
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await sleep(30);
-  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'Ctrl+Shift+[ inside a multiline string selects it whole');
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'Ctrl+Shift+] inside a multiline string selects it whole');
 
-  // Ctrl+Shift+[ with caret right after the closing quote (pos-1 probe)
+  // Ctrl+Shift+] with caret right after the closing quote (pos-1 probe)
   ta.setSelectionRange(19, 19);
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await sleep(30);
-  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'Ctrl+Shift+[ right after the closing quote still works');
+  ok(ta.selectionStart === 10 && ta.selectionEnd === 19, 'Ctrl+Shift+] right after the closing quote still works');
 
   // unterminated string: colorizer finds no end → native selection kept
   await typeIn('(display "open');
   ta.setSelectionRange(9, 10); dbl(); await sleep(20);
   ok(ta.selectionStart === 9 && ta.selectionEnd === 10, 'unterminated string: native selection kept');
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await sleep(30);
-  ok(ta.selectionStart === 9 && ta.selectionEnd === 10, 'unterminated string: Ctrl+Shift+[ leaves selection alone');
+  ok(ta.selectionStart === 9 && ta.selectionEnd === 10, 'unterminated string: Ctrl+Shift+] leaves selection alone');
 
   // quote inside a comment: the colorizer sees no string there
   await typeIn('; say "hi"');
   // '; say "hi"' — " chars at 6 and 9
   ta.setSelectionRange(6, 7); dbl(); await sleep(20);
   ok(ta.selectionStart === 6 && ta.selectionEnd === 7, 'quote in a comment: native selection kept');
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await sleep(30);
-  ok(ta.selectionStart === 6 && ta.selectionEnd === 7, 'quote in a comment: Ctrl+Shift+[ leaves selection alone');
+  ok(ta.selectionStart === 6 && ta.selectionEnd === 7, 'quote in a comment: Ctrl+Shift+] leaves selection alone');
 
   // #\\" character literal is not a string delimiter
   await typeIn('(list #\\" x)');
@@ -445,10 +445,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(ta.selectionStart === 6 && ta.selectionEnd === 9,
      'character literal #\\": double-click selects the whole literal (atom), not a string');
   ta.setSelectionRange(8, 8);
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await sleep(30);
   ok(ta.selectionStart === 8 && ta.selectionEnd === 8,
-     'character literal #\\": Ctrl+Shift+[ finds no string and leaves the caret alone');
+     'character literal #\\": Ctrl+Shift+] finds no string and leaves the caret alone');
 
   // --- bracket matching: strings, |pipe symbols| and char literals ---
   await typeIn('(let ([x |a)b|]) y)');
@@ -465,10 +465,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(ta.selectionStart === 9 && ta.selectionEnd === 14,
      'double-click on ) inside a |pipe symbol| selects the whole symbol');
   ta.setSelectionRange(11, 11); // caret inside |a)b|
-  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
   await sleep(30);
   ok(ta.selectionStart === 9 && ta.selectionEnd === 14,
-     'Ctrl+Shift+[ inside a |pipe symbol| selects it whole');
+     'Ctrl+Shift+] inside a |pipe symbol| selects it whole');
 
   await typeIn('(a #\\) b)');
   // (a #\) b): the ) at 5 belongs to the char literal #\) at 3..6
@@ -502,7 +502,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(!/bracket-match/.test(pre.innerHTML),
      'no bracket highlight for ) inside a |pipe symbol|');
 
-  // --- Ctrl+] / Ctrl+[: jump to paired bracket or quote, press again to return ---
+  // --- Ctrl+] / Ctrl+]: jump to paired bracket or quote, press again to return ---
   const key = (code, ch) => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: ch, code: code, ctrlKey: true, shiftKey: false, bubbles: true, cancelable: true }));
   await typeIn('(foo (bar) baz)');
   // caret before the outer ( → Ctrl+] jumps to the matching ) at 14
@@ -536,44 +536,44 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   key('BracketRight', ']'); await sleep(30);
   ok(ta.selectionStart === 0 && ta.selectionEnd === 0, 'Ctrl+] on an unmatched bracket leaves the caret alone');
 
-  // Ctrl+[ jumps between string quotes
+  // Ctrl+] jumps between string quotes
   await typeIn('(display "ab" x)');
   // "ab" → opening " at 9, closing " at 12
   ta.setSelectionRange(9, 9);
-  key('BracketLeft', '['); await sleep(30);
-  ok(ta.selectionStart === 12, 'Ctrl+[ from an opening quote jumps to the closing quote');
-  key('BracketLeft', '['); await sleep(30);
-  ok(ta.selectionStart === 9, 'Ctrl+[ again jumps back');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 12, 'Ctrl+] from an opening quote jumps to the closing quote');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 9, 'Ctrl+] again jumps back');
   ta.setSelectionRange(10, 10); // inside the literal
-  key('BracketLeft', '['); await sleep(30);
-  ok(ta.selectionStart === 12, 'Ctrl+[ from inside a string jumps to the closing quote');
-  key('BracketLeft', '['); await sleep(30);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 12, 'Ctrl+] from inside a string jumps to the closing quote');
+  key('BracketRight', ']'); await sleep(30);
   ok(ta.selectionStart === 10, 'and returns to the exact spot inside');
   // pipe symbols behave the same
   await typeIn('(list |a b| x)');
   // |a b| → opening | at 6, closing | at 10
   ta.setSelectionRange(6, 6);
-  key('BracketLeft', '['); await sleep(30);
-  ok(ta.selectionStart === 10, 'Ctrl+[ works on |pipe symbol| bars too');
-  key('BracketLeft', '['); await sleep(30);
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 10, 'Ctrl+] works on |pipe symbol| bars too');
+  key('BracketRight', ']'); await sleep(30);
   ok(ta.selectionStart === 6, 'and returns');
   // no string at caret: caret stays put
   ta.setSelectionRange(12, 12);
-  key('BracketLeft', '['); await sleep(30);
-  ok(ta.selectionStart === 12, 'Ctrl+[ with no string at the caret leaves it alone');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 12, 'Ctrl+] with no string at the caret leaves it alone');
   // an edit invalidates the jump memory (the origin would be stale):
   // clobber the closing bar in place, keep the caret at the jump target, and
-  // verify Ctrl+[ performs no stale restore (the literal is now unterminated,
+  // verify Ctrl+] performs no stale restore (the literal is now unterminated,
   // so nothing can jump and the caret must stay exactly where it is)
   ta.setSelectionRange(6, 6);
-  key('BracketLeft', '['); await sleep(30);  // jump to the closing bar at 10
+  key('BracketRight', ']'); await sleep(30);  // jump to the closing bar at 10
   ok(ta.selectionStart === 10, 'setup: caret at the closing bar');
   ta.setRangeText('z', 10, 11, 'preserve'); // closing bar → z, same length
   ta.dispatchEvent(new window.InputEvent('input', { bubbles: true, inputType: 'insertText' }));
   await sleep(80);
   ok(ta.selectionStart === 10, 'setup: caret still at the old jump target');
-  key('BracketLeft', '['); await sleep(30);
-  ok(ta.selectionStart === 10, 'after an edit, Ctrl+[ does not restore a stale origin');
+  key('BracketRight', ']'); await sleep(30);
+  ok(ta.selectionStart === 10, 'after an edit, Ctrl+] does not restore a stale origin');
 
   // --- Open Recent submenu (File menu; list provided by the backend) ---
   // seed the backend list directly, as an earlier session would have left it
@@ -588,7 +588,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
   ok(q('#recent-host').classList.contains('open'), 'Open Recent submenu opens on click');
-  const recentItems = [...q('#recent-list').querySelectorAll('button')];
+  const recentItems = [...q('#recent-list').querySelectorAll('button')].slice(1); // after Reopen Closed Tab
   ok(recentItems.length === 4, 'submenu lists 3 files + Clear (' + recentItems.map(b => b.textContent).join(' | ') + ')');
   ok(recentItems[0].textContent === 'no-such-file-xyz.txt' && recentItems[1].textContent === 'README.md' &&
      recentItems[2].textContent === 'test/test.scm', 'most recently used first');
@@ -638,7 +638,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(100);
   q('#recent-btn').dispatchEvent(new window.Event('click', { bubbles: true }));
   await sleep(20);
-  const emptyBtn = q('#recent-list button');
+  const emptyBtn = q('#recent-list .recent-empty');
   ok(!!emptyBtn && emptyBtn.textContent === '(Empty)' && emptyBtn.disabled, 'empty list shows a disabled (Empty) entry');
 
   // --- non-ASCII names through the backend (UTF-8 everywhere) ---
@@ -883,7 +883,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const menuOrder = qa('.menu').map(m => m.dataset.menu);
   ok(menuOrder.indexOf('selection') === menuOrder.indexOf('edit') + 1, 'Selection menu sits immediately right of Edit');
   const editCmds = [...q('.menu[data-menu=edit]').querySelectorAll('.menu-dropdown button')].map(b => b.dataset.cmd);
-  ok(editCmds.indexOf('selectall') === -1 && editCmds.indexOf('selectmatch') === -1 && editCmds.indexOf('selectstring') === -1,
+  ok(editCmds.indexOf('selectall') === -1 && editCmds.indexOf('selectmatch') === -1,
      'Select All / bracket / string selection moved out of the Edit menu');
   // configure the [selection] section through the dev backend
   await window.fetch('/api/selection', { method: 'POST', body: JSON.stringify(
@@ -903,8 +903,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const selItems = () => [...selMenu.querySelectorAll('.menu-dropdown button')];
   await openSelMenu();
   let items = selItems();
-  const labels = items.map(b => b.textContent.replace(/Ctrl\+Shift\+\]|Ctrl\+Shift\+\[|Ctrl\+Alt\+U|Ctrl\+A/g, '').trim());
-  ok(labels.join('|') === 'Select All|Select to Matching Bracket|Select String, |Symbol| or Comment|Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse|Echo Args|Fail|Binary|Big',
+  const labels = items.map(b => b.textContent.replace(/Ctrl\+Shift\+\]|Ctrl\+Alt\+U|Ctrl\+A/g, '').trim());
+  ok(labels.join('|') === 'Select All|Select to Matching Delimiter|Convert Spaces to Tabs|Convert Tabs to Spaces|Convert to lowercase|Convert to UPPERCASE|Sort Lines A→Z|Reverse|Echo Args|Fail|Binary|Big',
      'Selection menu shows fixed group + valid configured commands in ascending id order (' + labels.join('|') + ')');
   ok(!items.some(b => /Broken/.test(b.textContent)), 'a run command without ${IN} is rejected with a warning, not listed');
   ok(items.some(b => /Convert to UPPERCASE/.test(b.textContent) && /Ctrl\+Alt\+U/.test(b.textContent)),
