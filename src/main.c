@@ -51,6 +51,9 @@
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700 /* POSIX 2008 and realpath under -std=c99 */
 #endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE /* webui.h includes sys/sysctl.h, which needs u_int and others that plain POSIX hides */
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -489,7 +492,7 @@ static void file_stamp(const char *path, char out[STAMP_MAX]) {
     if (!path || !*path) return;
     if (stat(path, &st) == 0) {
 #ifdef __APPLE__
-        long ns = (long)st.st_mtimensec;
+        long ns = (long)st.st_mtimespec.tv_nsec;
 #else
         long ns = (long)st.st_mtim.tv_nsec;
 #endif
@@ -692,6 +695,7 @@ static int own_path(char out[PATH_MAX]) {
  * releases kept the MRU list there); "" when it cannot be determined. */
 static void legacy_recent_path(char *buf, size_t size) {
     buf[0] = '\0';
+    (void)size; /* not used on macOS */
 #ifdef _WIN32
     {
         wchar_t wbuf[PATH_MAX];
