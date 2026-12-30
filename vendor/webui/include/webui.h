@@ -419,6 +419,17 @@ WEBUI_EXPORT void webui_set_position(size_t window, unsigned int x, unsigned int
 WEBUI_EXPORT void webui_set_start_offscreen(size_t window);
 
 /**
+ * @brief [Sked patch] Start Chromium-based browsers without these features.
+ * Call before `webui_show()`.
+ *
+ * @param window The window number
+ * @param features Names with commas between them; the text must stay in memory
+ *
+ * @example webui_set_disabled_features(myWindow, "feature1,feature2");
+ */
+WEBUI_EXPORT void webui_set_disabled_features(size_t window, const char* features);
+
+/**
  * @brief Set the web browser profile to use. An empty `name` and `path` means
  * the default user profile. Need to be called before `webui_show()`.
  *

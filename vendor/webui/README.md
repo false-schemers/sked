@@ -1,4 +1,4 @@
-This directory is a source snapshot of WebUI 2.4.2 with one small patch
+This directory is a source snapshot of WebUI 2.4.2 with four small patches
 (git tag "2.4.2", https://github.com/webui-dev/webui), vendored so that
 Sked builds completely offline — no downloads needed.
 
@@ -31,10 +31,14 @@ Patches (already applied to the sources; marked "[Sked patch]" there):
       Open pages as http://127.0.0.1 instead of http://localhost. The server
       listens on the IPv4 address only, but localhost is tried over IPv6 first,
       and Vivaldi then waits 0.3 seconds for every new connection.
+  patches/0004-disabled-features.patch
+      Adds webui_set_disabled_features(): Chromium-based browsers start without
+      the features it names, such as Edge's offers to write the text.
 
 Do not make other edits to these files. To update, replace the snapshot
 wholesale (re-copy from the new tag), then reapply the patches from the repository root:
   git apply vendor/webui/patches/0001-old-windows-notice.patch
   git apply vendor/webui/patches/0002-start-offscreen.patch
   git apply vendor/webui/patches/0003-ipv4-address.patch
+  git apply vendor/webui/patches/0004-disabled-features.patch
 `nmake /f NMAKEFILE test` fails if a patch is missing.

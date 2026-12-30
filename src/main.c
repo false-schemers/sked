@@ -24,6 +24,9 @@
  *   moved_claim()              -> what move_out got, "" (normal start), "null" (gone)
  *   moved_done()               -> "true"/"false": the tab is ours now / not any more
  *   ui_ready(title)            -> ""  (the page is complete: show the window)
+ *   read_clipboard()           -> {"ok":true,"text":"..."}  (text is "" if there is none)
+ *   drag_entered(title)        -> ""  (files are dragged over the page: catch them; Windows)
+ *                                 a drop calls skedDropped(["path",...]) in the page
  *   show_in_folder(path)       -> "ok", "gone" (no such file) or "failed"
  *   open_in_browser(path)      -> the same
  *
@@ -94,6 +97,7 @@
 #define PATH_MAX 4096
 #endif
 
+static size_t g_win = 0; /* the window, as WebUI knows it */
 static int g_argc = 0;
 static char **g_argv = NULL;
 static const char *g_moved = NULL; /* started for a tab of another Sked: its file */
@@ -1646,6 +1650,82 @@ static void cb_ui_ready(webui_event_t *e) {
     webui_return_string(e, "");
 }
 
+/* ---------------- the text in the clipboard ---------------- */
+
+/* For Paste in the menus: a page that reads the clipboard itself makes the
+ * browser ask the user for permission. text may be NULL: it cannot be read. */
+static void return_clipboard(webui_event_t *e, const char *text) {
+    char *esc = text ? json_escape(text) : NULL;
+    char *json = esc ? (char *)malloc(strlen(esc) + 32) : NULL;
+    if (json) sprintf(json, "{\"ok\":true,\"text\":\"%s\"}", esc);
+    webui_return_string(e, json ? json : "{\"ok\":false}");
+    free(json);
+    free(esc);
+}
+
+#ifdef _WIN32
+/* The text in a block of memory, up to max characters or a NUL. To be freed. */
+static char *clipboard_utf8(const wchar_t *wide, size_t max) {
+    size_t n = 0;
+    int size;
+    char *out;
+    while (n < max && wide[n]) n++;
+    if (n > 0x7FFFFFFF / 3) return NULL;
+    size = n ? WideCharToMultiByte(CP_UTF8, 0, wide, (int)n, NULL, 0, NULL, NULL) : 0;
+    out = (char *)malloc((size_t)size + 1);
+    if (!out) return NULL;
+    if (size) WideCharToMultiByte(CP_UTF8, 0, wide, (int)n, out, size, NULL, NULL);
+    out[size] = '\0';
+    return out;
+}
+
+static void cb_read_clipboard(webui_event_t *e) {
+    char *text = NULL;
+    int i, open = 0;
+    for (i = 0; i < 20 && !(open = OpenClipboard(NULL)); i++) Sleep(15); /* another program has it just now */
+    if (open) {
+        HANDLE h = IsClipboardFormatAvailable(CF_UNICODETEXT) ? GetClipboardData(CF_UNICODETEXT) : NULL;
+        const wchar_t *wide = h ? (const wchar_t *)GlobalLock(h) : NULL;
+        if (wide) {
+            text = clipboard_utf8(wide, GlobalSize(h) / sizeof *wide);
+            GlobalUnlock(h);
+        } else if (!h && !IsClipboardFormatAvailable(CF_UNICODETEXT)) text = clipboard_utf8(L"", 0);
+        CloseClipboard();
+    }
+    return_clipboard(e, text);
+    free(text);
+}
+#else
+static void cb_read_clipboard(webui_event_t *e) {
+#ifdef __APPLE__
+    static const char cmd[] = "LC_ALL=en_US.UTF-8 pbpaste -Prefer txt 2>/dev/null";
+#else
+    /* a program that owns the clipboard but does not answer must not block us */
+    static const char cmd[] =
+        "if [ -n \"$WAYLAND_DISPLAY\" ] && command -v wl-paste >/dev/null 2>&1; then timeout 3 wl-paste --no-newline --type text 2>/dev/null;"
+        " elif [ -n \"$DISPLAY\" ] && command -v xclip >/dev/null 2>&1; then timeout 3 xclip -selection clipboard -o -t UTF8_STRING 2>/dev/null;"
+        " elif [ -n \"$DISPLAY\" ] && command -v xsel >/dev/null 2>&1; then timeout 3 xsel --clipboard --output 2>/dev/null;"
+        " else exit 127; fi";
+#endif
+    size_t cap = 65536, used = 0, n;
+    char *text = (char *)malloc(cap);
+    FILE *p = text ? popen(cmd, "r") : NULL;
+    int status = -1, whole = 1;
+    if (p) {
+        while (whole && (n = fread(text + used, 1, cap - used - 1, p)) > 0) {
+            used += n;
+            whole = reserve(&text, &cap, used + 4096);
+        }
+        text[used] = '\0';
+        status = pclose(p);
+    }
+    /* 1: there is no text in it */
+    if (!whole || status < 0 || !WIFEXITED(status) || WEXITSTATUS(status) > 1) return_clipboard(e, NULL);
+    else return_clipboard(e, text);
+    free(text);
+}
+#endif
+
 /* ---------------- native file dialogs ---------------- */
 
 #ifdef _WIN32
@@ -1658,6 +1738,186 @@ static int utf8_to_wide(const char *in, wchar_t *out, int outn) {
 static int wide_to_utf8(const wchar_t *in, char *out, int outn) {
     if (!in) return 0;
     return WideCharToMultiByte(CP_UTF8, 0, in, -1, out, outn, NULL, NULL) > 0;
+}
+
+/* ---- dropped files ----
+ * A browser does not tell a page where dropped files are. So when the page
+ * notices that files are dragged over it, it calls drag_entered(), and a
+ * window of ours, which cannot be seen, covers the browser window. The rest
+ * of the drag goes to it, and the drop brings the paths. If this comes too
+ * late, the page gets the drop itself, without paths. */
+#define WM_COVER (WM_APP + 1)
+#define COVER_CHECK_MS 100
+
+static HWND g_cover = NULL;     /* our window... */
+static HWND g_covered = NULL;   /* ...and the one it is on */
+static wchar_t g_drag_title[512]; /* the title of the page */
+static int g_drag_files = 0;    /* the drag has files with paths */
+static int g_drag_refused = 0;  /* it has none: the page may have it */
+static int g_drag_over = 0;     /* checks in a row without a pressed button */
+
+/* The paths of a drop as a JSON list, or NULL. To be freed. */
+static char *dropped_json(HDROP drop) {
+    UINT i, count = DragQueryFileW(drop, 0xFFFFFFFF, NULL, 0);
+    size_t cap = 1024, used = 1;
+    char *out = (char *)malloc(cap);
+    if (!out) return NULL;
+    out[0] = '[';
+    for (i = 0; i < count; i++) {
+        UINT n = DragQueryFileW(drop, i, NULL, 0) + 1;
+        wchar_t *wide = (wchar_t *)malloc(n * sizeof *wide);
+        char *path = (char *)malloc((size_t)n * 3), *esc = NULL;
+        if (wide && path && DragQueryFileW(drop, i, wide, n) && wide_to_utf8(wide, path, (int)n * 3)) esc = json_escape(path);
+        free(wide);
+        free(path);
+        if (!esc) continue;
+        if (reserve(&out, &cap, used + strlen(esc) + 5))
+            used += (size_t)sprintf(out + used, "%s\"%s\"", used > 1 ? "," : "", esc);
+        free(esc);
+    }
+    out[used++] = ']';
+    out[used] = '\0';
+    return out;
+}
+
+static void cover_hide(void) {
+    KillTimer(g_cover, 1);
+    ShowWindow(g_cover, SW_HIDE);
+}
+
+/* Never a move: the other program would delete its file. */
+static DWORD drop_effect(DWORD allowed) {
+    if (!g_drag_files) return DROPEFFECT_NONE;
+    return allowed & DROPEFFECT_COPY ? DROPEFFECT_COPY : allowed & DROPEFFECT_LINK ? DROPEFFECT_LINK : DROPEFFECT_NONE;
+}
+
+static FORMATETC g_drop_format = { CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+
+static HRESULT STDMETHODCALLTYPE drop_query(IDropTarget *t, REFIID id, void **out) {
+    if (IsEqualIID(id, &IID_IUnknown) || IsEqualIID(id, &IID_IDropTarget)) { *out = t; return S_OK; }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE drop_ref(IDropTarget *t) { (void)t; return 1; } /* it is never freed */
+static HRESULT STDMETHODCALLTYPE drop_enter(IDropTarget *t, IDataObject *data, DWORD keys, POINTL pt, DWORD *effect) {
+    (void)t; (void)keys; (void)pt;
+    g_drag_files = data->lpVtbl->QueryGetData(data, &g_drop_format) == S_OK;
+    *effect = drop_effect(*effect);
+    if (!g_drag_files) { /* the timer goes on until the button is up */
+        g_drag_refused = 1;
+        ShowWindow(g_cover, SW_HIDE);
+    }
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE drop_over(IDropTarget *t, DWORD keys, POINTL pt, DWORD *effect) {
+    (void)t; (void)keys; (void)pt;
+    *effect = drop_effect(*effect);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE drop_leave(IDropTarget *t) {
+    (void)t;
+    if (g_drag_files) cover_hide();
+    g_drag_files = 0;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *t, IDataObject *data, DWORD keys, POINTL pt, DWORD *effect) {
+    STGMEDIUM medium;
+    (void)t; (void)keys; (void)pt;
+    *effect = drop_effect(*effect);
+    if (g_drag_files) cover_hide();
+    if (*effect != DROPEFFECT_NONE && data->lpVtbl->GetData(data, &g_drop_format, &medium) == S_OK) {
+        char *paths = dropped_json((HDROP)medium.hGlobal);
+        char *script = paths ? (char *)malloc(strlen(paths) + 32) : NULL;
+        ReleaseStgMedium(&medium);
+        if (g_covered) SetForegroundWindow(g_covered);
+        if (script) {
+            sprintf(script, "skedDropped(%s)", paths);
+            webui_run(g_win, script);
+        }
+        free(script);
+        free(paths);
+    } else *effect = DROPEFFECT_NONE;
+    g_drag_files = 0;
+    return S_OK;
+}
+static IDropTargetVtbl g_drop_vtbl = { drop_query, drop_ref, drop_ref, drop_enter, drop_over, drop_leave, drop_drop };
+static IDropTarget g_drop_target = { &g_drop_vtbl };
+
+static int mouse_pressed(void) {
+    return ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000) != 0;
+}
+
+/* Cover the window under the mouse, if it is that of the page. */
+static void cover_show(void) {
+    POINT pt;
+    RECT r;
+    HWND hwnd;
+    wchar_t buf[600];
+    if (g_drag_refused || !mouse_pressed() || IsWindowVisible(g_cover) || !GetCursorPos(&pt)) return;
+    hwnd = WindowFromPoint(pt);
+    if (hwnd) hwnd = GetAncestor(hwnd, GA_ROOT);
+    if (!hwnd || !g_drag_title[0] || !GetWindowTextW(hwnd, buf, 600) ||
+        wcsncmp(buf, g_drag_title, wcslen(g_drag_title)) != 0 || !GetWindowRect(hwnd, &r)) return;
+    g_covered = hwnd;
+    g_drag_over = 0;
+    SetWindowPos(g_cover, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetTimer(g_cover, 1, COVER_CHECK_MS, NULL);
+}
+
+static LRESULT CALLBACK cover_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_COVER) { cover_show(); return 0; }
+    if (msg == WM_TIMER) { /* it must not stay in the way if nobody tells that the drag is over */
+        POINT pt;
+        RECT r;
+        g_drag_over = mouse_pressed() ? 0 : g_drag_over + 1; /* twice: the drop comes a moment after the button */
+        if (g_drag_over > 1) {
+            g_drag_refused = 0;
+            cover_hide();
+        } else if (!g_drag_refused && GetCursorPos(&pt) && GetWindowRect(hwnd, &r) && !PtInRect(&r, pt)) cover_hide();
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static int cover_create(void) {
+    WNDCLASSW wc;
+    HWND hwnd;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = cover_proc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpszClassName = L"SkedDropCover";
+    if (!RegisterClassW(&wc) || FAILED(OleInitialize(NULL))) return 0;
+    hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                           wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, NULL, NULL, wc.hInstance, NULL);
+    if (!hwnd) return 0;
+    /* 1 of 255: nobody sees it, but the mouse finds it */
+    if (!SetLayeredWindowAttributes(hwnd, 0, 1, LWA_ALPHA) || RegisterDragDrop(hwnd, &g_drop_target) != S_OK) {
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    g_cover = hwnd;
+    return 1;
+}
+
+static DWORD WINAPI cover_thread(LPVOID arg) {
+    MSG msg;
+    (void)arg;
+    if (!cover_create()) return 0; /* the page gets all drops then */
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) DispatchMessageW(&msg);
+    return 0;
+}
+
+static void drop_init(void) {
+    HANDLE thread = CreateThread(NULL, 0, cover_thread, NULL, 0, NULL);
+    if (thread) CloseHandle(thread);
+}
+
+static void cb_drag_entered(webui_event_t *e) {
+    if (g_cover && !IsWindowVisible(g_cover)) {
+        if (!utf8_to_wide(webui_get_string_at(e, 0), g_drag_title, 512)) g_drag_title[0] = 0;
+        PostMessageW(g_cover, WM_COVER, 0, 0);
+    }
+    webui_return_string(e, "");
 }
 
 static void cb_open_dialog(webui_event_t *e) {
@@ -2183,7 +2443,7 @@ int main(int argc, char **argv) {
 
     moved_args();
     if (!enter_own_folder()) fprintf(stderr, "sked: cannot enter the folder of the program\n");
-    win = webui_new_window();
+    win = g_win = webui_new_window();
     webui_set_size(win, 900, 650);
     /* (webui_set_minimum_size exists only in WebUI >= 2.5; skipped so this
        builds against the stable 2.4.2 release) */
@@ -2235,13 +2495,27 @@ int main(int argc, char **argv) {
     webui_bind(win, "moved_done", cb_moved_done);
     webui_bind(win, "ui_ready", cb_ui_ready);
     webui_bind(win, "show_in_folder", cb_show_in_folder);
+    webui_bind(win, "read_clipboard", cb_read_clipboard);
+#ifdef _WIN32
+    webui_bind(win, "drag_entered", cb_drag_entered);
+#endif
     webui_bind(win, "open_in_browser", cb_open_in_browser);
 
     /* Served from the current directory, which is that of the program now:
        the UI page is ui/index.html; grammars/ and themes/ (the extension
        mechanism) are one level up, reachable via relative URLs. */
+    /* Edge offers to write or rewrite text with a dot at the caret and a popup
+       when the mouse is there. The page asks it not to (writingsuggestions),
+       but it does not always listen. Browsers skip names they do not know. */
+    {
+        const char *popups = config_get("selectionEmbellishment");
+        if (!popups || strcmp(popups, "true") != 0)
+            webui_set_disabled_features(win, "msEdgeComposeInlineStartWriting,msEdgeComposeInlineNewUX,"
+                                             "msEdgeComposeInlineRewriteMouseSelectionEntry");
+    }
 #ifdef _WIN32
     window_icon_init(win);
+    drop_init();
 #endif
     webui_show(win, "ui/index.html");
     webui_wait();

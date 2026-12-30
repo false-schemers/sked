@@ -105,6 +105,11 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] Languages of file extensions can be changed in the config file (`[extensions]`)
 - [x] Grammars and themes are found by looking into their folders, without lists to keep up to date
 - [x] Six more themes: Dracula, Monokai, One Dark, Solarized (dark and light), Gruvbox (light)
+- [x] Dropped files are saved to their place: Windows tells Sked their paths, and elsewhere browsers
+  based on Chromium let it write to them
+- [x] Paste in the menus: the browser does not ask for permission any more
+- [x] While a menu of the menu bar is open, moving the mouse along the bar opens the others
+- [x] Edge's offer to write the text, at the caret, is off along with its popups on selections
 
 ## Set aside
 

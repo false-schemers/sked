@@ -611,6 +611,7 @@
     on('keydown', function (e) { if (!/^(Control|Shift|Alt|Meta)$/.test(e.key)) page.settled = true; });
     on('contextmenu', host.menu);
     on('dragover', function (e) { e.preventDefault(); });
+    on('dragenter', host.dragenter);
     on('drop', host.drop);
     on('scroll', function () {
       var win = frame.contentWindow;

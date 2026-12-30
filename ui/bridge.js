@@ -5,7 +5,7 @@
  *  1. WebUI  (window.webui present): native C bindings in main.c
  *       read_file / write_file / list_dir / open_dialog / save_dialog / startup_files
  *       recent_files / recent_touch / recent_remove / recent_clear
- *       get_config / set_setting / ui_ready
+ *       get_config / set_setting / ui_ready / drag_entered / read_clipboard
  *  2. Dev server (/api/list responds): server.js, a dependency-free Node
  *     static server that mimics the bridge for browser development.
  *  3. Plain static hosting: the server's lists of grammars/ and themes/
@@ -157,10 +157,7 @@
     if (window.showOpenFilePicker) {
       try {
         var handles = await window.showOpenFilePicker({ multiple: false });
-        var handle = handles[0];
-        var file = await handle.getFile();
-        var buf = await file.arrayBuffer();
-        return { name: file.name, path: null, bytes: new Uint8Array(buf), handle: handle };
+        return await readHandle(handles[0]);
       } catch (e) { return null; } // user cancelled
     }
     return new Promise(function (resolve) {
@@ -179,8 +176,30 @@
 
   /* ---------- save ---------- */
 
+  // Files opened by the browser have no path but a handle, to read them again
+  // and to write them; before the first time the browser asks the user.
+  function handleStamp(file) { return file.size + '-' + file.lastModified; }
+
+  async function readHandle(handle) {
+    var file = await handle.getFile();
+    return { name: file.name, path: null, bytes: new Uint8Array(await file.arrayBuffer()), handle: handle, stamp: handleStamp(file) };
+  }
+
+  async function writeHandle(handle, bytes) {
+    var w = await handle.createWritable();
+    await w.write(bytes);
+    await w.close();
+    var stamp = null;
+    try { stamp = handleStamp(await handle.getFile()); } catch (e) { /* it is written */ }
+    return { path: null, name: handle.name, handle: handle, stamp: stamp };
+  }
+
   // Returns { path (nullable), name } or null if cancelled.
   async function saveFile(suggestedName, bytes, existingPath, existingHandle) {
+    if (existingHandle && !existingPath) {
+      try { return await writeHandle(existingHandle, bytes); }
+      catch (e) { /* not allowed, for one: ask for a name */ }
+    }
     if (mode === 'webui') {
       try {
         var path = existingPath;
@@ -201,21 +220,10 @@
     }
     // Browser: File System Access API when available (real "Save"),
     // else fall back to a download (Notepad-style "Save As" always downloads).
-    if (existingHandle) {
-      try {
-        var w = await existingHandle.createWritable();
-        await w.write(bytes);
-        await w.close();
-        return { path: null, name: existingHandle.name, handle: existingHandle };
-      } catch (e) { /* fall through to save-as */ }
-    }
     if (window.showSaveFilePicker) {
       try {
         var handle = await window.showSaveFilePicker({ suggestedName: suggestedName || 'untitled.txt' });
-        var w2 = await handle.createWritable();
-        await w2.write(bytes);
-        await w2.close();
-        return { path: null, name: handle.name, handle: handle };
+        return await writeHandle(handle, bytes);
       } catch (e) { return null; }
     }
     // Download fallback
@@ -365,6 +373,14 @@
     try { await callNative('ui_ready', document.title); } catch (e) { /* it shows the window by itself */ }
   }
 
+  // Files are being dragged over the page: on Windows the native app catches
+  // them and calls skedDropped() with their paths. Otherwise nothing happens,
+  // and the page gets the drop.
+  async function dragEntered() {
+    if (mode !== 'webui') return;
+    try { await callNative('drag_entered', document.title); } catch (e) {}
+  }
+
   async function startupFiles() {
     if (mode !== 'webui') return [];
     try {
@@ -473,6 +489,10 @@
 
   // Open a file by its stored path (Open Recent). Returns
   // { name, path, bytes } or null when the file cannot be read.
+  async function openByHandle(handle) {
+    try { return await readHandle(handle); } catch (e) { return null; }
+  }
+
   async function openByPath(path) {
     try {
       var obj = null;
@@ -490,7 +510,11 @@
 
   // Tells whether a file changed since it was read or written: its stamp is
   // another one then. '' = there is no such file, null = cannot be found out.
-  async function fileStamp(path) {
+  async function fileStamp(path, handle) {
+    if (!path) {
+      try { return handleStamp(await handle.getFile()); }
+      catch (e) { return e && e.name === 'NotFoundError' ? '' : null; }
+    }
     try {
       var stamp = null;
       if (mode === 'webui') {
@@ -533,6 +557,16 @@
     try { return await callNative('show_in_folder', path) || 'failed'; } catch (e) { return 'failed'; }
   }
 
+  // The text in the clipboard, '' if there is none; or null if the backend
+  // cannot tell. (The browser can, but asks the user for permission.)
+  async function readClipboard() {
+    if (mode !== 'webui') return null;
+    try {
+      var res = JSON.parse(await callNative('read_clipboard'));
+      return res.ok ? res.text.replace(/\r\n?/g, '\n') : null;
+    } catch (e) { return null; }
+  }
+
   // The default browser shows a file. Resolves like showInFolder().
   async function openInBrowser(path) {
     if (mode !== 'webui') return 'failed';
@@ -549,8 +583,10 @@
     fileStamp: fileStamp,
     showInFolder: showInFolder,
     openInBrowser: openInBrowser,
+    readClipboard: readClipboard,
     startupFiles: startupFiles,
     uiReady: uiReady,
+    dragEntered: dragEntered,
     recentFiles: recentFiles,
     recentTouch: recentTouch,
     recentRemove: recentRemove,
@@ -564,6 +600,7 @@
     movedDone: movedDone,
     runFilter: runFilter,
     openByPath: openByPath,
+    openByHandle: openByHandle,
     baseName: baseName,
     b64ToBytes: b64ToBytes,
     bytesToB64: bytesToB64

@@ -30,7 +30,15 @@ void webui_clean(void) {}
 void webui_set_timeout(size_t s) { (void)s; }
 void webui_set_size(size_t w, unsigned int a, unsigned int b) { (void)w; (void)a; (void)b; }
 void webui_set_start_offscreen(size_t w) { (void)w; }
+void webui_set_disabled_features(size_t w, const char *f) { (void)w; (void)f; }
 bool webui_set_port(size_t w, size_t p) { (void)w; (void)p; return true; }
+static char *g_script = NULL; /* what the page was told to run */
+void webui_run(size_t w, const char *s) {
+    (void)w;
+    free(g_script);
+    g_script = (char *)malloc(strlen(s) + 1);
+    if (g_script) strcpy(g_script, s);
+}
 const char *webui_get_string_at(webui_event_t *e, size_t i) { (void)e; return i < 4 ? g_args[i] : NULL; }
 void webui_return_string(webui_event_t *e, const char *s) {
     (void)e;
@@ -317,6 +325,49 @@ int main(int argc, char **argv) {
         ok(strcmp(call(cb_file_stamp, "", NULL, NULL, NULL), "?") == 0, "without a path nothing is claimed");
     }
 
+    /* --- the clipboard (never the real one) --- */
+#ifdef _WIN32
+    {
+        static const wchar_t text[] = L"a \"b\"\r\n\t\x00E9\x4E2D";
+        webui_event_t e;
+        char *t = clipboard_utf8(text, sizeof text / sizeof *text), *cut = clipboard_utf8(text, 3), *none = clipboard_utf8(L"", 0);
+        memset(&e, 0, sizeof e);
+        ok(t && strcmp(t, "a \"b\"\r\n\t\xC3\xA9\xE4\xB8\xAD") == 0, "the text in the clipboard becomes UTF-8");
+        ok(cut && strcmp(cut, "a \"") == 0 && none && !*none, "it ends where its memory ends, and can be empty");
+        return_clipboard(&e, t);
+        ok(g_reply && strncmp(g_reply, "{\"ok\":true,\"text\":\"a \\\"b\\\"", 26) == 0, "the page gets it as JSON");
+        return_clipboard(&e, NULL);
+        ok(g_reply && strcmp(g_reply, "{\"ok\":false}") == 0, "or learns that it cannot be read");
+        free(t); free(cut); free(none);
+    }
+#else
+    {
+        /* programs of our own answer instead of the real ones */
+        char path[PATH_MAX * 2], *old = getenv("PATH") ? strdup(getenv("PATH")) : NULL;
+        char *display = getenv("DISPLAY") ? strdup(getenv("DISPLAY")) : NULL;
+        char *wayland = getenv("WAYLAND_DISPLAY") ? strdup(getenv("WAYLAND_DISPLAY")) : NULL;
+        const char *names[] = { "xclip", "pbpaste" };
+        int i;
+        snprintf(path, sizeof path, "%s:%s", g_dir, old ? old : "");
+        setenv("PATH", path, 1);
+        setenv("DISPLAY", ":test", 1);
+        unsetenv("WAYLAND_DISPLAY");
+        for (i = 0; i < 2; i++) { put(in_dir(names[i]), "#!/bin/sh\nprintf 'a \"b\"\\n\\303\\251\\n'\n"); chmod(in_dir(names[i]), 0700); }
+        ok(strcmp(call(cb_read_clipboard, NULL, NULL, NULL, NULL), "{\"ok\":true,\"text\":\"a \\\"b\\\"\\n\xC3\xA9\\n\"}") == 0, "the text in the clipboard is read, with its last line end");
+        for (i = 0; i < 2; i++) { put(in_dir(names[i]), "#!/bin/sh\nhead -c 300000 /dev/zero | tr '\\0' x\n"); chmod(in_dir(names[i]), 0700); }
+        ok(strlen(call(cb_read_clipboard, NULL, NULL, NULL, NULL)) > 300000, "also a long one");
+        for (i = 0; i < 2; i++) { put(in_dir(names[i]), "#!/bin/sh\nexit 1\n"); chmod(in_dir(names[i]), 0700); }
+        ok(strcmp(call(cb_read_clipboard, NULL, NULL, NULL, NULL), "{\"ok\":true,\"text\":\"\"}") == 0, "it can be empty");
+        for (i = 0; i < 2; i++) { put(in_dir(names[i]), "#!/bin/sh\nexit 127\n"); chmod(in_dir(names[i]), 0700); }
+        ok(strcmp(call(cb_read_clipboard, NULL, NULL, NULL, NULL), "{\"ok\":false}") == 0, "and it tells if it cannot be read");
+        for (i = 0; i < 2; i++) remove_utf8(in_dir(names[i]));
+        if (old) setenv("PATH", old, 1);
+        if (display) setenv("DISPLAY", display, 1); else unsetenv("DISPLAY");
+        if (wayland) setenv("WAYLAND_DISPLAY", wayland, 1);
+        free(old); free(display); free(wayland);
+    }
+#endif
+
     /* --- show in folder (without opening one on Windows) --- */
     ok(strcmp(call(cb_show_in_folder, in_dir("nowhere.txt"), NULL, NULL, NULL), "gone") == 0, "a missing file is not shown in its folder");
     ok(strcmp(call(cb_show_in_folder, "", NULL, NULL, NULL), "failed") == 0, "nor nothing at all");
@@ -341,6 +392,54 @@ int main(int argc, char **argv) {
         if (item) ILFree(item);
         ok(!folder_item(in_dir("nowhere.txt")), "but not a missing one");
         if (com) CoUninitialize();
+    }
+    /* --- dropped files: the drop target is called as Windows does it; no window is shown --- */
+    {
+        LPITEMIDLIST folder = folder_item(g_dir), one = folder_item(in_dir("a, b.txt")), two;
+        LPCITEMIDLIST both[2];
+        IDataObject *data = NULL;
+        POINTL pt = { 0, 0 };
+        DWORD effect;
+        char *esc = json_escape(g_dir), want[PATH_MAX];
+        IDropTarget *t = &g_drop_target;
+        put(in_dir("\xC3\xA9\xE4\xB8\xAD.txt"), "two");
+        two = folder_item(in_dir("\xC3\xA9\xE4\xB8\xAD.txt"));
+        ok(cover_create() && !IsWindowVisible(g_cover), "the window that catches drops is there, but hidden");
+        both[0] = one ? ILFindLastID(one) : NULL;
+        both[1] = two ? ILFindLastID(two) : NULL;
+        if (folder && one && two && esc && SUCCEEDED(SHCreateDataObject(folder, 2, both, NULL, &IID_IDataObject, (void **)&data))) {
+            effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+            t->lpVtbl->DragEnter(t, data, MK_LBUTTON, pt, &effect);
+            ok(effect == DROPEFFECT_COPY, "dropped files are copied, never moved");
+            effect = DROPEFFECT_MOVE;
+            t->lpVtbl->DragOver(t, MK_LBUTTON, pt, &effect);
+            ok(effect == DROPEFFECT_NONE, "not even if nothing else is allowed");
+            effect = DROPEFFECT_COPY;
+            t->lpVtbl->Drop(t, data, 0, pt, &effect);
+            {
+                const char *at = g_script ? strstr(g_script, "a, b.txt\",\"") : NULL;
+                const char *next = at ? strstr(at, "\xC3\xA9\xE4\xB8\xAD.txt\"])") : NULL;
+                snprintf(want, sizeof want, "skedDropped([\"");
+                ok(next && strncmp(g_script, want, strlen(want)) == 0 && strstr(g_script, ":\\\\"), "the page gets their full paths");
+                if (!next) printf("      %s\n", g_script ? g_script : "(nothing)");
+            }
+            data->lpVtbl->Release(data);
+        } else ok(0, "two files are dragged");
+        call(cb_drag_entered, "no such window", NULL, NULL, NULL);
+        {
+            MSG msg;
+            while (PeekMessageW(&msg, g_cover, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        }
+        ok(!IsWindowVisible(g_cover), "without a drag nothing is covered");
+        remove_utf8(in_dir("\xC3\xA9\xE4\xB8\xAD.txt"));
+        free(esc);
+        if (folder) ILFree(folder);
+        if (one) ILFree(one);
+        if (two) ILFree(two);
+        RevokeDragDrop(g_cover);
+        DestroyWindow(g_cover);
+        g_cover = NULL;
+        OleUninitialize();
     }
 #elif !defined(__APPLE__)
     {

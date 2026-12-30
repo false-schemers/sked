@@ -2524,6 +2524,7 @@
     applyFontSize();
     document.documentElement.style.setProperty('--tab-size', settings.tabSize);
     document.getElementById('statusbar').style.display = settings.statusBar ? '' : 'none';
+    document.documentElement.setAttribute('writingsuggestions', String(settings.selectionEmbellishment)); // for all other fields
     var finps = document.querySelectorAll('#findbar input');
     for (var j = 0; j < finps.length; j++) {
       if (settings.selectionEmbellishment) finps[j].removeAttribute('writingsuggestions');
@@ -3023,14 +3024,14 @@
       suggested += '.' + extensionOf(grammarForTab(tab));
     }
     var again = false;
-    if (!saveAs && tab.path) { // did another program write to the file?
+    if (!saveAs && (tab.path || tab.handle)) { // did another program write to the file?
       var change = await diskChange(tab);
       if (change && (modalOpen() || tabs.indexOf(tab) === -1)) return false;
       if (change && change.dec) {
         if (tab !== activeTab) activateTab(tab);
         var way = await skedDialog({
           title: 'File Changed',
-          message: '"' + tabLabel(tab) + '" was changed on disk by another program.\n\n' + tab.path +
+          message: '"' + tabLabel(tab) + '" was changed on disk by another program.\n\n' + (tab.path || tab.title) +
                    '\n\nSaving would replace those changes. Reload shows them, and Undo then brings your text back.',
           buttons: [{ label: 'Cancel', value: null, primary: true }, { label: 'Reload', value: 'reload' },
                     { label: 'Save As…', value: 'as' }, { label: 'Replace', value: 'replace' }]
@@ -3119,13 +3120,13 @@
   // about, otherwise { tab, was, stamp, dec }, dec being the decoded new
   // content, or null if the file is gone.
   async function diskChange(tab) {
-    if (!tab.path) return null;
+    if (!tab.path && !tab.handle) return null;
     var was = tab.stamp;
-    var stamp = await Bridge.fileStamp(tab.path);
+    var stamp = await Bridge.fileStamp(tab.path, tab.handle);
     if (stamp === null || stamp === was || tab.stamp !== was) return null;
     if (was === null) { tab.stamp = stamp; return null; } // nothing to compare with
     if (stamp === '') return { tab: tab, was: was, stamp: stamp, dec: null };
-    var f = await Bridge.openByPath(tab.path);
+    var f = await readTabFile(tab);
     if (!f || tab.stamp !== was) return null; // unreadable just now: next time
     var dec = decodeAgain(f.bytes, tab.savedFormat);
     if (dec.text === tab.savedText && fileFormat(dec) === tab.savedFormat) {
@@ -3158,7 +3159,7 @@
       var c = changes[0];
       var one = await skedDialog({
         title: c.dec ? 'File Changed' : 'File Missing',
-        message: '"' + tabLabel(c.tab) + '" was ' + note(c) + '.\n\n' + c.tab.path,
+        message: '"' + tabLabel(c.tab) + '" was ' + note(c) + '.\n\n' + (c.tab.path || c.tab.title),
         buttons: [{ label: 'Keep Mine', value: [false], primary: !suggested(c) },
                   { label: follow(c), value: [true], primary: suggested(c) }]
       });
@@ -3170,7 +3171,7 @@
     var boxes = changes.map(function (c, i) {
       var row = list.appendChild(document.createElement('div'));
       var text = row.appendChild(document.createElement('div'));
-      text.title = c.tab.path;
+      text.title = c.tab.path || c.tab.title;
       text.appendChild(document.createElement('b')).textContent = tabLabel(c.tab);
       text.appendChild(document.createElement('small')).textContent = note(c);
       return [follow(c), 'Keep mine'].map(function (label, k) {
@@ -3422,6 +3423,7 @@
         } else handOver(e, KeyboardEvent, { modifierAltGraph: e.getModifierState('AltGraph') });
       },
       wheel: function (e) { if (e.ctrlKey) handOver(e, WheelEvent, place(e)); },
+      dragenter: filesDraggedIn,
       drop: function (e) { handOver(e, DragEvent, { dataTransfer: e.dataTransfer }); },
       pressed: function () { closeMenus(); document.getElementById('popup').hidden = true; },
       menu: function (e) {
@@ -3684,7 +3686,7 @@
   async function readTabFile(tab) {
     try {
       if (tab.path) return await Bridge.openByPath(tab.path);
-      return { bytes: new Uint8Array(await (await tab.handle.getFile()).arrayBuffer()), stamp: null };
+      return await Bridge.openByHandle(tab.handle);
     } catch (e) { return null; }
   }
 
@@ -4692,21 +4694,25 @@
   }
 
   // Paste and Paste and Indent from the menus
-  function pasteCommand(tab, indented) {
+  async function pasteCommand(tab, indented) {
     var ta = tab.textarea;
     var byBrowser = function () {
       indentPasteUntil = indented ? Date.now() + 1000 : 0;
       if (!document.execCommand('paste')) tell('Could not read the clipboard. ' + (indented ? 'Ctrl+Shift+V' : 'Ctrl+V') + ' works without permission.');
       indentPasteUntil = 0;
     };
-    ta.focus();
-    if (!navigator.clipboard || !navigator.clipboard.readText) { byBrowser(); return; }
-    navigator.clipboard.readText().then(function (t) {
+    var paste = function (t) {
       if (!t) { tell('No text to paste'); return; }
       if (indented) { pasteIndented(tab, t); return; }
       ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
       onTabInput(tab);
-    }, byBrowser);
+    };
+    ta.focus();
+    var text = await Bridge.readClipboard();
+    if (text !== null) { paste(text); return; }
+    // the browser asks for permission here
+    if (!navigator.clipboard || !navigator.clipboard.readText) { byBrowser(); return; }
+    navigator.clipboard.readText().then(paste, byBrowser);
   }
 
   // The mouse button goes down on the line numbers: select whole lines, with
@@ -5229,18 +5235,30 @@
       });
     });
     var menus = document.querySelectorAll('.menu');
+    var openMenu = function (menu) {
+      closeMenus();
+      var build = MENU_BUILDERS[menu.dataset.menu];
+      if (build) build(menu);
+      menu.classList.add('open');
+      placeStatusMenu(menu);
+    };
+    var slidTo = null, slidAt = 0; // the menu opened by moving the mouse there, and when
     menus.forEach(function (menu) {
       var btn = menu.querySelector(':scope > button');
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
-        var wasOpen = menu.classList.contains('open');
-        closeMenus();
-        if (!wasOpen) {
-          var build = MENU_BUILDERS[menu.dataset.menu];
-          if (build) build(menu);
-          menu.classList.add('open');
-          placeStatusMenu(menu);
-        }
+        if (!menu.classList.contains('open')) openMenu(menu);
+        // a click right after the mouse got there was meant to open it
+        else if (menu !== slidTo || Date.now() - slidAt > 400) closeMenus();
+        slidTo = null;
+      });
+      // while a menu of the menu bar is open, the mouse opens the others
+      btn.addEventListener('pointerenter', function (e) {
+        var open = document.querySelector('#menubar .menu.open');
+        if (e.pointerType === 'touch' || !open || open === menu || !menu.closest('#menubar')) return;
+        openMenu(menu);
+        slidTo = menu;
+        slidAt = Date.now();
       });
     });
     ['recent', 'new'].forEach(function (id) {
@@ -6214,8 +6232,8 @@
         settings.selectionEmbellishment = !settings.selectionEmbellishment;
         applySettings();
         setMessage(settings.selectionEmbellishment
-          ? 'Selection embellishment on — the browser may show its selection popups'
-          : 'Selection embellishment off — browser selection popups suppressed');
+          ? 'Selection embellishment on — the browser may show its popups, all of them after a restart'
+          : 'Selection embellishment off — browser popups suppressed, all of them after a restart');
         break;
       case 'about':
         skedDialog({ kind: 'alert', logo: true, message:
@@ -6384,27 +6402,66 @@
     });
   }
 
+  // Files dragged into the page from outside: see dragEntered() in bridge.js
+  function filesDraggedIn(e) {
+    if (e.relatedTarget || !e.dataTransfer || modalOpen()) return;
+    if (Array.from(e.dataTransfer.types || []).indexOf('Files') !== -1) Bridge.dragEntered();
+  }
+
+  async function findTabByHandle(handle) {
+    for (var i = 0; i < tabs.length; i++) {
+      try { if (tabs[i].handle && await tabs[i].handle.isSameEntry(handle)) return tabs[i]; } catch (e) {}
+    }
+    return null;
+  }
+
+  // list: what openFileObject() takes, or { name, failed: true }. A file that
+  // is open already gets its tab shown.
+  async function openDropped(list) {
+    var opened = 0, failed = [], note = '';
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (f.failed) { failed.push(f.name); continue; }
+      var open = f.path ? findTabByPath(f.path) : f.handle ? await findTabByHandle(f.handle) : null;
+      if (open) activateTab(open);
+      else openFileObject(f);
+      if (f.path) Bridge.recentTouch(f.path);
+      note = open ? 'Switched to ' + open.title : document.getElementById('st-msg').textContent;
+      opened++;
+    }
+    if (opened) setMessage(opened === 1 ? note : 'Opened ' + opened + ' files');
+    if (failed.length) tell('Could not open ' + failed.join(', '));
+  }
+
+  // The native app has caught a drop
+  window.skedDropped = async function (paths) {
+    if (modalOpen()) return;
+    openDropped(await Promise.all(paths.map(async function (path) {
+      return await Bridge.openByPath(path) || { name: Bridge.baseName(path), failed: true }; // a folder, for one
+    })));
+  };
+
   function initDragDrop() {
     document.getElementById('theme-link').addEventListener('load', themeLoaded);
+    window.addEventListener('dragenter', filesDraggedIn);
     window.addEventListener('dragover', function (e) { e.preventDefault(); });
     window.addEventListener('drop', async function (e) {
       e.preventDefault();
       if (modalOpen() || !e.dataTransfer) return;
-      var files = Array.from(e.dataTransfer.files || []), opened = 0, failed = [], note = '';
-      // all are read first: the list is gone after the first wait
-      var read = await Promise.all(files.map(function (file) {
-        return file.arrayBuffer().catch(function () { return null; }); // a folder, for one
-      }));
-      read.forEach(function (buf, i) {
-        if (!buf) { failed.push(files[i].name); return; }
-        var dec = decodeBytes(new Uint8Array(buf));
-        autoPreview(createTab({ title: files[i].name, text: dec.text, encoding: dec.encoding, eol: dec.eol, bom: dec.bom,
-                                mixedEol: dec.mixedEol }));
-        opened++;
-        note = files[i].name + openNote(dec);
-      });
-      if (opened) setMessage('Opened ' + (opened === 1 ? note : opened + ' files'));
-      if (failed.length) tell('Could not open ' + failed.join(', '));
+      // No paths here. Some browsers give handles, which can at least be saved to.
+      // All are asked for first: the lists are gone after the first wait.
+      var files = Array.from(e.dataTransfer.files || []);
+      var items = Array.from(e.dataTransfer.items || []).filter(function (item) { return item.kind === 'file'; });
+      openDropped(await Promise.all(files.map(async function (file, i) {
+        var item = items.length === files.length && items[i], asked = null;
+        try { asked = item && item.getAsFileSystemHandle && item.getAsFileSystemHandle(); } catch (e) {}
+        var handle = null;
+        try { handle = await asked; } catch (e) {}
+        var f = handle && handle.kind === 'file' && await Bridge.openByHandle(handle);
+        if (f) return f;
+        try { return { name: file.name, path: null, bytes: new Uint8Array(await file.arrayBuffer()) }; }
+        catch (e) { return { name: file.name, failed: true }; } // a folder, for one
+      })));
     });
   }
 

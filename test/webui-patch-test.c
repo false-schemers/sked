@@ -1,7 +1,7 @@
 /* webui-patch-test.c — checks Sked's patches to the vendored WebUI
  * (vendor/webui/patches): browsers get --test-type on Windows before 10 and
- * nowhere else, open outside of the screen on request, and get an IPv4
- * address. Windows only; run by `nmake /f NMAKEFILE test`.
+ * nowhere else, open outside of the screen on request, start without some
+ * features on request, and get an IPv4 address. Windows only; run by `nmake /f NMAKEFILE test`.
  *
  * Includes webui.c itself and hands it a pretended Windows version. */
 #include <stdio.h>
@@ -55,7 +55,25 @@ static void check_offscreen(int request, int position, size_t browser, int expec
     printf("%s %s\n", ok ? "ok   " : "FAIL ", what);
 }
 
+static void check_features(const char *features, size_t browser, const char *expected, const char *what) {
+    static _webui_window_t win;
+    char args[1024] = {0};
+    const char *first;
+    int ok;
+    memset(&win, 0, sizeof win);
+    win.disabled_features = features;
+    _webui_get_browser_args(&win, browser, args, sizeof args);
+    first = strstr(args, "--disable-features=");
+    ok = expected ? strstr(args, expected) != NULL && first && !strstr(first + 1, "--disable-features=") : !first;
+    checks++;
+    if (!ok) failures++;
+    printf("%s %s\n", ok ? "ok   " : "FAIL ", what);
+}
+
 int main(void) {
+    check_features("a,b", Edge, " --disable-features=Translate,a,b ", "features to go without, Edge: one option for all");
+    check_features(NULL, Edge, " --disable-features=Translate ", "no features to go without: options unchanged");
+    check_features("a,b", Firefox, NULL, "features to go without, Firefox: options unchanged");
     check_offscreen(1, 0, Vivaldi, 1, "off-screen start requested, Vivaldi");
     check_offscreen(1, 0, Edge, 1, "off-screen start requested, Edge");
     check_offscreen(0, 0, Edge, 0, "off-screen start not requested");

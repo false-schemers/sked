@@ -1147,6 +1147,37 @@
     ok(q('#menubar [data-cmd=definition]').disabled, 'but not in Plain Text');
     key(ta(), 'Escape');
 
+    // --- from menu to menu with the mouse ---
+    {
+      const bar = n => q('.menu[data-menu=' + n + '] > button');
+      const over = (n, type) => bar(n).dispatchEvent(new w.PointerEvent('pointerenter', { pointerType: type || 'mouse' }));
+      const opened = () => qa('.menu.open').map(m => m.dataset.menu).join();
+      over('edit');
+      ok(opened() === '', 'the mouse alone opens no menu');
+      bar('file').click();
+      over('edit');
+      const slid = opened();
+      over('go', 'touch');
+      ok(slid === 'edit' && opened() === 'edit', 'once one is open, the mouse opens the others');
+      bar('edit').click();
+      ok(opened() === 'edit', 'a click right after that leaves it open');
+      bar('edit').click();
+      ok(opened() === '', 'the next one closes it');
+      over('view');
+      ok(opened() === '', 'and the mouse opens none again');
+      bar('file').click();
+      over('go');
+      ok(opened() === 'go' && !!q('#menubar [data-cmd=definition]').offsetParent, 'the menu can be seen');
+      key(ta(), 'Escape');
+      bar('language').click();
+      over('file');
+      ok(opened() === 'language', 'menus of the status bar stay until a click');
+      key(ta(), 'Escape');
+      ok(opened() === '', 'Escape closes it');
+      ok(d.documentElement.getAttribute('writingsuggestions') === 'false' && ta().getAttribute('writingsuggestions') === 'false',
+         'the browser is asked not to offer to write the text');
+    }
+
     // --- Paste and Indent ---
     ctrl('n');
     await pick('tabs', 'tabsize:8');
@@ -1205,6 +1236,32 @@
     await menu('edit', 'paste');
     await sleep(50);
     ok(fromMenu === '  a\n   b' && ta().value === '  a\n b', 'the Edit menu has both ways to paste');
+    { // the native app reads the clipboard, so that the browser does not ask
+      const readWas = w.Bridge.readClipboard, asked = [];
+      let has = 'c\n d';
+      w.Bridge.readClipboard = async () => has;
+      Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: {
+        writeText: async s => { copied = s; }, readText: async () => { asked.push(1); return 'from the browser'; } } });
+      const pasted = [];
+      for (const cmd of ['pasteindent', 'paste']) {
+        type('  ');
+        ta().setSelectionRange(2, 2);
+        await menu('edit', cmd);
+        await sleep(50);
+        pasted.push(ta().value);
+      }
+      ok(pasted.join('|') === '  c\n   d|  c\n d' && !asked.length, 'in the app both work without asking the browser');
+      has = '';
+      await menu('edit', 'paste');
+      await sleep(50);
+      ok(ta().value === '  c\n d' && /No text to paste/.test(popup()) && !asked.length, 'nor does an empty clipboard');
+      has = null;
+      type('');
+      await menu('edit', 'paste');
+      await sleep(50);
+      ok(ta().value === 'from the browser', 'if the app cannot read it, the browser does');
+      w.Bridge.readClipboard = readWas;
+    }
 
     // --- Copy Indented ---
     const copyKey = o => key(ta(), 'C', Object.assign({ ctrlKey: true, shiftKey: true, code: 'KeyC' }, o));
@@ -1981,6 +2038,7 @@
     const disk = {}, bytes = s => new w.TextEncoder().encode(s);
     let clock = 0;
     const put = (name, text) => { disk[name] = { text: text, stamp: 's' + ++clock }; };
+    w.realBridge = Object.assign({}, w.Bridge);
     w.Bridge.fileStamp = async p => disk[p] ? disk[p].stamp : '';
     w.Bridge.openByPath = async p => disk[p] ? { name: p, path: p, bytes: disk[p].raw || bytes(disk[p].text), stamp: disk[p].stamp } : null;
     w.Bridge.recentTouch = async () => null;
@@ -2194,6 +2252,70 @@
     ok(qa('.tab').length === wereOpen + 2 && ta().value === 'two' && !unsaved('drop1.txt') && /Opened 2 files|Could not open/.test(q('#st-msg').textContent) &&
        /Could not open folder/.test(q('#popup').textContent), 'all dropped files open, and it tells what does not');
     ctrl('w'); await sleep(30); ctrl('w'); await sleep(30);
+    { // files with a path: from the native app
+      put('dropped.txt', 'here');
+      const enteredWas = w.Bridge.dragEntered, touchWas = w.Bridge.recentTouch, touched = [];
+      let entered = 0;
+      w.Bridge.dragEntered = async () => { entered++; };
+      w.Bridge.recentTouch = async p => { touched.push(p); return null; };
+      const drag = (types, from) => {
+        const e = new w.Event('dragenter', { bubbles: true, cancelable: true });
+        e.dataTransfer = { types: types };
+        e.relatedTarget = from || null;
+        d.body.dispatchEvent(e);
+      };
+      drag(['text/plain']); drag(['Files'], d.body);
+      ok(entered === 0, 'dragged text, or a drag within the page, does not concern the native app');
+      drag(['Files']);
+      ok(entered === 1, 'files that come from outside do');
+      w.skedDropped(['dropped.txt', 'no such folder']);
+      await sleep(80);
+      ok(qa('.tab').length === wereOpen + 1 && ta().value === 'here' && touched.join() === 'dropped.txt' &&
+         /Could not open no such folder/.test(q('#popup').textContent), 'a file with a path opens and is in Open Recent');
+      ta().value = 'changed'; ta().dispatchEvent(new w.Event('input', { bubbles: true }));
+      ctrl('s'); await sleep(80);
+      ok(disk['dropped.txt'].text === 'changed' && !unsaved('dropped.txt'), 'it is saved without asking for a name');
+      await show('a.txt');
+      w.skedDropped(['dropped.txt']);
+      await sleep(80);
+      ok(qa('.tab').length === wereOpen + 1 && ta().value === 'changed' && /Switched to/.test(q('#st-msg').textContent), 'dropped again, its tab is shown');
+      ctrl('w'); await sleep(30);
+      w.Bridge.dragEntered = enteredWas;
+      w.Bridge.recentTouch = touchWas;
+    }
+    { // files with a handle: from the browser
+      const own = { save: w.Bridge.saveFile, stamp: w.Bridge.fileStamp }, real = w.realBridge;
+      const file = { text: 'handle', time: 1, allowed: true };
+      const makeHandle = () => ({ kind: 'file', name: 'h.txt', file: file,
+        getFile: async () => { const f = new w.File([file.text], 'h.txt', { lastModified: file.time }); return f; },
+        isSameEntry: async h => h.file === file,
+        createWritable: async () => {
+          if (!file.allowed) throw new w.DOMException('no', 'NotAllowedError');
+          let text = '';
+          return { write: async b => { text += new w.TextDecoder().decode(b); }, close: async () => { file.text = text; file.time++; } };
+        } });
+      w.Bridge.saveFile = real.saveFile; w.Bridge.fileStamp = real.fileStamp;
+      const dropHandle = async () => {
+        const e = new w.Event('drop', { bubbles: true, cancelable: true });
+        e.dataTransfer = { files: [new w.File([file.text], 'h.txt')], items: [{ kind: 'file', getAsFileSystemHandle: async () => makeHandle() }] };
+        d.body.dispatchEvent(e);
+        await sleep(80);
+      };
+      const typeOver = s => { ta().value = s; ta().dispatchEvent(new w.Event('input', { bubbles: true })); };
+      await dropHandle();
+      ok(ta().value === 'handle' && qa('.tab').length === wereOpen + 1, 'a file with a handle opens');
+      typeOver('new'); ctrl('s'); await sleep(80);
+      ok(file.text === 'new' && !unsaved('h.txt') && !dialogs(), 'and is saved to its place');
+      await dropHandle();
+      ok(qa('.tab').length === wereOpen + 1, 'dropped again, its tab is shown, too');
+      file.text = 'theirs'; file.time = 99;
+      typeOver('mine'); ctrl('s'); await sleep(80);
+      ok(dialogs() === 1 && file.text === 'theirs', 'saving asks before it replaces the changes of another program there, too');
+      button('Replace').click(); await sleep(80);
+      ok(file.text === 'mine' && !unsaved('h.txt'), 'Replace saves');
+      ctrl('w'); await sleep(30);
+      w.Bridge.saveFile = own.save; w.Bridge.fileStamp = own.stamp;
+    }
     await show('a.txt');
 
     // --- File > Revert Tab to Saved ---

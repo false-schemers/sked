@@ -162,6 +162,7 @@ typedef struct _webui_window_t {
     unsigned int y;
     bool position_set;
     bool start_offscreen; // [Sked patch] See patches/0002-start-offscreen.patch
+    const char* disabled_features; // [Sked patch] See patches/0004-disabled-features.patch
     size_t process_id;
     #ifdef _WIN32
     HANDLE server_thread;
@@ -1747,6 +1748,18 @@ void webui_set_start_offscreen(size_t window) {
     if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
         return;
     _webui_core.wins[window]->start_offscreen = true;
+}
+
+// [Sked patch] See patches/0004-disabled-features.patch
+void webui_set_disabled_features(size_t window, const char* features) {
+
+    // Initialization
+    _webui_init();
+
+    // Dereference
+    if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
+        return;
+    _webui_core.wins[window]->disabled_features = features;
 }
 
 void webui_set_position(size_t window, unsigned int x, unsigned int y) {
@@ -4891,7 +4904,12 @@ static int _webui_get_browser_args(_webui_window_t * win, size_t browser, char* 
                 c = sprintf(buffer, " --user-data-dir=\"%s\"", win->profile_path);
             // Basic
             for (int i = 0; i < (int)(sizeof(chromium_options) / sizeof(chromium_options[0])); i++) {
+            {
                 c += sprintf(buffer + c, " %s", chromium_options[i]);
+                // [Sked patch] In the same option: browsers only heed the last one
+                if (win->disabled_features && strncmp(chromium_options[i], "--disable-features=", 19) == 0)
+                    c += sprintf(buffer + c, ",%s", win->disabled_features);
+            }
             }
             // [Sked patch] No "upgrade Windows to get updates" bar at startup
             if (_webui_is_windows_before_10())

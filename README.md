@@ -27,9 +27,11 @@ Sked is a portable text editor prototype:
   status bar announces. Browser "AI"
   popups on text selections (e.g. Edge's Rewrite with Copilot) are
   suppressed in the editor by default via the standard `writingsuggestions`
-  attribute, and so is Edge's menu on text selected in the reference pane;
-  **View → Selection Embellishment** allows them again (the
-  choice is saved as `selectionEmbellishment` in the config file).
+  attribute, and so is Edge's menu on text selected in the reference pane. Edge's offer to
+  write the text, a dot at the caret with a popup, is turned off when Sked starts it.
+  **View → Selection Embellishment** allows all of this again (the
+  choice is saved as `selectionEmbellishment` in the config file; the dot at the caret
+  follows it after a restart).
 - **Safe closing without browser dialogs**: unsaved buffers are continuously
   mirrored to a recovery store — one per-instance file
   `~/.sked-recovery-<pid>.json`. Closing the window with unsaved changes
@@ -66,8 +68,12 @@ Sked is a portable text editor prototype:
   one dialog lists them: reload or keep each of them, or all at once. A reload
   can be undone (`Ctrl+Z`); a kept text counts as unsaved work. Saving compares
   once more, and asks before it replaces what another program has written.
-- **Dropped files**: all files dropped on the window open, each in its own tab.
-  The browser does not tell where they are, so saving asks for a file name.
+- **Dropped files**: all files dropped on the window open, each in its own tab. On Windows
+  this is the same as opening them with `Ctrl+O`: they are saved to their place, and are in Open
+  Recent. On Linux and macOS the browser does not tell where they are. If it is based on
+  Chromium, they can still be saved to their place, after it has asked for permission once;
+  otherwise saving asks for a file name, and so it does for files without a place of their
+  own, such as those in a zip archive.
 - **Print** (`Ctrl+P`, File menu) opens the print dialog of the browser, which can
   also make a PDF file. It prints the whole text as it is in the tab, in the
   colors of the theme, or of `sked-light` if the theme is dark, with line numbers if the editor shows them; long
@@ -87,7 +93,8 @@ Sked is a portable text editor prototype:
   block with its shape: every line after the first gets as many spaces in front
   as there are columns before the first pasted character. This does not depend
   on the language. Empty lines stay empty; tabs in the block become spaces
-  where the shift would change their width.
+  where the shift would change their width. Paste and Paste and Indent in the menus work without
+  a question of the browser; on Linux this needs `wl-paste`, `xclip` or `xsel`.
 - **Auto Indent** for all languages that come with Sked: a new line gets the least
   indentation that makes sense, so that there is rarely any to delete. It starts where the line
   before it in the same bracket does. The first line in a bracket: in Scheme two
@@ -241,6 +248,8 @@ Sked is a portable text editor prototype:
   More can be added, see [Adding a theme](#adding-a-theme).
 - **Editor font**: any installed font whose characters all have the same width, set as
   `editorFont` in the config file, see [below](#configuration-file).
+- **Menu bar**: a click opens a menu, and as long as one is open, moving the mouse along the bar
+  opens the others.
 - **Clickable status bar** (as in VS Code): the size of the text comes first, and its menu shows
   lines, characters and bytes and sets which of them the status bar has. Bytes are those of the
   file if it were saved now. `Ln, Col` opens Go to Line;
@@ -358,7 +367,7 @@ Sked is a portable text editor prototype:
 
 | Path | Purpose |
 |---|---|
-| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `open_in_browser`, `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
+| `src/main.c` | C99. WebUI bindings only: `read_file`, `write_file`, `file_stamp`, `list_dir`, `open_dialog`, `save_dialog`, `startup_files`, `recent_files`/`recent_touch`/`recent_remove`/`recent_clear`, `get_config`/`set_setting`, `recovery_store`/`recovery_claim`, `run_filter`, `show_in_folder`, `open_in_browser`, `read_clipboard`, `drag_entered` (Windows: paths of dropped files), `move_out`/`move_state`/`moved_claim`/`moved_done`, `ui_ready`. All editor state lives in JS. |
 | `src/config.c`, `src/config.h` | The user configuration file `~/.skedrc` (settings, Open Recent list, languages of file extensions, Selection menu commands, characters; adds missing sections) — pure C99, no WebUI dependency, unit-tested standalone. |
 | `src/sked.rc`, `src/sked.ico` | The icon of `sked.exe` (Windows), made from `ui/logo.png`. |
 | `ui/index.html`, `ui/style.css` | App shell and Notepad-ish styling. |
@@ -373,7 +382,7 @@ Sked is a portable text editor prototype:
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `grammars/LICENSES.md` | Sources and licenses of the grammars converted from TextMate grammars. |
 | `themes/*.css` | The themes: scope→color stylesheets, which can also set the colors of the window (see `nord-dark.css`). `sked-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support), `nord-dark.css` has the colors of [Nord](https://www.nordtheme.com), `vscode-light.css` those of Light 2026, the default light theme of VS Code, and the others those of the themes they are named after ([Dracula](https://draculatheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), Monokai, One Dark of Atom, [Solarized](https://ethanschoonover.com/solarized)). See [Adding a theme](#adding-a-theme). |
-| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with one small patch (no "upgrade Windows" bar on Windows 7–8.1) — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with four small patches — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `vendor/markdown-it/` | [markdown-it](https://github.com/markdown-it/markdown-it) 14.4.1 (MIT), unchanged. Loaded when a Markdown text is previewed for the first time. |
 | `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
@@ -472,7 +481,8 @@ selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
 selectionEmbellishment = false  # true allows the browser's selection
-                                # popups (e.g. Rewrite with Copilot)
+                                # popups (e.g. Rewrite with Copilot) and,
+                                # after a restart, its dot at the caret
 
 [extensions]
 # optional: languages of file extensions, if not the usual ones
