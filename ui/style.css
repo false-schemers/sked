@@ -347,6 +347,10 @@ body.dark .menu-dropdown button:disabled, body.dark .menu-dropdown button:disabl
 /* exact integer-height rows in the highlight layer (no-wrap mode) */
 .code-wrap pre .l { height: var(--editor-line-height); }
 .code-wrap.wrap pre .l { height: auto; }
+/* 50 or more lines of the text; their height is set by fitBlock() in app.js */
+.code-wrap:not(.wrap) pre .b { contain: layout size style; }
+.code-wrap.wrap pre .b { contain: layout style; height: auto !important; }
+.code-wrap pre .b.far { content-visibility: hidden; } /* see leaveOutFar() */
 .code-wrap.wrap pre, .code-wrap.wrap textarea, .code-wrap.wrap .marks, .code-wrap.wrap .signs {
   white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
 }

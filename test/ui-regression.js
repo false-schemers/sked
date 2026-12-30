@@ -510,8 +510,10 @@
     w = await env.launch();
     d = w.document;
     newTab('x \u00E9');
+    await sleep(60);
     ok(signs('.sp').length === 1 && signs('.na').length === 1, 'and are there again after a restart');
     type('x \u00E9 \u00E9');
+    await sleep(60);
     ok(signs().length === 4, 'the signs follow typing');
     newTab('y');
     ok(!signs().length, 'each tab has its own');
@@ -2830,6 +2832,81 @@
       await api('recovery', '');
     }
 
+    // --- typing shows at once, and only what changed is drawn again ---
+    {
+      await start();
+      await menu('file', 'new:python');
+      const surface = () => q('.editor-surface.active'), rowsNow = () => qa('.editor-surface.active pre .l').map(l => l.textContent);
+      const blocks = () => qa('.editor-surface.active pre .b'), far = () => qa('.editor-surface.active pre .b.far').length;
+      const same = () => { const l = ta().value.split('\n'), r = rowsNow(); return l.length === r.length && l.every((x, i) => (x || ' ') === r[i]); };
+      const put1 = (from, to, text) => {
+        ta().setRangeText(text, from, to, 'end');
+        ta().dispatchEvent(new w.InputEvent('input', { inputType: 'insertText', bubbles: true }));
+      };
+      // the picture is what counts: let it be drawn, but never pause
+      const frame = () => new Promise(r => { let t = setTimeout(r, 200); w.requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0)); });
+      type(Array.from({ length: 1200 }, (_, i) => i % 7 ? 'x' + i + ' = f(' + i + ')  # "' : i % 21 ? '' : 'def g' + i + '():').join('\n'));
+      await sleep(400);
+      ok(same() && blocks().length === 24 && !far(), 'a long text is colored in blocks');
+      let late = 0;
+      const middle = ta().value.indexOf('x601');
+      ta().setSelectionRange(middle, middle);
+      ta().scrollTop = 595 * 19;
+      await sleep(200);
+      for (const c of 'quickly typed') {
+        put1(ta().selectionStart, ta().selectionStart, c);
+        await frame();
+        if (!same()) late++;
+      }
+      ok(!late, 'each key shows with the next picture, without a pause ' + late);
+      ok(q('#st-pos').textContent === 'Ln 602, Col 14', 'and so does the position ' + q('#st-pos').textContent);
+      ok(far() > 4 && far() < 24 && !blocks()[12].classList.contains('far'), 'meanwhile blocks far away are left out (' + far() + ')');
+      ta().scrollTop = 0;
+      await sleep(150);
+      ok(!far(), 'until the text is scrolled');
+      put1(0, 0, '#');
+      await sleep(100);
+      const left = far();
+      await sleep(1300);
+      ok(left && !far(), 'or for a moment');
+      // edits of all kinds and sizes
+      let seed = 5, wrong = [];
+      const rnd = n => (seed = seed * 16807 % 2147483647) % n;
+      for (let i = 0; i < 60; i++) {
+        const v = ta().value, a = rnd(v.length), kind = i % 6;
+        const b = kind === 0 ? a : Math.min(v.length, a + rnd(kind === 1 ? 9000 : 60));
+        put1(a, b, kind < 2 ? '' : kind === 2 ? '\n' : kind === 3 ? 'z\n'.repeat(rnd(260)) : kind === 4 ? '"""' : 'word');
+        await frame();
+        const fits = blocks().every(e => e.children.length && e.children.length <= 100 && e.offsetHeight === e.children.length * 19);
+        const lines = ta().value.split('\n').length;
+        if (!same() || !fits || q('.editor-surface.active .gutter-rows').textContent.trim().split('\n').length !== lines) wrong.push(i);
+      }
+      ok(!wrong.length, 'after edits of all kinds the colored text and the numbers are right ' + wrong.join());
+
+      // word wrap: the line numbers follow the heights of the lines
+      type(Array.from({ length: 900 }, (_, i) => 'x' + i + ' = ' + 'long '.repeat(i % 5 ? 3 : 60)).join('\n'));
+      await menu('format', 'wrap');
+      await sleep(400);
+      const heights = () => qa('.editor-surface.active .gl').map(e => e.offsetHeight).join(), truth = () => qa('.editor-surface.active pre .l').map(e => e.offsetHeight).join();
+      ok(heights() === truth() && /[^,]/.test(heights()), 'with word wrap the numbers are beside their lines');
+      ta().setSelectionRange(5, 5);
+      const more = 'and more '.repeat(30);
+      for (const c of [more, 'a', '\n', 'b', 'c']) { put1(ta().selectionStart, ta().selectionStart, c); await frame(); }
+      const during = far(), then = heights();
+      await sleep(1300);
+      ok(during && !far() && then === truth() && heights() === then && same(), 'also while blocks are left out (' + during + ')');
+      put1(0, 0, 'k');
+      await frame();
+      const end = ta().value.length;
+      put1(end, end, '\n' + more); // in a block that is left out
+      await frame();
+      ok(same() && heights() === truth(), 'and if one of those changes');
+      await menu('format', 'wrap');
+      await sleep(200);
+      ok(same() && blocks().every(e => e.offsetHeight === e.children.length * 19), 'without it all lines have one height again');
+      await start();
+    }
+
     // --- find ---
     const field = (id, v) => { q(id).value = v; q(id).dispatchEvent(new w.Event('input', { bubbles: true })); };
     const count = () => q('#find-count').textContent;
@@ -2959,7 +3036,7 @@
     const code = () => q('.editor-surface.active pre code');
     const caret = p => { ta().setSelectionRange(p, p); key(ta(), 'ArrowRight'); ta().dispatchEvent(new w.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })); };
     await scheme('(define (f x)\n  "text"\n  (+ x 1))\n; end');
-    let nodes = Array.from(code().children);
+    let nodes = Array.from(code().querySelectorAll('.l'));
     let inner = nodes.map(e => e.firstChild);
     caret(0);
     ok(code().querySelectorAll('.bracket-match').length === 2 && /bracket-match/.test(nodes[2].innerHTML),
@@ -2984,7 +3061,7 @@
       const got = code().innerHTML;
       await scheme(v);
       caret(v.indexOf('(') < 0 ? 0 : v.indexOf('('));
-      if (got !== code().innerHTML || code().children.length !== v.split('\n').length) bad.push(i);
+      if (got !== code().innerHTML || code().querySelectorAll('.l').length !== v.split('\n').length) bad.push(i);
       ctrl('w'); // back to the edited tab
       await sleep(30);
       if (button('Discard')) button('Discard').click();
@@ -3220,7 +3297,7 @@
       const markGap = () => { // largest distance, compared with a copy of the text drawn by the browser
         const m = q('.editor-surface.active .marks mark.current');
         if (!m) return 'none';
-        const row = lineStart => q('.editor-surface.active pre .l:nth-child(' + lineStart + ')');
+        const row = lineStart => qa('.editor-surface.active pre .l')[lineStart - 1];
         const line = ta().value.slice(0, ta().selectionStart).split('\n').length;
         const col = ta().selectionStart - (ta().value.lastIndexOf('\n', ta().selectionStart - 1) + 1);
         const walk = d.createTreeWalker(row(line), 4);

@@ -111,6 +111,7 @@ Ordered by how much work they take, easiest first. `[x]` = done.
 - [x] While a menu of the menu bar is open, moving the mouse along the bar opens the others
 - [x] Edge's offer to write the text, at the caret, is off along with its popups on selections
 - [x] `sked --pick-engine`: choose the browser that shows Sked, on a Mac also Safari; the About box shows which one it is
+- [x] Typed text shows at once, also in long files: only the lines around it are drawn again
 
 ## Set aside
 

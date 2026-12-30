@@ -16,7 +16,8 @@
   'use strict';
 
   var MAX_HIGHLIGHT_CHARS = 1000000; // above this: plain text, no coloring
-  var HL_DEBOUNCE_MS = 30;
+  var LATER_MS = 120;   // a pause in typing, for what need not follow each key
+  var BLOCK_LINES = 50; // of the colored text, see fitBlock()
 
   var registry = new Highlight.Registry();
   var grammarsById = {};
@@ -529,6 +530,7 @@
     tab.wrapEl = wrapEl;
     tab.pre = pre;
     tab.codeEl = code;
+    tab.rows = code.getElementsByClassName('l'); // its lines, always up to date
     tab.marks = marks;
     tab.marksRows = marksRows;
     tab.overview = { el: overview, view: overview.firstChild, hits: overview.lastChild, drawn: '' };
@@ -545,6 +547,7 @@
     ta.addEventListener('input', function (e) { onTabInput(tab, e); });
     ta.addEventListener('scroll', function () {
       if (tab === activeTab) { tab.scrollTop = ta.scrollTop; tab.scrollLeft = ta.scrollLeft; }
+      if (tab.far && Math.abs(ta.scrollTop - tab.far.top) > FAR_SCROLL_PX) bringBackFar(tab);
       syncScroll(tab);
       if (scrolledAway(tab, tab.marksDrawn)) drawMarks(tab);
       if (scrolledAway(tab, tab.signsDrawn)) drawSigns(tab);
@@ -557,7 +560,7 @@
     ta.addEventListener('dblclick', function (e) { onEditorDblClick(tab, e); });
     ta.addEventListener('contextmenu', function (e) { showTextMenu(e, tab); });
     ta.addEventListener('click', updateStatus);
-    ta.addEventListener('keyup', updateStatus);
+    ta.addEventListener('keyup', function () { if (!tab.drawDue) updateStatus(); }); // else it is about to follow
     gutter.addEventListener('mousedown', function (e) { e.preventDefault(); }); // the text keeps the keyboard
     gutter.addEventListener('pointerdown', function (e) { selectByNumbers(tab, e); });
 
@@ -597,7 +600,10 @@
 
   function removeTab(tab) {
     var idx = tabs.indexOf(tab);
+    tab.drawDue = null;
     clearTimeout(tab.hlTimer);
+    clearTimeout(tab.laterTimer);
+    clearTimeout(tab.farTimer);
     if (tab.preview) tab.preview.page.close();
     tabs.splice(idx, 1);
     tab.el.remove();
@@ -1328,6 +1334,7 @@
   }
 
   function updateBracketMatch(tab) {
+    if (tab.drawDue) return; // follows with the colors
     if (tab.hlText === null) return; // no coloring, nowhere to show it
     var m = currentBracketMatch(tab);
     var old = tab.bracketMatch;
@@ -1349,7 +1356,7 @@
     var text = tab.textarea.value;
     if (pos < 0 || tab.hlText !== text || /\s/.test(text.charAt(pos))) return false;
     var starts = lineStarts(text), line = lineAt(starts, pos), left = pos - starts[line];
-    var row = tab.codeEl.children[line], node;
+    var row = tab.rows[line], node;
     var walk = row && document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     while (walk && (node = walk.nextNode()) && left >= node.length) left -= node.length;
     if (!node) return false;
@@ -1674,13 +1681,13 @@
     var lineIdx = (before.match(/\n/g) || []).length;
     var lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 18;
     var y = lineIdx * lineHeight;
-    var row = settings.wordWrap ? tab.codeEl.children[lineIdx] : null;
+    var row = settings.wordWrap ? tab.rows[lineIdx] : null;
     if (row && row.offsetHeight > 0) {
       // wrapped lines span several rows: measured top + share of the line
       var lineLen = ta.value.indexOf('\n', lineStart);
       lineLen = (lineLen === -1 ? ta.value.length : lineLen) - lineStart;
       var part = lineLen ? (before.length - lineStart) / lineLen : 0;
-      y = row.offsetTop + Math.floor(part * (row.offsetHeight - lineHeight) / lineHeight) * lineHeight;
+      y = rowTop(row) + Math.floor(part * (row.offsetHeight - lineHeight) / lineHeight) * lineHeight;
     }
     if (y < ta.scrollTop + lineHeight) ta.scrollTop = Math.max(0, y - lineHeight);
     else if (y > ta.scrollTop + ta.clientHeight - 2 * lineHeight) ta.scrollTop = y - ta.clientHeight + 2 * lineHeight;
@@ -1786,8 +1793,10 @@
   }
 
   // Bring the highlight layer up to date with the text. Only lines that
-  // changed are tokenized and redrawn, unless force is set.
-  function rehighlight(tab, force) {
+  // changed are tokenized and redrawn, unless force is set. typing: this follows
+  // a key, and what is not needed for showing the text waits for a pause.
+  function rehighlight(tab, force, typing) {
+    tab.drawDue = null;
     checkPreview(tab);
     var text = tab.textarea.value;
     var grammar = grammarForTab(tab);
@@ -1801,11 +1810,11 @@
       tab.bracketMatch = null;
       tab.hlText = null;
       renderPlainRows(tab, text);
-      syncScrollPad(tab);
+      if (!typing) syncScrollPad(tab);
       updateGutter(tab);
       drawSigns(tab);
-      refreshReference(tab);
-      updateStatus();
+      if (typing) finishLater(tab); else refreshReference(tab);
+      showStatus(typing);
       return;
     }
     if (tab.hlText === null || tab.hlGrammar !== grammar) force = true;
@@ -1817,12 +1826,110 @@
     }
     tab.bracketMatch = currentBracketMatch(tab);
     paintBracketMarks(tab);
-    syncScrollPad(tab);
-    syncScroll(tab);
+    // measuring makes the browser lay out everything at once; but with word wrap
+    // the width of the scroll bar decides where the lines wrap
+    if (!typing || settings.wordWrap) syncScrollPad(tab);
+    if (!typing) syncScroll(tab);
     updateGutter(tab);
     drawSigns(tab);
-    refreshReference(tab);
-    updateStatus();
+    if (typing) { finishLater(tab); leaveOutFar(tab); } else refreshReference(tab);
+    showStatus(typing);
+    if (tab !== activeTab && activeTab) updateBracketMatch(activeTab);
+  }
+
+  // The text has changed: draw it with the next picture of the screen. Several
+  // keys can share one. The timer is for windows that are not drawn just now.
+  function drawSoon(tab) {
+    if (tab.drawDue) return;
+    var draw = tab.drawDue = function () {
+      if (tab.drawDue !== draw) return; // done meanwhile
+      clearTimeout(tab.hlTimer);
+      rehighlight(tab, false, true);
+    };
+    requestAnimationFrame(draw);
+    clearTimeout(tab.hlTimer);
+    tab.hlTimer = setTimeout(draw, 100);
+  }
+
+  // What rehighlight() has left out, once no key has come for a moment.
+  function finishLater(tab) {
+    clearTimeout(tab.laterTimer);
+    tab.laterTimer = setTimeout(function () {
+      syncScrollPad(tab);
+      refreshReference(tab);
+      if (tab === activeTab) updateStatus();
+    }, LATER_MS);
+  }
+
+  /* The lines of the colored text are in blocks (div.b). Each has a fixed height
+     without word wrap, so that the browser need not look at the lines of the
+     other blocks when a line changes, neither for the layout nor for painting. */
+
+  // Where a line is in the colored text: its block may count as the place that
+  // offsetTop is measured from.
+  function rowTop(row) {
+    return row.offsetTop + (row.offsetParent === row.parentNode ? row.parentNode.offsetTop : 0);
+  }
+
+  function blockHeight(n) { return 'calc(' + n + ' * var(--editor-line-height))'; }
+
+  function rowsHtml(n, html) {
+    var out = '';
+    for (var k = 0; k < n; k++) {
+      if (k % BLOCK_LINES === 0) out += (k ? '</div>' : '') + '<div class="b" style="height: ' + blockHeight(Math.min(BLOCK_LINES, n - k)) + ';">';
+      out += '<div class="l">' + (html(k) || ' ') + '</div>';
+    }
+    return out + '</div>';
+  }
+
+  // After lines came or went: remove an empty block, divide a long one.
+  function fitBlock(block) {
+    var n = block.children.length;
+    if (!n) { block.remove(); return; }
+    while (n > 2 * BLOCK_LINES) {
+      var more = document.createElement('div');
+      more.className = 'b';
+      for (var k = 0; k < BLOCK_LINES; k++) more.insertBefore(block.lastChild, more.firstChild);
+      more.style.height = blockHeight(BLOCK_LINES);
+      block.parentNode.insertBefore(more, block.nextSibling);
+      n -= BLOCK_LINES;
+    }
+    block.style.height = blockHeight(n);
+  }
+
+  // The colored text is one tall picture for the browser, which it records again
+  // with each key. So blocks far from the window are left out of it, from the
+  // first key until a pause, or until the text is scrolled some way. With word
+  // wrap they keep the heights they had: tab.far.heights has those of their lines.
+  var FAR_PX = 4000, FAR_SCROLL_PX = 1000, FAR_MS = 1000;
+
+  function leaveOutFar(tab) {
+    var heights = settings.wordWrap ? tab.rowHeights : null;
+    // (the matches and signs need the places of the lines)
+    if (tab !== activeTab || settings.wordWrap && (!heights || findState.visible || settings.showWhiteSpace || settings.showNonAscii)) return;
+    clearTimeout(tab.farTimer);
+    tab.farTimer = setTimeout(function () { bringBackFar(tab); }, FAR_MS);
+    if (tab.far) return;
+    var top = tab.scrollTop || 0, y = 0, line = 0, lh = lineHeightPx();
+    tab.far = { top: top, blocks: [], heights: heights ? new Map() : null };
+    for (var b = tab.codeEl.firstChild; b; b = b.nextSibling) {
+      var n = b.childNodes.length, own = heights ? heights.slice(line, line + n) : null;
+      var end = y + (own ? own.reduce(function (sum, h) { return sum + h; }, 0) : n * lh);
+      if (end < top - FAR_PX || y > top + window.innerHeight + FAR_PX) {
+        tab.far.blocks.push(b);
+        if (own) { tab.far.heights.set(b, own); b.style.containIntrinsicSize = 'none ' + (end - y) + 'px'; }
+      }
+      y = end;
+      line += n;
+    }
+    tab.far.blocks.forEach(function (b) { b.classList.add('far'); });
+  }
+
+  function bringBackFar(tab) {
+    if (!tab.far) return;
+    clearTimeout(tab.farTimer);
+    tab.far.blocks.forEach(function (b) { b.classList.remove('far'); });
+    tab.far = null;
   }
 
   // Replace the entries `old` (what the layer shows; [] = redraw everything)
@@ -1853,13 +1960,15 @@
     tab.lineCache = cache;
 
     if (!old.length || fresh.length > 1000 && fresh.length > n / 2) { // one go is faster
-      var out = '';
-      for (var k = 0; k < n; k++) out += '<div class="l">' + (cache[k].html || ' ') + '</div>';
-      tab.codeEl.innerHTML = out;
-      for (var q = 0, el = tab.codeEl.firstChild; q < n; q++, el = el.nextSibling) cache[q].el = el;
+      tab.codeEl.innerHTML = rowsHtml(n, function (k) { return cache[k].html; });
+      for (var q = 0, b = tab.codeEl.firstChild; b; b = b.nextSibling) {
+        for (var el = b.firstChild; el; el = el.nextSibling) cache[q++].el = el;
+      }
       return;
     }
     var next = i < n ? cache[i].el : null; // the first line after the changed ones
+    var into = next ? next.parentNode : tab.codeEl.lastChild, touched = [];
+    if (tab.far && (into.classList.contains('far') || gone.some(function (c) { return c.el.parentNode.classList.contains('far'); }))) bringBackFar(tab);
     for (var j = 0; j < fresh.length; j++) {
       if (fresh[j].el) continue; // unchanged line between changed ones
       if (j < gone.length) {
@@ -1867,11 +1976,17 @@
       } else {
         fresh[j].el = document.createElement('div');
         fresh[j].el.className = 'l';
-        tab.codeEl.insertBefore(fresh[j].el, next);
+        into.insertBefore(fresh[j].el, next);
+        if (!touched.length) touched.push(into);
       }
       fresh[j].el.innerHTML = fresh[j].html || ' ';
     }
-    for (var g = fresh.length; g < gone.length; g++) gone[g].el.remove();
+    for (var g = fresh.length; g < gone.length; g++) {
+      var from = gone[g].el.parentNode;
+      if (touched.indexOf(from) === -1) touched.push(from);
+      gone[g].el.remove();
+    }
+    touched.forEach(fitBlock);
   }
 
   // Without coloring the textarea paints the text itself, but in word-wrap
@@ -1881,11 +1996,9 @@
     var html = '';
     if (settings.wordWrap && text.length <= MAX_HIGHLIGHT_CHARS) {
       var lines = text.split('\n');
-      for (var i = 0; i < lines.length; i++) {
-        html += '<div class="l">' + (Highlight.escapeHtml(lines[i]) || ' ') + '</div>';
-      }
+      html = rowsHtml(lines.length, function (i) { return Highlight.escapeHtml(lines[i]); });
     }
-    tab.codeEl.innerHTML = html;
+    if (html || tab.codeEl.firstChild) tab.codeEl.innerHTML = html;
   }
 
   function updateGutter(tab) {
@@ -1896,31 +2009,39 @@
     // when heights are unavailable, e.g. under jsdom).
     var heights = null;
     if (settings.wordWrap) {
-      var ldivs = tab.codeEl.children;
-      if (count > 0 && ldivs.length === count && ldivs[0].offsetHeight > 0) {
+      var ldivs = tab.rows;
+      if (count > 0 && ldivs.length === count && tab.codeEl.offsetHeight > 0) {
         heights = [];
-        for (var i = 0; i < ldivs.length; i++) heights.push(ldivs[i].offsetHeight);
+        for (var b = tab.codeEl.firstChild; b; b = b.nextSibling) {
+          var known = tab.far && tab.far.heights && tab.far.heights.get(b);
+          if (known) { for (var i = 0; i < known.length; i++) heights.push(known[i]); continue; }
+          for (var row = b.firstChild; row; row = row.nextSibling) heights.push(row.offsetHeight);
+        }
       }
     }
     if (!heights) {
-      if (count === tab.lineCount && !tab._gutterMeasured) return;
+      if (count === tab.lineCount && !tab.rowHeights) return;
       tab.lineCount = count;
-      tab._gutterMeasured = false;
+      tab.rowHeights = null;
       var s = '';
       for (var j = 1; j <= count; j++) s += j + '\n';
       tab.gutterRows.textContent = s;
     } else {
+      var g = tab.gutterRows, had = tab.rowHeights || [];
+      if (!tab.rowHeights) g.textContent = '';
       tab.lineCount = count;
-      tab._gutterMeasured = true;
-      var g = tab.gutterRows;
-      g.textContent = '';
-      for (var k = 0; k < count; k++) {
-        var d = document.createElement('div');
-        d.className = 'gl';
-        d.style.height = heights[k] + 'px';
-        d.textContent = String(k + 1);
-        g.appendChild(d);
+      tab.rowHeights = heights;
+      for (var k = 0, d = g.firstChild; k < count; k++) { // only what is different
+        if (k >= had.length) {
+          d = document.createElement('div');
+          d.className = 'gl';
+          d.textContent = String(k + 1);
+          g.appendChild(d);
+        }
+        if (had[k] !== heights[k]) d.style.height = heights[k] + 'px';
+        d = d.nextSibling;
       }
+      while (g.childNodes.length > count) g.lastChild.remove();
     }
     syncScroll(tab);
   }
@@ -2384,13 +2505,15 @@
     tab.jumpBack = null; // text changed: previous jump origin is stale
     updateDirty(tab);
     scheduleRecoverySync(); // mirror unsaved work (debounced)
-    clearTimeout(tab.hlTimer);
-    tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, HL_DEBOUNCE_MS);
-    // uncolored text appears at once, and so must its signs; otherwise they
-    // are redrawn together with the colors (or the measured rows)
-    if (tab.wrapEl.classList.contains('plain') && !settings.wordWrap) drawSigns(tab);
-    updateBracketMatch(tab);
-    updateStatus();
+    // The browser shows uncolored text by itself. With word wrap an unseen copy
+    // of all of it has to be measured for the line numbers: that can wait.
+    if (tab.wrapEl.classList.contains('plain') && settings.wordWrap) {
+      clearTimeout(tab.hlTimer);
+      tab.hlTimer = setTimeout(function () { rehighlight(tab, false); }, 50);
+      updateStatus();
+    } else {
+      drawSoon(tab);
+    }
   }
 
   // text: what was written to the file (default: the current content)
@@ -2407,6 +2530,7 @@
   /* ================= settings application ================= */
 
   function applySettingsToTab(tab) {
+    bringBackFar(tab);
     tab.wrapEl.classList.toggle('wrap', settings.wordWrap);
     tab.textarea.setAttribute('wrap', settings.wordWrap ? 'soft' : 'off');
     tab.gutter.classList.toggle('hidden', !settings.lineNumbers);
@@ -2430,11 +2554,13 @@
   // wrap at identical positions (otherwise they drift apart line by line).
   function syncScrollPad(tab) {
     var ta = tab.textarea;
-    var sbw = ta.offsetWidth - ta.clientWidth;
-    if (sbw < 0) sbw = 0;
+    var sbw = Math.max(0, ta.offsetWidth - ta.clientWidth), sbh = Math.max(0, ta.offsetHeight - ta.clientHeight);
+    if (tab.pads === sbw + ',' + sbh) return;
+    tab.pads = sbw + ',' + sbh;
+    bringBackFar(tab); // the lines may wrap differently
     // the signs lie above the textarea: they must end where its scrollbars begin
     tab.signs.style.right = sbw + 'px';
-    tab.signs.style.bottom = Math.max(0, ta.offsetHeight - ta.clientHeight) + 'px';
+    tab.signs.style.bottom = sbh + 'px';
     tab.pre.style.paddingRight = tab.marks.style.paddingRight = (8 + sbw) + 'px';
   }
 
@@ -2714,14 +2840,27 @@
     return out;
   }
 
+  // Writing the same text again would make the browser lay it out again.
+  function putText(id, text) {
+    var el = document.getElementById(id);
+    if (el.textContent !== text) el.textContent = text;
+  }
+
   function updateStatus() {
+    if (activeTab && activeTab.drawDue) { activeTab.drawDue(); return; } // the text comes first
+    showStatus();
+    if (activeTab) updateBracketMatch(activeTab);
+  }
+
+  // typing: counting the bytes waits for a pause
+  function showStatus(typing) {
     var tab = activeTab;
     document.getElementById('statusbar').classList.toggle('no-tab', !tab);
     document.getElementById('welcome').hidden = !!tab;
     updateFind();
     if (!tab) {
       var ids = ['st-pos', 'st-len', 'st-lang', 'st-eol', 'st-enc'];
-      for (var i = 0; i < ids.length; i++) document.getElementById(ids[i]).textContent = '';
+      for (var i = 0; i < ids.length; i++) putText(ids[i], '');
       return;
     }
     var ta = tab.textarea;
@@ -2729,16 +2868,18 @@
     var starts = lineStarts(ta.value);
     var ln = lineAt(starts, pos) + 1;
     var col = pos - starts[ln - 1] + 1;
-    document.getElementById('st-pos').textContent = 'Ln ' + ln + ', Col ' + col;
-    var count = settings.statusCount, size = textSizes(tab, count)[count];
-    document.getElementById('st-len').textContent = size + ' ' + (size === 1 ? count.slice(0, -1) : count);
+    putText('st-pos', 'Ln ' + ln + ', Col ' + col);
+    var count = settings.statusCount;
+    if (!typing || count !== 'bytes') {
+      var size = textSizes(tab, count)[count];
+      putText('st-len', size + ' ' + (size === 1 ? count.slice(0, -1) : count));
+    }
     var g = grammarForTab(tab);
     var langName = g ? g.name : 'Plain Text';
     if (tab.hlDisabled) langName += ' (coloring off: large file)';
-    document.getElementById('st-lang').textContent = langName;
-    document.getElementById('st-eol').textContent = eolName(tab.eol) + (tab.mixedEol ? ', mixed' : '');
-    document.getElementById('st-enc').textContent = encodingName(tab);
-    updateBracketMatch(tab);
+    putText('st-lang', langName);
+    putText('st-eol', eolName(tab.eol) + (tab.mixedEol ? ', mixed' : ''));
+    putText('st-enc', encodingName(tab));
   }
 
   function updateTitle() {
@@ -4267,9 +4408,9 @@
   // while the measured rows are not those of the current text.
   function linesInView(tab, n) {
     var ta = tab.textarea, lh = Math.round(settings.fontSize * 1.35);
-    var rows = settings.wordWrap ? tab.codeEl.children : null;
+    var rows = settings.wordWrap ? tab.rows : null;
     if (rows && rows.length !== n) return null;
-    var top = function (i) { return rows ? rows[i].offsetTop - rows[0].offsetTop : i * lh; };
+    var top = function (i) { return rows ? rowTop(rows[i]) - rowTop(rows[0]) : i * lh; };
     var lineAtY = function (y) {
       if (!rows) return Math.max(0, Math.min(n - 1, Math.floor(y / lh)));
       var lo = 0, hi = n - 1;
@@ -5037,11 +5178,11 @@
     if (target === activeTab.textarea) {
       var ta = target, lh = lineHeightPx(), style = getComputedStyle(ta);
       var before = ta.value.slice(0, ta.selectionStart), line = before.split('\n').length - 1;
-      var row = settings.wordWrap ? activeTab.codeEl.children[line] : null, cols = 0;
+      var row = settings.wordWrap ? activeTab.rows[line] : null, cols = 0;
       for (var i = before.lastIndexOf('\n') + 1; i < before.length; i++) {
         cols += before.charAt(i) === '\t' ? settings.tabSize - cols % settings.tabSize : 1;
       }
-      top = box.top + parseFloat(style.paddingTop) + (row ? row.offsetTop : line * lh) - ta.scrollTop;
+      top = box.top + parseFloat(style.paddingTop) + (row ? rowTop(row) : line * lh) - ta.scrollTop;
       bottom = top + (row ? row.offsetHeight : lh);
       if (!settings.wordWrap) x += parseFloat(style.paddingLeft) + cols * columnWidth(activeTab) - ta.scrollLeft;
     }
@@ -6267,7 +6408,9 @@
 
   function modalOpen() {
     var veil = document.getElementById('dialog-veil');
-    return !!document.querySelector('.sked-dialog-veil') || !!(veil && veil.style.display !== 'none');
+    // looked for with each key, so not in the whole document with all the text
+    for (var el = document.body.lastElementChild; el; el = el.previousElementSibling) if (el.className === 'sked-dialog-veil') return true;
+    return !!(veil && veil.style.display !== 'none');
   }
 
   function initKeys() {
@@ -6485,6 +6628,7 @@
     // Window resizing changes wrap widths and scrollbar presence; keep the
     // highlight layer, gutter and textarea aligned.
     window.addEventListener('resize', function () {
+      tabs.forEach(bringBackFar);
       for (var i = 0; i < tabs.length; i++) {
         syncScrollPad(tabs[i]);
         updateGutter(tabs[i]);
