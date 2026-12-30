@@ -47,6 +47,7 @@
  * from: the UI lives in ui/ there, next to the grammars/ and themes/ extension
  * folders. In the repository, that is the root. The current directory matters
  * only for relative names among the files to open: sked [files...]
+ * sked --pick-engine asks in the terminal which browser shows Sked from now on.
  */
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS /* fopen/sprintf/... are fine C99 here */
@@ -63,6 +64,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <time.h>
 
 #include "webui.h"
 #include "config.h"
@@ -755,8 +757,11 @@ static void cb_recent_clear(webui_event_t *e) {
     return_recent_json(e);
 }
 
+static const char *engine_json(void); /* further down */
+
 static void cb_get_config(webui_event_t *e) {
     config_reload_sections(); /* hand edits of all but settings and recent show up live */
+    const char *engine = engine_json();
     char *settings = config_settings_json();
     char *recent = config_recent_json();
     char *extensions = config_extensions_json();
@@ -766,15 +771,15 @@ static void cb_get_config(webui_event_t *e) {
     size_t len = (settings ? strlen(settings) : 2) + (recent ? strlen(recent) : 2) +
                  (extensions ? strlen(extensions) : 2) +
                  (selection ? strlen(selection) : 2) + (characters ? strlen(characters) : 2) +
-                 (path ? strlen(path) : 0) + 100;
+                 (path ? strlen(path) : 0) + strlen(engine) + 100;
     char *json = (char *)malloc(len);
     if (!settings || !recent || !extensions || !selection || !characters || !path || !json) {
         free(settings); free(recent); free(extensions); free(selection); free(characters); free(path); free(json);
         webui_return_string(e, "{\"ok\":false}");
         return;
     }
-    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"extensions\":%s,\"selection\":%s,\"characters\":%s}",
-             path, settings, recent, extensions, selection, characters);
+    snprintf(json, len, "{\"ok\":true,\"path\":\"%s\",\"settings\":%s,\"recent\":%s,\"extensions\":%s,\"selection\":%s,\"characters\":%s%s}",
+             path, settings, recent, extensions, selection, characters, engine);
     webui_return_string(e, json);
     free(settings); free(recent); free(extensions); free(selection); free(characters); free(path); free(json);
 }
@@ -2429,8 +2434,181 @@ static int enter_own_folder(void) {
 #endif
 }
 
+/* ---------------- the browser that shows Sked ---------------- */
+
+#define PAGE "ui/index.html"
+
+/* In the order in which WebUI looks for them. note: what to know about it */
+struct engine { size_t id; const char *key, *name, *note; };
+static const struct engine ENGINES[] = {
+    { Chrome, "chrome", "Google Chrome", NULL },
+    { Edge, "edge", "Microsoft Edge", NULL },
+    { Epic, "epic", "Epic", NULL },
+    { Vivaldi, "vivaldi", "Vivaldi", NULL },
+    { Brave, "brave", "Brave", NULL },
+    { Firefox, "firefox", "Firefox", "an ordinary browser window, with address bar" },
+    { Yandex, "yandex", "Yandex", NULL },
+    { Chromium, "chromium", "Chromium", NULL },
+#ifdef __APPLE__
+    { Safari, "safari", "Safari", "an ordinary browser tab, with address bar" },
+#endif
+};
+#define ENGINE_COUNT ((int)(sizeof ENGINES / sizeof ENGINES[0]))
+
+static int engine_exists(size_t win, const struct engine *e) {
+#ifdef __APPLE__
+    if (e->id == Safari) return access("/Applications/Safari.app", F_OK) == 0;
+#endif
+    return webui_browser_exist(win, e->id);
+}
+
+/* The one in the config file, or NULL */
+static const struct engine *engine_chosen(void) {
+    const char *key = config_get("engine");
+    int i;
+    for (i = 0; key && i < ENGINE_COUNT; i++) if (strcmp(ENGINES[i].key, key) == 0) return &ENGINES[i];
+    return NULL;
+}
+
+/* What Sked chooses by itself: one that is running, or else the first. NULL if
+ * it knows none that is installed. */
+static const struct engine *engine_own(size_t win) {
+    size_t best = webui_get_best_browser(win);
+    int i;
+    for (i = 0; i < ENGINE_COUNT; i++) if (ENGINES[i].id == best) return &ENGINES[i];
+    for (i = 0; i < ENGINE_COUNT; i++)
+        if (ENGINES[i].id != Safari && engine_exists(win, &ENGINES[i])) return &ENGINES[i];
+    return NULL;
+}
+
+static const struct engine *g_engine = NULL;        /* shows this window; NULL: unknown */
+static const struct engine *g_engine_missing = NULL; /* chosen, but it could not be used */
+
+/* The same for the page, for its About box: a part of the answer to get_config.
+ * how: auto (chosen by Sked), chosen (in the config file), or next (another one
+ * is chosen there, for the next start) or missing (it could not be used) */
+static const char *engine_json(void) {
+    static char out[160];
+    const struct engine *chosen = engine_chosen();
+    const char *how = !chosen ? "auto" : chosen == g_engine ? "chosen" : chosen == g_engine_missing ? "missing" : "next";
+    if (!g_engine) return "";
+    snprintf(out, sizeof out, ",\"engine\":{\"name\":\"%s\",\"how\":\"%s\",\"chosen\":\"%s\"}",
+             g_engine->name, how, chosen ? chosen->name : "");
+    return out;
+}
+
+/* Is it sked --pick-engine? To be asked before enter_own_folder(), which takes
+ * all arguments for names of files. */
+static int pick_args(void) {
+    if (g_argc != 2 || strcmp(g_argv[1], "--pick-engine") != 0) return 0;
+    g_argc = 1;
+    return 1;
+}
+
+/* sked --pick-engine: list the browsers, and read the number of one.
+ * Returns the exit code. */
+static int pick_engine(size_t win, FILE *in, FILE *out) {
+    const struct engine *there[sizeof ENGINES / sizeof ENGINES[0]], *chosen = engine_chosen(), *own, *now = NULL;
+    const char *key = config_get("engine");
+    char line[64], *end;
+    long number;
+    int i, n = 0, current = 0;
+    for (i = 0; i < ENGINE_COUNT; i++) if (engine_exists(win, &ENGINES[i])) there[n++] = &ENGINES[i];
+    if (!n) {
+        fprintf(out, "None of the browsers that Sked knows is installed. It will use the default browser.\n");
+        return 1;
+    }
+    own = engine_own(win);
+    for (i = 0; i < n; i++) if (there[i] == chosen) now = chosen;
+    if (key && !now) fprintf(out, "The config file says engine = %s, which is not available.\n\n", key);
+    fprintf(out, "Browsers that can show Sked:\n\n");
+    for (i = 0; i < n; i++) {
+        int is_current = there[i] == (now ? now : own);
+        if (is_current) current = i + 1;
+        fprintf(out, "%s %d  %s%s%s%s\n", is_current ? "*" : " ", i + 1, there[i]->name,
+                there[i]->note ? " (" : "", there[i]->note ? there[i]->note : "", there[i]->note ? ")" : "");
+    }
+    fprintf(out, "  0  let Sked choose: one that is running, or the first in the list%s\n\n", now ? "" : " (as it does now)");
+    if (current) fprintf(out, "* is used now. ");
+    fprintf(out, "Number of the one to use, or Enter to change nothing: ");
+    fflush(out);
+    if (!fgets(line, sizeof line, in)) line[0] = '\0';
+    line[strcspn(line, "\r\n")] = '\0';
+    if (!line[strspn(line, " \t")]) {
+        fprintf(out, "Nothing was changed.\n");
+        return 0;
+    }
+    number = strtol(line, &end, 10);
+    if (end == line || end[strspn(end, " \t")] || number < 0 || number > n) {
+        fprintf(out, "There is no such number. Nothing was changed.\n");
+        return 1;
+    }
+    config_set("engine", number ? there[number - 1]->key : NULL);
+    if (number) fprintf(out, "Sked will use %s from its next start on.\n", there[number - 1]->name);
+    else fprintf(out, "Sked will choose by itself from its next start on.\n");
+    fprintf(out, "This is kept in %s\n", config_path());
+    return 0;
+}
+
+#ifdef _WIN32
+/* sked.exe is a program without a console, and the command prompt does not wait
+ * for such programs: so it asks in a console window of its own, unless input and
+ * output are redirected. */
+static int pick_engine_console(size_t win) {
+    DWORD in = GetFileType(GetStdHandle(STD_INPUT_HANDLE)), out = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE));
+    int code, own = 0;
+    if (!GetConsoleWindow() && !((in == FILE_TYPE_PIPE || in == FILE_TYPE_DISK) && (out == FILE_TYPE_PIPE || out == FILE_TYPE_DISK))) {
+        if (!AllocConsole()) return 1;
+        SetConsoleTitleW(L"Sked");
+        if (!freopen("CONIN$", "r", stdin) || !freopen("CONOUT$", "w", stdout)) return 1;
+        own = 1;
+    }
+    code = pick_engine(win, stdin, stdout);
+    if (own) {
+        printf("\nPress Enter to close this window.");
+        fflush(stdout);
+        getchar();
+    }
+    return code;
+}
+#endif
+
+/* Open the window, in the chosen browser if it is there. */
+static void show_window(size_t win) {
+    const struct engine *e = engine_chosen();
+    if (e && !engine_exists(win, e)) {
+        g_engine_missing = e;
+        e = NULL;
+    }
+    if (!e) e = engine_own(win);
+    g_engine = e; /* before the page can ask */
+    if (e) {
+#ifdef __APPLE__
+        if (e->id == Safari) { /* unknown to WebUI: it runs the server, and macOS opens the page */
+            char url[128];
+            const char *base;
+            char *argv[] = { "open", "-a", "Safari", url, NULL };
+            webui_show_browser(win, PAGE, NoBrowser);
+            base = webui_get_url(win);
+            snprintf(url, sizeof url, "%s/%s", base ? base : "", PAGE);
+            if (base && run_quiet(argv, 0)) return;
+        } else
+#endif
+        {
+            time_t start = time(NULL);
+            if (webui_show_browser(win, PAGE, e->id)) return;
+            /* after the time WebUI waits for the page: it has started, but is slow */
+            if (time(NULL) - start > 15) return;
+        }
+        if (e == engine_chosen()) g_engine_missing = e;
+        g_engine = NULL;
+    }
+    webui_show(win, PAGE);
+}
+
 int main(int argc, char **argv) {
     size_t win;
+    int pick;
     g_argc = argc;
     g_argv = argv;
 #ifdef _WIN32
@@ -2442,6 +2620,7 @@ int main(int argc, char **argv) {
 #endif
 
     moved_args();
+    pick = pick_args();
     if (!enter_own_folder()) fprintf(stderr, "sked: cannot enter the folder of the program\n");
     win = g_win = webui_new_window();
     webui_set_size(win, 900, 650);
@@ -2501,6 +2680,14 @@ int main(int argc, char **argv) {
 #endif
     webui_bind(win, "open_in_browser", cb_open_in_browser);
 
+    if (pick) {
+#ifdef _WIN32
+        return pick_engine_console(win);
+#else
+        return pick_engine(win, stdin, stdout);
+#endif
+    }
+
     /* Served from the current directory, which is that of the program now:
        the UI page is ui/index.html; grammars/ and themes/ (the extension
        mechanism) are one level up, reachable via relative URLs. */
@@ -2517,7 +2704,7 @@ int main(int argc, char **argv) {
     window_icon_init(win);
     drop_init();
 #endif
-    webui_show(win, "ui/index.html");
+    show_window(win);
     webui_wait();
     webui_clean();
     return 0;

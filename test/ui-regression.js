@@ -2450,6 +2450,7 @@
     await show('c.txt');
     put('c.txt', 'C5');
     await menu('help', 'about');
+    for (let n = 0; n < 60 && !dialogs(); n++) await sleep(50);
     await activate();
     ok(dialogs() === 1 && !button('Reload'), 'an open dialog is not disturbed');
     await answer('OK');
@@ -3377,13 +3378,34 @@
     ok(titles().length === qa('.editor-surface').length, 'every tab has exactly one editor');
     const version = (await (await w.fetch('/VERSION')).text()).trim();
     await menu('help', 'about');
+    for (let n = 0; n < 60 && !dialogs(); n++) await sleep(50);
     ok(version && q('.sked-dialog-body').textContent.indexOf('Sked ' + version + ' ') === 0,
        'Help > About shows the version (' + version + ')');
     await sleep(200);
     const logo = q('.sked-dialog img');
     ok(logo && (logo.naturalWidth === 128 || !w.document.body.offsetWidth), 'and the logo');
+    ok(!/Browser:/.test(q('.sked-dialog-body').textContent), 'but no browser if sked does not tell it');
+    const aboutWidth = q('.sked-dialog').offsetWidth;
     button('OK').click();
     await sleep(30);
+    {
+      const getConfig = w.Bridge.getConfig, lines = [];
+      const widths = [];
+      for (const how of ['auto', 'chosen', 'next', 'missing']) {
+        w.Bridge.getConfig = async () => ({ ok: true, engine: { name: 'Microsoft Edge', how, chosen: how === 'auto' ? '' : 'Google Chrome' } });
+        await menu('help', 'about');
+        for (let n = 0; n < 60 && !dialogs(); n++) await sleep(50);
+        lines.push((/Browser: .*/.exec(q('.sked-dialog-body').textContent) || [''])[0]);
+        widths.push(q('.sked-dialog').offsetWidth);
+        button('OK').click();
+        await sleep(30);
+      }
+      w.Bridge.getConfig = getConfig;
+      ok(lines.join('|') === 'Browser: Microsoft Edge (chosen by Sked)|Browser: Microsoft Edge (your choice)|' +
+         'Browser: Microsoft Edge (next start: Google Chrome)|Browser: Microsoft Edge (Google Chrome is not available)',
+         'otherwise it shows the browser and whose choice it is');
+      ok(widths.every(x => x === aboutWidth), 'and is as wide as before (' + aboutWidth + '; ' + widths.join(', ') + ')');
+    }
     while (q('.tab')) {
       ctrl('w');
       await sleep(30);

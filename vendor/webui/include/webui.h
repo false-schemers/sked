@@ -430,6 +430,27 @@ WEBUI_EXPORT void webui_set_start_offscreen(size_t window);
 WEBUI_EXPORT void webui_set_disabled_features(size_t window, const char* features);
 
 /**
+ * @brief [Sked patch] Is this web browser installed? Same name as in WebUI 2.5.
+ *
+ * @param window The window number
+ * @param browser The web browser, one of `enum webui_browsers`
+ *
+ * @example bool there = webui_browser_exist(myWindow, Firefox);
+ */
+WEBUI_EXPORT bool webui_browser_exist(size_t window, size_t browser);
+
+/**
+ * @brief [Sked patch] The web browser `webui_show()` would use because it is
+ * running already, or `AnyBrowser`: the first one that is installed. Same name
+ * as in WebUI 2.5.
+ *
+ * @param window The window number
+ *
+ * @example size_t browser = webui_get_best_browser(myWindow);
+ */
+WEBUI_EXPORT size_t webui_get_best_browser(size_t window);
+
+/**
  * @brief Set the web browser profile to use. An empty `name` and `path` means
  * the default user profile. Need to be called before `webui_show()`.
  *

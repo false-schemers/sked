@@ -1762,6 +1762,40 @@ void webui_set_disabled_features(size_t window, const char* features) {
     _webui_core.wins[window]->disabled_features = features;
 }
 
+// [Sked patch] See patches/0005-browser-exist.patch
+bool webui_browser_exist(size_t window, size_t browser) {
+
+    // Initialization
+    _webui_init();
+
+    // Dereference
+    if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
+        return false;
+    _webui_window_t * win = _webui_core.wins[window];
+    bool exist = _webui_browser_exist(win, browser);
+    // What was found is remembered, but the path only of the last one:
+    // without a path the next call looks again
+    if (win->browser_path != NULL)
+        win->browser_path[0] = '\0';
+    return exist;
+}
+
+// [Sked patch] See patches/0005-browser-exist.patch
+size_t webui_get_best_browser(size_t window) {
+
+    // Initialization
+    _webui_init();
+
+    // Dereference
+    if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
+        return NoBrowser;
+    _webui_window_t * win = _webui_core.wins[window];
+    size_t browser = _webui_find_the_best_browser(win);
+    if (win->browser_path != NULL)
+        win->browser_path[0] = '\0';
+    return browser;
+}
+
 void webui_set_position(size_t window, unsigned int x, unsigned int y) {
 
     #ifdef WEBUI_LOG

@@ -1,0 +1,77 @@
+diff --git a/vendor/webui/include/webui.h b/vendor/webui/include/webui.h
+index bcbc798..dee2d58 100644
+--- a/vendor/webui/include/webui.h
++++ b/vendor/webui/include/webui.h
+@@ -429,6 +429,27 @@ WEBUI_EXPORT void webui_set_start_offscreen(size_t window);
+  */
+ WEBUI_EXPORT void webui_set_disabled_features(size_t window, const char* features);
+ 
++/**
++ * @brief [Sked patch] Is this web browser installed? Same name as in WebUI 2.5.
++ *
++ * @param window The window number
++ * @param browser The web browser, one of `enum webui_browsers`
++ *
++ * @example bool there = webui_browser_exist(myWindow, Firefox);
++ */
++WEBUI_EXPORT bool webui_browser_exist(size_t window, size_t browser);
++
++/**
++ * @brief [Sked patch] The web browser `webui_show()` would use because it is
++ * running already, or `AnyBrowser`: the first one that is installed. Same name
++ * as in WebUI 2.5.
++ *
++ * @param window The window number
++ *
++ * @example size_t browser = webui_get_best_browser(myWindow);
++ */
++WEBUI_EXPORT size_t webui_get_best_browser(size_t window);
++
+ /**
+  * @brief Set the web browser profile to use. An empty `name` and `path` means
+  * the default user profile. Need to be called before `webui_show()`.
+diff --git a/vendor/webui/src/webui.c b/vendor/webui/src/webui.c
+index e24e749..f46f673 100644
+--- a/vendor/webui/src/webui.c
++++ b/vendor/webui/src/webui.c
+@@ -1762,6 +1762,40 @@ void webui_set_disabled_features(size_t window, const char* features) {
+     _webui_core.wins[window]->disabled_features = features;
+ }
+ 
++// [Sked patch] See patches/0005-browser-exist.patch
++bool webui_browser_exist(size_t window, size_t browser) {
++
++    // Initialization
++    _webui_init();
++
++    // Dereference
++    if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
++        return false;
++    _webui_window_t * win = _webui_core.wins[window];
++    bool exist = _webui_browser_exist(win, browser);
++    // What was found is remembered, but the path only of the last one:
++    // without a path the next call looks again
++    if (win->browser_path != NULL)
++        win->browser_path[0] = '\0';
++    return exist;
++}
++
++// [Sked patch] See patches/0005-browser-exist.patch
++size_t webui_get_best_browser(size_t window) {
++
++    // Initialization
++    _webui_init();
++
++    // Dereference
++    if (_webui_mtx_is_exit_now(WEBUI_MUTEX_NONE) || _webui_core.wins[window] == NULL)
++        return NoBrowser;
++    _webui_window_t * win = _webui_core.wins[window];
++    size_t browser = _webui_find_the_best_browser(win);
++    if (win->browser_path != NULL)
++        win->browser_path[0] = '\0';
++    return browser;
++}
++
+ void webui_set_position(size_t window, unsigned int x, unsigned int y) {
+ 
+     #ifdef WEBUI_LOG

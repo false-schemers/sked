@@ -107,6 +107,11 @@ static section_t g_sections[SECTIONS] = { /* in the order they are written */
 
 static char g_store[CONFIG_PATH_MAX] = "";
 
+/* The setting that another program run changes, sked --pick-engine. A Sked that
+ * is running must not write back the one it has read at its start. */
+#define ENGINE_KEY "engine"
+static int g_engine_set = 0; /* being changed here just now */
+
 /* ---------------- small helpers ---------------- */
 
 static char *rdup(const char *s) {
@@ -170,6 +175,29 @@ static int setting_find(const char *key) {
     for (i = 0; i < g_nsettings; i++)
         if (strcmp(g_settings[i].key, key) == 0) return i;
     return -1;
+}
+
+/* Change a setting in memory; a NULL value removes it. Returns 1 if anything changed. */
+static int setting_put(const char *key, const char *value) {
+    int i = setting_find(key);
+    if (!value) {
+        if (i < 0) return 0;
+        free(g_settings[i].key); free(g_settings[i].value);
+        for (; i < g_nsettings - 1; i++) g_settings[i] = g_settings[i + 1];
+        g_nsettings--;
+        return 1;
+    }
+    if (i >= 0) {
+        if (strcmp(g_settings[i].value, value) == 0) return 0;
+        free(g_settings[i].value);
+        g_settings[i].value = rdup(value);
+        return 1;
+    }
+    if (g_nsettings >= (int)(sizeof g_settings / sizeof g_settings[0])) return 0;
+    g_settings[g_nsettings].key = rdup(key);
+    g_settings[g_nsettings].value = rdup(value);
+    g_nsettings++;
+    return 1;
 }
 
 static int recent_find(const char *path) {
@@ -263,6 +291,10 @@ static void save(void) {
           "#                shows of them)\n"
           "#   newFileType  the language last chosen under New File, which\n"
           "#                Ctrl+Shift+N uses again: a file name in grammars/\n"
+          "#   engine       the browser that shows Sked: chrome, edge, epic,\n"
+          "#                vivaldi, brave, firefox, yandex, chromium, or safari\n"
+          "#                on a Mac; sked --pick-engine sets it. Without it\n"
+          "#                Sked chooses\n"
           "#   selectionEmbellishment  true | false (allow the browser's\n"
           "#                selection popups, e.g. Rewrite with Copilot)\n"
           "#   selectionTimeout  seconds a run command may take before it is\n"
@@ -338,7 +370,7 @@ static void save(void) {
  * does not have a section, what is in memory stays. */
 void config_reload_sections(void) {
     FILE *f;
-    char line[CONFIG_PATH_MAX];
+    char line[CONFIG_PATH_MAX], engine[64] = "";
     int section = IN_UNKNOWN, first = 1, good = 1, next, i;
     struct { char **lines; int n; int present; } found[SECTIONS];
     if (!g_store[0]) return;
@@ -359,10 +391,18 @@ void config_reload_sections(void) {
             if (section >= 0) found[section].present = 1;
         } else if (section >= 0 && (*s || g_sections[section].blanks)) {
             good = list_push(&found[section].lines, &found[section].n, s);
+        } else if (section == IN_SETTINGS && *s != '#' && *s != ';') {
+            char *eq = strchr(s, '=');
+            if (!eq) continue;
+            *eq = '\0';
+            if (strcmp(trim(s), ENGINE_KEY) != 0) continue;
+            strip_comment(eq + 1);
+            snprintf(engine, sizeof engine, "%s", trim(eq + 1));
         }
     }
     if (ferror(f)) good = 0;
     fclose(f);
+    if (good && !g_engine_set) setting_put(ENGINE_KEY, *engine ? engine : NULL);
     for (i = 0; i < SECTIONS; i++) {
         if (!good || !found[i].present) { list_free(&found[i].lines, &found[i].n); continue; }
         drop_blank_end(found[i].lines, &found[i].n);
@@ -472,29 +512,11 @@ const char *config_get(const char *key) {
 }
 
 void config_set(const char *key, const char *value) {
-    int i;
     if (!key || !*key) return;
-    i = setting_find(key);
-    if (!value) { /* remove */
-        if (i >= 0) {
-            free(g_settings[i].key); free(g_settings[i].value);
-            for (; i < g_nsettings - 1; i++) g_settings[i] = g_settings[i + 1];
-            g_nsettings--;
-        }
-        save();
-        return;
-    }
-    if (i >= 0) {
-        if (strcmp(g_settings[i].value, value) == 0) return; /* unchanged: no write */
-        free(g_settings[i].value);
-        g_settings[i].value = rdup(value);
-    } else {
-        if (g_nsettings >= (int)(sizeof g_settings / sizeof g_settings[0])) return;
-        g_settings[g_nsettings].key = rdup(key);
-        g_settings[g_nsettings].value = rdup(value);
-        g_nsettings++;
-    }
+    if (!setting_put(key, value) && value) return; /* unchanged: no write */
+    g_engine_set = strcmp(key, ENGINE_KEY) == 0;
     save();
+    g_engine_set = 0;
 }
 
 int config_recent_count(void) {

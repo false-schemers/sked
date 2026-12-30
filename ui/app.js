@@ -6236,15 +6236,31 @@
           : 'Selection embellishment off — browser popups suppressed, all of them after a restart');
         break;
       case 'about':
-        skedDialog({ kind: 'alert', logo: true, message:
-                  'Sked' + (appVersion ? ' ' + appVersion : '') +
-                  ' — a simple editor with syntax coloring.\n\n' +
-                  'C99 + WebUI shell, zero-dependency JS frontend.\n' +
-                  'Grammars are data-only JSON files in grammars/.\n' +
-                  'Running mode: ' + Bridge.mode() +
-                  (configFilePath ? '\nConfig file: ' + configFilePath : '') });
+        // asked anew: sked --pick-engine may have changed the choice meanwhile
+        Bridge.getConfig().then(function (cfg) {
+          if (modalOpen()) return;
+          skedDialog({ kind: 'alert', logo: true, message:
+                    'Sked' + (appVersion ? ' ' + appVersion : '') +
+                    ' — a simple editor with syntax coloring.\n\n' +
+                    'C99 + WebUI shell, zero-dependency JS frontend.\n' +
+                    'Grammars are data-only JSON files in grammars/.\n' +
+                    'Running mode: ' + Bridge.mode() +
+                    (cfg && cfg.engine ? '\nBrowser: ' + engineText(cfg.engine) : '') +
+                    (configFilePath ? '\nConfig file: ' + configFilePath : '') });
+        });
         break;
     }
+  }
+
+  // The browser that shows this window, for the About box. From sked itself:
+  // some browsers pretend to be Chrome.
+  function engineText(engine) {
+    return engine.name + ({
+      auto: ' (chosen by Sked)',
+      chosen: ' (your choice)',
+      next: ' (next start: ' + engine.chosen + ')',
+      missing: ' (' + engine.chosen + ' is not available)'
+    }[engine.how] || '');
   }
 
   /* ================= global keys, misc ================= */

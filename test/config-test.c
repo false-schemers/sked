@@ -399,6 +399,27 @@ int main(void) {
         free(js);
     }
 
+    /* sked --pick-engine changes the file while another Sked is running */
+    {
+        FILE *f = fopen(tmp, "wb");
+        fputs("[settings]\nengine = edge\nfontSize = 14\n", f);
+        fclose(f);
+        config_init(tmp);
+        f = fopen(tmp, "wb");
+        fputs("[settings]\nengine = firefox # mine\nfontSize = 14\n", f);
+        fclose(f);
+        config_set("fontSize", "15");
+        config_init(tmp);
+        ok(config_get("engine") && strcmp(config_get("engine"), "firefox") == 0 && strcmp(config_get("fontSize"), "15") == 0,
+           "a browser picked meanwhile is not overwritten");
+        config_set("engine", "chrome");
+        config_init(tmp);
+        ok(config_get("engine") && strcmp(config_get("engine"), "chrome") == 0, "a new choice is saved");
+        config_set("engine", NULL);
+        config_init(tmp);
+        ok(!config_get("engine"), "and can be removed");
+    }
+
     /* memory-only mode */
     config_init(NULL);
     config_set("theme", "x");

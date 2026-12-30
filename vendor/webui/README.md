@@ -1,4 +1,4 @@
-This directory is a source snapshot of WebUI 2.4.2 with four small patches
+This directory is a source snapshot of WebUI 2.4.2 with five small patches
 (git tag "2.4.2", https://github.com/webui-dev/webui), vendored so that
 Sked builds completely offline — no downloads needed.
 
@@ -34,6 +34,9 @@ Patches (already applied to the sources; marked "[Sked patch]" there):
   patches/0004-disabled-features.patch
       Adds webui_set_disabled_features(): Chromium-based browsers start without
       the features it names, such as Edge's offers to write the text.
+  patches/0005-browser-exist.patch
+      Adds webui_browser_exist() and webui_get_best_browser(), which WebUI 2.5
+      has under the same names, for the list of sked --pick-engine.
 
 Do not make other edits to these files. To update, replace the snapshot
 wholesale (re-copy from the new tag), then reapply the patches from the repository root:
@@ -41,4 +44,5 @@ wholesale (re-copy from the new tag), then reapply the patches from the reposito
   git apply vendor/webui/patches/0002-start-offscreen.patch
   git apply vendor/webui/patches/0003-ipv4-address.patch
   git apply vendor/webui/patches/0004-disabled-features.patch
+  git apply vendor/webui/patches/0005-browser-exist.patch
 `nmake /f NMAKEFILE test` fails if a patch is missing.

@@ -71,6 +71,19 @@ static void check_features(const char *features, size_t browser, const char *exp
 }
 
 int main(void) {
+    { /* asking for browsers must not mix up their paths */
+        size_t w = webui_new_window(), b, found = 0;
+        int clean = 1;
+        for (b = Chrome; b <= Chromium; b++) {
+            if (webui_browser_exist(w, b)) found++;
+            if (!_webui_is_empty(_webui_core.wins[w]->browser_path)) clean = 0;
+        }
+        b = webui_get_best_browser(w);
+        clean = clean && _webui_is_empty(_webui_core.wins[w]->browser_path) && (b == AnyBrowser || webui_browser_exist(w, b));
+        checks++;
+        if (!clean) failures++;
+        printf("%s installed browsers are found (%d here), and no path is left behind\n", clean ? "ok   " : "FAIL ", (int)found);
+    }
     check_features("a,b", Edge, " --disable-features=Translate,a,b ", "features to go without, Edge: one option for all");
     check_features(NULL, Edge, " --disable-features=Translate ", "no features to go without: options unchanged");
     check_features("a,b", Firefox, NULL, "features to go without, Firefox: options unchanged");

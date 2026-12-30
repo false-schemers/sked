@@ -24,7 +24,14 @@ static void ok(int cond, const char *desc) {
 /* ---- WebUI stubs ---- */
 size_t webui_new_window(void) { return 1; }
 size_t webui_bind(size_t w, const char *el, void (*f)(webui_event_t *)) { (void)w; (void)el; (void)f; return 1; }
-bool webui_show(size_t w, const char *c) { (void)w; (void)c; return true; }
+static int g_shown_any = 0;
+bool webui_show(size_t w, const char *c) { (void)w; (void)c; g_shown_any++; return true; }
+static int g_installed[16], g_shown = -1; /* pretended browsers, and the one a window was opened with */
+static size_t g_best = AnyBrowser;
+bool webui_show_browser(size_t w, const char *c, size_t b) { (void)w; (void)c; g_shown = (int)b; return true; }
+bool webui_browser_exist(size_t w, size_t b) { (void)w; return b < 16 && g_installed[b]; }
+size_t webui_get_best_browser(size_t w) { (void)w; return g_best; }
+const char *webui_get_url(size_t w) { (void)w; return "http://127.0.0.1:1"; }
 void webui_wait(void) {}
 void webui_clean(void) {}
 void webui_set_timeout(size_t s) { (void)s; }
@@ -58,6 +65,33 @@ static const char *call(void (*cb)(webui_event_t *), const char *a, const char *
 
 /* ---- helpers ---- */
 static char g_dir[2048]; /* test directory; contains a space and non-ASCII */
+
+/* sked --pick-engine with this input; its output is in g_said */
+static char g_said[4096];
+static int pick(const char *input, const char *file) {
+    FILE *in, *out;
+    size_t n;
+    int code;
+    char other[4096];
+    snprintf(other, sizeof other, "%s.out", file);
+    in = fopen_utf8(file, "wb");
+    if (!in) return -1;
+    fputs(input, in);
+    fclose(in);
+    in = fopen_utf8(file, "rb");
+    out = fopen_utf8(other, "wb");
+    if (!in || !out) return -1;
+    code = pick_engine(1, in, out);
+    fclose(in);
+    fclose(out);
+    out = fopen_utf8(other, "rb");
+    n = out ? fread(g_said, 1, sizeof g_said - 1, out) : 0;
+    g_said[n] = '\0';
+    if (out) fclose(out);
+    remove_utf8(file);
+    remove_utf8(other);
+    return code;
+}
 
 static const char *in_dir(const char *name) {
     static char buf[4][4096];
@@ -323,6 +357,61 @@ int main(int argc, char **argv) {
         remove_utf8(in_dir("stamp.txt"));
         ok(strcmp(call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL), "") == 0, "a deleted file has none");
         ok(strcmp(call(cb_file_stamp, "", NULL, NULL, NULL), "?") == 0, "without a path nothing is claimed");
+    }
+
+    /* --- the browser that shows Sked --- */
+    {
+        const char *file = in_dir("pick");
+        char keep[4096];
+        snprintf(keep, sizeof keep, "%s", file);
+        {
+            char *args[] = { "sked", "--pick-engine", NULL }, *files[] = { "sked", "a.txt", NULL };
+            char **argv = g_argv;
+            int argc = g_argc, is, isnt;
+            g_argc = 2; g_argv = args;
+            is = pick_args() && g_argc == 1;
+            g_argc = 2; g_argv = files;
+            isnt = !pick_args() && g_argc == 2;
+            g_argc = argc; g_argv = argv;
+            ok(is && isnt, "--pick-engine is not taken for a file");
+        }
+        config_set("engine", NULL);
+        memset(g_installed, 0, sizeof g_installed);
+#ifndef __APPLE__ /* a Mac always has Safari */
+        ok(pick("1\n", keep) == 1 && !config_get("engine") && strstr(g_said, "None of the browsers"), "without a known browser there is nothing to pick");
+#endif
+        g_installed[Edge] = g_installed[Firefox] = 1;
+        ok(pick("\n", keep) == 0 && !config_get("engine") && strstr(g_said, "* 1  Microsoft Edge\n") && strstr(g_said, "  2  Firefox (") &&
+           strstr(g_said, "as it does now") && !strstr(g_said, "Chrome"), "the installed browsers are listed, with the one in use");
+        g_best = Firefox;
+        ok(pick("", keep) == 0 && strstr(g_said, "* 2  Firefox"), "a running one is in use first");
+        g_best = AnyBrowser;
+        ok(pick("2\r\n", keep) == 0 && config_get("engine") && strcmp(config_get("engine"), "firefox") == 0, "a number picks one");
+        ok(pick("\n", keep) == 0 && strstr(g_said, "* 2  Firefox") && !strstr(g_said, "as it does now") && config_get("engine"), "it is kept if nothing is entered");
+        ok(pick("17\n", keep) == 1 && pick("-1\n", keep) == 1 && pick("1x\n", keep) == 1 && strcmp(config_get("engine"), "firefox") == 0, "or if there is no such number");
+        g_shown = -1; g_shown_any = 0;
+        show_window(1);
+        ok(g_shown == Firefox && !g_shown_any, "the window opens with it");
+        ok(strstr(engine_json(), "\"name\":\"Firefox\",\"how\":\"chosen\""), "which the About box can tell");
+        config_set("engine", "edge");
+        ok(strstr(engine_json(), "\"name\":\"Firefox\",\"how\":\"next\",\"chosen\":\"Microsoft Edge\""), "also what comes next");
+        config_set("engine", "firefox");
+        g_installed[Firefox] = 0;
+        g_shown = -1;
+        show_window(1);
+        ok(g_shown == Edge && !g_shown_any && strstr(engine_json(), "\"name\":\"Microsoft Edge\",\"how\":\"missing\",\"chosen\":\"Firefox\""),
+           "or with another one once it is gone");
+        g_installed[Edge] = 0;
+        g_shown = -1;
+        show_window(1);
+        ok(g_shown == -1 && g_shown_any == 1 && !*engine_json(), "or with whatever WebUI finds");
+        g_installed[Edge] = 1;
+        config_set("engine", NULL);
+        show_window(1);
+        ok(g_shown == Edge && strstr(engine_json(), "\"how\":\"auto\""), "or with the one that Sked chooses");
+        config_set("engine", "firefox");
+        ok(pick("\n", keep) == 0 && strstr(g_said, "engine = firefox, which is not available") && strstr(g_said, "* 1  Microsoft Edge"), "and the list tells that");
+        ok(pick("0\n", keep) == 0 && !config_get("engine"), "0 leaves the choice to Sked again");
     }
 
     /* --- the clipboard (never the real one) --- */

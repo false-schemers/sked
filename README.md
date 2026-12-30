@@ -382,7 +382,7 @@ Sked is a portable text editor prototype:
 | `grammars/*.json` | **The extension mechanism.** Each file = one language. Drop a new file in, restart, done. |
 | `grammars/LICENSES.md` | Sources and licenses of the grammars converted from TextMate grammars. |
 | `themes/*.css` | The themes: scope→color stylesheets, which can also set the colors of the window (see `nord-dark.css`). `sked-light.css` ports the palette of [textmate-scheme-support](https://github.com/false-schemers/textmate-scheme-support), `nord-dark.css` has the colors of [Nord](https://www.nordtheme.com), `vscode-light.css` those of Light 2026, the default light theme of VS Code, and the others those of the themes they are named after ([Dracula](https://draculatheme.com), [Gruvbox](https://github.com/morhetz/gruvbox), Monokai, One Dark of Atom, [Solarized](https://ethanschoonover.com/solarized)). See [Adding a theme](#adding-a-theme). |
-| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with four small patches — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
+| `vendor/webui/` | Source snapshot of [WebUI](https://github.com/webui-dev/webui) 2.4.2 (MIT) with five small patches — vendored so the project builds fully offline. See `vendor/webui/README.md`. |
 | `vendor/markdown-it/` | [markdown-it](https://github.com/markdown-it/markdown-it) 14.4.1 (MIT), unchanged. Loaded when a Markdown text is previewed for the first time. |
 | `tools/textmate.js`, `tools/textmate.json` | Makes a grammar file out of a TextMate grammar; what it needs to know per language. |
 | `tools/devserver.js` | Optional, dependency-free Node static server so you can use/dev the editor in a normal browser. |
@@ -442,7 +442,20 @@ to open may be relative to the current directory:
 ```sh
 ./sked                  # starts without a document
 ./sked foo.scm bar.txt  # open files from the command line
+./sked --pick-engine    # choose the browser that shows Sked
 ```
+
+Sked shows its window with a browser that is installed: Chrome, Edge, Epic, Vivaldi, Brave,
+Firefox, Yandex or Chromium. By itself it takes one that is running, or else the first of these
+that it finds. `--pick-engine` opens no window; it lists the installed ones in the
+terminal, marks the one in use, and reads the number of another one. The choice is kept as `engine`
+in the config file and counts from the next start on; if the browser is removed later, Sked
+chooses by itself again. Help → About shows the browser in use. (On Windows, where `sked.exe` has no terminal, the list appears in a console
+window of its own.)
+
+Firefox shows Sked in an ordinary window with its address bar. On a Mac the list has Safari, too,
+which can only show it as an ordinary tab: it has no windows without address bar that other
+programs can open. There Exit cannot close the tab, and some shortcuts may belong to Safari.
 
 ## Configuration file
 
@@ -477,6 +490,7 @@ previewSync = true         # the preview pane and the text scroll together
 autoPreview = false        # open the preview pane with each Markdown or HTML document
 statusCount = characters   # what the status bar counts: lines, characters or bytes
 newFileType = python.json  # the last choice under New File, used by Ctrl+Shift+N
+engine = edge              # the browser that shows Sked, see Running; without it Sked chooses
 selectionTimeout = 20      # seconds a run command may take (0 = unlimited)
 selectionOutputLimit = 1048576  # max bytes read from a run command's
                           # ${OUT} file (0 = unlimited)
