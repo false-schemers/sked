@@ -613,6 +613,19 @@
     };
     const filled = await external(0);
     ok(/^m72m /.test(filled) && !line(), 'external commands get the margin column, even while the line is hidden (' + filled.slice(0, 12) + ')');
+    await api('selection', JSON.stringify(['0: Place = run echo c${COL}t${TAB}x ${IN}> ${OUT}']));
+    const startsAt = async (text, at, size) => { // what a command gets for the selection from at to the end
+      await pick('tabs', 'tabsize:' + size);
+      newTab(text);
+      ta().setSelectionRange(at, text.length);
+      q('.menu[data-menu=selection] > button').click();
+      await sleep(150);
+      q('button[data-cmd="sel:0"]').click();
+      for (let t = 0; t < 100 && ta().value === text; t++) await sleep(50);
+      return ta().value.slice(at).split(' ')[0];
+    };
+    const starts = [await startsAt('\t(a)', 1, 8), await startsAt('x\n\t  (a)', 5, 4), await startsAt('ab\t(a)', 3, 8), await startsAt('x\n  (a\n\tb)', 4, 8)];
+    ok(starts.join() === 'c8t8x,c6t4x,c8t8x,c2t8x', 'and the column on the screen, with the tab stops (' + starts.join() + ')');
 
     // --- right-click menu of the text ---
     const parts = () => { // the parts between the lines, joined

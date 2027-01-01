@@ -1262,12 +1262,12 @@ static void moved_args(void) {
 }
 
 /* ---------------- external selection commands: run <command> ----------------
- * The command line arrives with ${COL} and ${ARGS} already substituted by
- * the UI; this binding replaces ${IN} and ${OUT} with full paths of
- * temporary files. ${IN} receives the selection (UTF-8, internal \n line
- * ends); the command runs through the shell with the sked executable's own
- * directory as the current directory (a cd prefix inside the shell
- * command, so the process cwd is never disturbed) and is stopped, children
+ * The command line arrives with ${COL}, ${TAB}, ${MARGIN} and ${ARGS}
+ * already substituted by the UI; this binding replaces ${IN} and ${OUT}
+ * with full paths of temporary files. ${IN} receives the selection (UTF-8,
+ * internal \n line ends); the command runs through the shell with the sked
+ * executable's own directory as the current directory (a cd prefix inside the
+ * shell command, so the process cwd is never disturbed) and is stopped, children
  * included, after the caller's timeout in seconds (0 = never). ${OUT} is
  * read back and returned base64-encoded, bounded by the caller's size limit
  * (0 = unlimited). The UI validates UTF-8 and zero bytes. */

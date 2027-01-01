@@ -6183,10 +6183,11 @@
 
   // External command (run <command>): the selection is written to a temp
   // file the command reads as ${IN}; its ${OUT} file replaces the selection.
-  // ${COL} (0-based column of the selection start) and ${ARGS} (asked in a
-  // small dialog, inserted verbatim) are substituted here, as is ${MARGIN},
-  // the right margin column, whether its line is shown or not; ${IN}/${OUT}
-  // are substituted by the backend. The replacement is a single undo step.
+  // ${COL} (0-based column of the selection start, as it is on the screen),
+  // ${TAB} (distance of the tab stops) and ${ARGS} (asked in a small dialog,
+  // inserted verbatim) are substituted here, as is ${MARGIN}, the right margin
+  // column, whether its line is shown or not; ${IN}/${OUT} are substituted by
+  // the backend. The replacement is a single undo step.
   async function runExternalCommand(c, start, end) {
     var tab = activeTab;
     var ta = tab.textarea;
@@ -6198,9 +6199,8 @@
       if (answer === null) { setMessage(c.label + ' cancelled'); return; }
       argsText = answer; // substituted verbatim, no sanitation
     }
-    var before = ta.value.slice(0, start);
-    var col0 = start - (before.lastIndexOf('\n') + 1); // 0-based column
-    var cmdline = template.split('${COL}').join(String(col0))
+    var cmdline = template.split('${COL}').join(String(columnOfOffset(ta.value, start)))
+                          .split('${TAB}').join(String(settings.tabSize))
                           .split('${MARGIN}').join(String(settings.rightMargin))
                           .split('${ARGS}').join(argsText);
     setMessage('Running: ' + c.label + '…');

@@ -169,7 +169,8 @@ Sked is a portable text editor prototype:
   command must contain `${IN}` and `${OUT}` (full paths of temporary files:
   the first holds the selected text, the second is read back as the
   replacement); `${COL}` is replaced by the 0-based column of the selection
-  start, `${MARGIN}` by the right margin column (e.g.
+  start, as it is on the screen: a tab counts up to the next tab stop, `${TAB}` by the
+  distance of the tab stops (`Tabs` in the status bar), `${MARGIN}` by the right margin column (e.g.
   `4: Fill = run fmt -w ${MARGIN} ${IN} > ${OUT}`), and `${ARGS}` — if present — makes a small *Arguments:* dialog
   appear first, whose entered text is inserted verbatim. The command is
   executed by the shell with Sked's own directory as the current directory,
@@ -509,7 +510,7 @@ selectionEmbellishment = false  # true allows the browser's selection
 # symbols: lowercase, uppercase, titlecase,
 #   trim-eol, trim, sort-asc, sort-desc, reverse-lines
 # or = run <command> with ${IN}, ${OUT}, and
-#   optionally ${COL}, ${MARGIN} and ${ARGS} (see above)
+#   optionally ${COL}, ${TAB}, ${MARGIN} and ${ARGS} (see above)
 0: Convert to lowercase = lowercase
 1: Convert to UPPERCASE [Ctrl+Alt+U] = uppercase
 3: Reverse = run rev ${IN} > ${OUT}
