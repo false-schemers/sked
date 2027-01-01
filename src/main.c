@@ -3,7 +3,8 @@
  *
  * Deliberately minimal: all editing state lives in JavaScript.
  * This file only provides native file operations as WebUI bindings:
- *   read_file(path)            -> {"ok":true,"stamp":"...","data":"<base64>"}
+ *   read_file(path, most)      -> {"ok":true,"stamp":"...","size":N,"data":"<base64>"}
+ *                                 (only the start of a file larger than most bytes)
  *   write_file(path, base64)   -> {"ok":true,"stamp":"..."}
  *   file_stamp(path)           -> stamp, "" (no such file) or "?" (can't tell)
  * (a stamp is the size and time of a file: it differs once the file changed)
@@ -515,11 +516,30 @@ static void cb_file_stamp(webui_event_t *e) {
     webui_return_string(e, stamp);
 }
 
+/* The size of an open file, which is at its start again then; -1 if unknown.
+ * (long has 32 bits on Windows, too few for a file above 2 GB.) */
+static long long open_file_size(FILE *f) {
+    long long size;
+#ifdef _WIN32
+    if (_fseeki64(f, 0, SEEK_END) != 0) return -1;
+    size = _ftelli64(f);
+#else
+    if (fseek(f, 0, SEEK_END) != 0) return -1;
+    size = ftell(f);
+#endif
+    rewind(f);
+    return size;
+}
+
+#define HEAD_SIZE 65536 /* what is read of a file that is too large, as in bridge.js */
+
 static void cb_read_file(webui_event_t *e) {
     const char *path = webui_get_string_at(e, 0);
+    const char *most_s = webui_get_string_at(e, 1);
+    long long most = most_s && *most_s ? atoll(most_s) : 0; /* 0 = any size */
     char stamp[STAMP_MAX];
     FILE *f;
-    long size;
+    long long size, whole;
     unsigned char *data;
     char *b64, *esc, *json;
     size_t json_len;
@@ -528,10 +548,9 @@ static void cb_read_file(webui_event_t *e) {
     file_stamp(path, stamp); /* first: a change while reading is noticed later */
     f = fopen_utf8(path, "rb");
     if (!f) { webui_return_string(e, "{\"ok\":false}"); return; }
-    fseek(f, 0, SEEK_END);
-    size = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    size = whole = open_file_size(f);
     if (size < 0) { fclose(f); webui_return_string(e, "{\"ok\":false}"); return; }
+    if (most > 0 && size > most && size > HEAD_SIZE) size = HEAD_SIZE;
     data = (unsigned char *)malloc((size_t)size + 1);
     if (!data) { fclose(f); webui_return_string(e, "{\"ok\":false}"); return; }
     if (size > 0 && fread(data, 1, (size_t)size, f) != (size_t)size) {
@@ -544,10 +563,10 @@ static void cb_read_file(webui_event_t *e) {
     esc = json_escape(b64);
     free(b64);
     if (!esc) { webui_return_string(e, "{\"ok\":false}"); return; }
-    json_len = strlen(esc) + STAMP_MAX + 48;
+    json_len = strlen(esc) + STAMP_MAX + 80;
     json = (char *)malloc(json_len);
     if (!json) { free(esc); webui_return_string(e, "{\"ok\":false}"); return; }
-    snprintf(json, json_len, "{\"ok\":true,\"stamp\":\"%s\",\"data\":\"%s\"}", stamp, esc);
+    snprintf(json, json_len, "{\"ok\":true,\"stamp\":\"%s\",\"size\":%lld,\"data\":\"%s\"}", stamp, whole, esc);
     webui_return_string(e, json);
     free(esc);
     free(json);

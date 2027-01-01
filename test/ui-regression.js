@@ -276,6 +276,8 @@
     const all = [];
     for (let i = 0; i < 256; i++) if (i !== 13) all.push(i);
     await drop(all);
+    button('Open Anyway').click(); // it has a zero byte
+    await sleep(50);
     await save();
     ok(String(saved) === String(all), 'every byte value round-trips');
 
@@ -2330,6 +2332,77 @@
       ok(file.text === 'mine' && !unsaved('h.txt'), 'Replace saves');
       ctrl('w'); await sleep(30);
       w.Bridge.saveFile = own.save; w.Bridge.fileStamp = own.stamp;
+    }
+    { // --- binary and large files ---
+      const touchWas = w.Bridge.recentTouch, maxWas = w.Bridge.maxFile, touched = [], real = w.realBridge;
+      w.Bridge.recentTouch = async p => { touched.push(p); return null; };
+      const count = () => qa('.tab').length - wereOpen;
+      const raw = (name, bytes) => { disk[name] = { raw: new w.Uint8Array(bytes), stamp: '1' }; };
+      const openIt = async name => { w.nextFile = name; ctrl('o'); await sleep(80); };
+      const says = () => q('.sked-dialog').textContent;
+      const answer = async label => { button(label).click(); await sleep(80); };
+      raw('tool.exe', [77, 90, 144, 0, 3, 0, 0, 0, 255, 255]);
+      await openIt('tool.exe');
+      ok(dialogs() === 1 && /"tool\.exe" does not look like a text file/.test(says()) && d.activeElement === button('Cancel'), 'Sked asks before it opens a binary file');
+      await answer('Cancel');
+      ok(!count() && !touched.length, 'Cancel does not open it, and it is not in Open Recent');
+      await openIt('tool.exe');
+      await answer('Open Anyway');
+      ok(count() === 1 && ta().value.length === 10 && touched.join() === 'tool.exe', 'Open Anyway does');
+      await openIt('tool.exe');
+      ok(!dialogs() && count() === 1, 'while it is open there is no question');
+      ctrl('w'); await sleep(30);
+      raw('noise.bin', Array.from({ length: 300 }, (_, i) => 1 + i * 7 % 255));
+      await openIt('noise.bin');
+      ok(dialogs() === 1, 'control characters make a binary file, too');
+      await answer('Cancel');
+      const texts = { 'bom16.txt': [255, 254, 65, 0, 10, 0, 66, 0], 'be16.txt': [254, 255, 0, 65, 0, 10], 'latin.txt': [228, 246, 252, 10, 223],
+                      'esc.log': [27, 91, 49, 109, 65, 27, 91, 109, 12, 7, 8, 9, 10, 26], 'empty.txt': [] };
+      for (const name of Object.keys(texts)) { raw(name, texts[name]); await openIt(name); if (dialogs()) break; }
+      ok(!dialogs() && count() === 5, 'UTF-16 with its mark, other encodings, escape sequences and an empty file are text');
+      for (let i = 0; i < 5; i++) { ctrl('w'); await sleep(30); }
+
+      const reads = []; // a file that says it is large; only its start is read before the answer
+      const large = (name, size) => ({ name: name, size: size, arrayBuffer: async () => { reads.push(name); return new w.Uint8Array([97, 98, 99]).buffer; },
+        slice: (a, b) => ({ arrayBuffer: async () => { reads.push(a + '-' + b); return new w.Uint8Array([97, 98]).buffer; } }) });
+      await dropFiles([large('big.log', 10485761)]);
+      ok(dialogs() === 1 && /"big\.log" is a large file \(10\.0 MB\)\./.test(says()) && reads.join() === '0-65536', 'it asks before it reads a large file (' + reads.join() + ')');
+      await answer('Cancel');
+      ok(!count() && reads.length === 1, 'and does not read it if the answer is no');
+      await dropFiles([large('big.log', 10485761)]);
+      await answer('Open Anyway');
+      ok(count() === 1 && ta().value === 'abc', 'otherwise all of it opens');
+      ctrl('w'); await sleep(30);
+      await dropFiles([large('small.log', 10485760)]);
+      ok(!dialogs() && count() === 1, 'up to 10 MB it does not ask');
+      ctrl('w'); await sleep(30);
+
+      const mixed = [new w.File(['one'], 'm1.txt'), new w.File([new w.Uint8Array([0, 1, 2])], 'm2.bin'), large('m3.log', 3221225472), new w.File(['four'], 'm4.txt')];
+      w.Bridge.maxFile = () => 4294967296;
+      await dropFiles(mixed);
+      ok(dialogs() === 1 && /m2\.bin — not a text file\nm3\.log — 3\.0 GB/.test(says()) && !/m1|m4/.test(says()), 'of several files it asks about the doubtful ones, once');
+      await answer('Skip These');
+      ok(!dialogs() && count() === 2 && ta().value === 'four', 'the others open in any case');
+      ctrl('w'); await sleep(30); ctrl('w'); await sleep(30);
+      w.Bridge.maxFile = () => 47185920;
+      await dropFiles([mixed[2], mixed[0]]);
+      ok(dialogs() === 1 && /Too large for Sked.*45 MB/.test(says()) && qa('.sked-dialog-buttons button').length === 1, 'a file that Sked cannot read gets no such offer');
+      await answer('OK');
+      ok(!dialogs() && count() === 1 && ta().value === 'one', 'and the rest opens');
+      ctrl('w'); await sleep(30);
+      w.Bridge.maxFile = maxWas;
+
+      const part = await real.openByPath('ui/app.js', 1000), whole = await real.readRest(part);
+      ok(part.bytes.length === 65536 && part.size > 65536 && whole.bytes.length === part.size && whole.size === part.size && whole.stamp === part.stamp,
+         'the start of a file tells how large all of it is');
+      w.skedDropped(['tool.exe']);
+      await sleep(80);
+      await answer('Open Anyway');
+      ctrl('w'); await sleep(30);
+      key(w, 'T', { ctrlKey: true, shiftKey: true }); await sleep(80);
+      ok(!dialogs() && count() === 1 && ta().value.length === 10, 'a closed tab is reopened without a question');
+      ctrl('w'); await sleep(30);
+      w.Bridge.recentTouch = touchWas;
     }
     await show('a.txt');
 

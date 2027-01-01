@@ -136,18 +136,53 @@
 
   /* ---------- open ---------- */
 
+  // The functions that open a file take the size up to which they read all of
+  // it (most, in bytes; left out = any size). Of a larger one they return only
+  // the start, and size is more than bytes.length then: readRest() gets it all.
+  var HEAD_SIZE = 65536; // that much of it, as in main.c
+
+  // What can be read at all. A reply of WebUI has at most 64,000,000 characters,
+  // four for three bytes; otherwise it is how long a string can be.
+  function maxFile() { return (mode === 'webui' ? 45 : 500) * 1024 * 1024; }
+
+  async function readPath(path, most) {
+    var obj = null, limit = Math.min(most || Infinity, maxFile());
+    if (mode === 'webui') {
+      obj = JSON.parse(await callNative('read_file', path, String(limit)));
+    } else if (mode === 'devserver') {
+      var r = await fetch(rootUrl('api/read?path=' + encodeURIComponent(path) + (most ? '&most=' + most : '')));
+      if (r.ok) obj = await r.json();
+    }
+    if (!obj || !obj.ok) return null;
+    var f = { name: baseName(path), path: path, bytes: b64ToBytes(obj.data), stamp: obj.stamp };
+    f.size = obj.size === undefined ? f.bytes.length : obj.size; // (an older sked.exe reads all)
+    return f.size > f.bytes.length && !most ? null : f;
+  }
+
+  // The same for a File of the browser
+  async function readFileObject(file, most) {
+    var part = !!most && file.size > most;
+    return { name: file.name, path: null, bytes: new Uint8Array(await (part ? file.slice(0, HEAD_SIZE) : file).arrayBuffer()),
+             size: part ? file.size : undefined, file: file };
+  }
+
+  // The whole file for one of which only the start has been read; null if that fails.
+  async function readRest(f) {
+    try {
+      return f.path ? await readPath(f.path) : f.handle ? await readHandle(f.handle) : await readFileObject(f.file);
+    } catch (e) { return null; }
+  }
+
   // Returns { name, path (nullable), bytes: Uint8Array } or null if cancelled.
-  async function openFile() {
+  async function openFile(most) {
     if (mode === 'webui') {
       try {
         var path = await callNative('open_dialog', document.title || '');
         if (path === NO_DIALOG) path = await global.skedPrompt('Path of the file to open:', '', 'Open', 'Open');
         if (!path) return null;
-        var data = await callNative('read_file', path);
-        var obj = null;
-        try { obj = JSON.parse(data); } catch (e) {}
-        if (!obj || !obj.ok) { alertBox('Could not read file:\n' + path); return null; }
-        return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data), stamp: obj.stamp };
+        var f = await openByPath(path, most);
+        if (!f) alertBox('Could not read file:\n' + path);
+        return f;
       } catch (e) {
         alertBox('Could not open the file dialog:\n' + ((e && e.message) || e));
         return null;
@@ -157,7 +192,7 @@
     if (window.showOpenFilePicker) {
       try {
         var handles = await window.showOpenFilePicker({ multiple: false });
-        return await readHandle(handles[0]);
+        return await readHandle(handles[0], most);
       } catch (e) { return null; } // user cancelled
     }
     return new Promise(function (resolve) {
@@ -166,8 +201,7 @@
       input.onchange = async function () {
         var file = input.files[0];
         if (!file) return resolve(null);
-        var buf = await file.arrayBuffer();
-        resolve({ name: file.name, path: null, bytes: new Uint8Array(buf), handle: null });
+        resolve(await readFileObject(file, most));
       };
       input.oncancel = function () { resolve(null); };
       input.click();
@@ -180,9 +214,9 @@
   // and to write them; before the first time the browser asks the user.
   function handleStamp(file) { return file.size + '-' + file.lastModified; }
 
-  async function readHandle(handle) {
+  async function readHandle(handle, most) {
     var file = await handle.getFile();
-    return { name: file.name, path: null, bytes: new Uint8Array(await file.arrayBuffer()), handle: handle, stamp: handleStamp(file) };
+    return Object.assign(await readFileObject(file, most), { handle: handle, stamp: handleStamp(file) });
   }
 
   async function writeHandle(handle, bytes) {
@@ -381,17 +415,15 @@
     try { await callNative('drag_entered', document.title); } catch (e) {}
   }
 
-  async function startupFiles() {
+  async function startupFiles(most) {
     if (mode !== 'webui') return [];
     try {
       var res = await callNative('startup_files');
       var paths = JSON.parse(res);
       var out = [];
       for (var i = 0; i < paths.length; i++) {
-        var data = await callNative('read_file', paths[i]);
-        var obj = null;
-        try { obj = JSON.parse(data); } catch (e) {}
-        if (obj && obj.ok) out.push({ name: baseName(paths[i]), path: paths[i], bytes: b64ToBytes(obj.data), stamp: obj.stamp });
+        var f = await openByPath(paths[i], most);
+        if (f) out.push(f);
       }
       return out;
     } catch (e) { return []; }
@@ -489,23 +521,12 @@
 
   // Open a file by its stored path (Open Recent). Returns
   // { name, path, bytes } or null when the file cannot be read.
-  async function openByHandle(handle) {
-    try { return await readHandle(handle); } catch (e) { return null; }
+  async function openByHandle(handle, most) {
+    try { return await readHandle(handle, most); } catch (e) { return null; }
   }
 
-  async function openByPath(path) {
-    try {
-      var obj = null;
-      if (mode === 'webui') {
-        obj = JSON.parse(await callNative('read_file', path));
-      } else if (mode === 'devserver') {
-        var r = await fetch(rootUrl('api/read?path=' + encodeURIComponent(path)));
-        if (!r.ok) return null;
-        obj = await r.json();
-      }
-      if (obj && obj.ok) return { name: baseName(path), path: path, bytes: b64ToBytes(obj.data), stamp: obj.stamp };
-    } catch (e) {}
-    return null;
+  async function openByPath(path, most) {
+    try { return await readPath(path, most); } catch (e) { return null; }
   }
 
   // Tells whether a file changed since it was read or written: its stamp is
@@ -601,6 +622,9 @@
     runFilter: runFilter,
     openByPath: openByPath,
     openByHandle: openByHandle,
+    readFileObject: readFileObject,
+    readRest: readRest,
+    maxFile: maxFile,
     baseName: baseName,
     b64ToBytes: b64ToBytes,
     bytesToB64: bytesToB64

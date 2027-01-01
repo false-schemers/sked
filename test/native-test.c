@@ -354,6 +354,23 @@ int main(int argc, char **argv) {
         snprintf(before, sizeof before, "%s", call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL));
         ok(strstr(call(cb_read_file, in_dir("stamp.txt"), NULL, NULL, NULL), before) != NULL,
            "and it is the one the file has afterwards");
+        ok(strstr(call(cb_read_file, in_dir("stamp.txt"), "8", NULL, NULL), "\"size\":8,\"data\":\"bmV3IHRleHQ=\"") != NULL,
+           "read_file reads a file that is not above the limit");
+        {
+            size_t n = 200000;
+            char *big = (char *)malloc(n + 1);
+            if (big) {
+                memset(big, 'a', n);
+                big[n] = '\0';
+                put(in_dir("big.txt"), big);
+                free(big);
+            }
+            r = call(cb_read_file, in_dir("big.txt"), "100000", NULL, NULL);
+            ok(strstr(r, "\"size\":200000,") && strlen(r) > 87000 && strlen(r) < 88000, "and only the start of a larger one");
+            r = call(cb_read_file, in_dir("big.txt"), NULL, NULL, NULL);
+            ok(strstr(r, "\"size\":200000,") && strlen(r) > 266000, "without a limit it reads all");
+            remove_utf8(in_dir("big.txt"));
+        }
         remove_utf8(in_dir("stamp.txt"));
         ok(strcmp(call(cb_file_stamp, in_dir("stamp.txt"), NULL, NULL, NULL), "") == 0, "a deleted file has none");
         ok(strcmp(call(cb_file_stamp, "", NULL, NULL, NULL), "?") == 0, "without a path nothing is claimed");

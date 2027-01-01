@@ -285,8 +285,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // /api/read?path=... -> {"ok":true,"stamp":"...","data":"<base64>"} (same
-  // shape as the native read_file binding), /api/stamp?path=... ->
+  // /api/read?path=...[&most=N] -> {"ok":true,"stamp":"...","size":N,
+  // "data":"<base64>"} (same as the native read_file binding), /api/stamp?path=... ->
   // {"stamp":"..."}. Paths are confined to the repository root.
   if (url.pathname === '/api/read' || url.pathname === '/api/stamp') {
     const stampOf = p => { const st = fs.statSync(p); return st.size + '-' + st.mtimeMs; };
@@ -302,8 +302,14 @@ const server = http.createServer((req, res) => {
         }
         try {
           const stamp = stampOf(abs);
-          const data = fs.readFileSync(abs);
-          sendJson(res, { ok: true, stamp: stamp, data: data.toString('base64') });
+          const most = Number(url.searchParams.get('most')) || Infinity, size = fs.statSync(abs).size;
+          let data;
+          if (size > most) { // only the start of it
+            data = Buffer.alloc(Math.min(size, 65536));
+            const fd = fs.openSync(abs, 'r');
+            try { data = data.subarray(0, fs.readSync(fd, data, 0, data.length, 0)); } finally { fs.closeSync(fd); }
+          } else data = fs.readFileSync(abs);
+          sendJson(res, { ok: true, stamp: stamp, size: size > most ? size : data.length, data: data.toString('base64') });
           return;
         } catch (e) { /* fall through to ok:false */ }
       }

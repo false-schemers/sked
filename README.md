@@ -74,6 +74,11 @@ Sked is a portable text editor prototype:
   Chromium, they can still be saved to their place, after it has asked for permission once;
   otherwise saving asks for a file name, and so it does for files without a place of their
   own, such as those in a zip archive.
+- **Binary and very large files**: Sked asks before it opens a file that does not look like
+  text, or one above 10 MB, which takes seconds to open and is slow to type in. If there are
+  several, for example among the files dropped, it asks once for all of them; the others open in any
+  case. UTF-16 without a byte order mark counts as binary: choose Open Anyway, and then Reopen with
+  Encoding. `Ctrl+Shift+T` and the files of the last session come back without a question.
 - **Print** (`Ctrl+P`, File menu) opens the print dialog of the browser, which can
   also make a PDF file. It prints the whole text as it is in the tab, in the
   colors of the theme, or of `sked-light` if the theme is dark, with line numbers if the editor shows them; long
@@ -728,6 +733,7 @@ indent/dedent selection by `indentSize` spaces (1/2/4/8, `Spaces` in the status 
 
 - Coloring disables itself above 1 MB, and with it Auto Indent and the selection of
   blocks without brackets.
+- Sked cannot open files above 45 MB, in a browser above 500 MB.
 - Auto Indent cannot know where a Python block ends, except after `return` and the
   like: before `else:`, for example, press `Backspace` once.
 - Auto Indent is weakest in Standard ML and Haskell: before `in`, `end` or `else`, for

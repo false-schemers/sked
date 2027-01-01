@@ -639,7 +639,7 @@
     var c;
     do c = closedFiles.pop(); while (c && findTabByPath(c.path)); // opened again meanwhile
     if (!c) { tell('No closed file to reopen'); return; }
-    await openRecentFile(c.path);
+    await openRecentFile(c.path, true);
     var tab = findTabByPath(c.path);
     if (!tab) return; // it is gone: openRecentFile() has said so
     if (c.language) { tab.grammarOverride = c.language; rehighlight(tab, true); }
@@ -3000,16 +3000,107 @@
   async function cmdOpen() {
     var f = null;
     dialogVeil(true);
-    try { f = await Bridge.openFile(); } finally { dialogVeil(false); }
+    try { f = await Bridge.openFile(LARGE_FILE); } finally { dialogVeil(false); }
     if (!f) return;
-    if (f.path) Bridge.recentTouch(f.path);
     var open = findTabByPath(f.path);
     if (open) { // a second tab would overwrite the first one's changes
+      if (f.path) Bridge.recentTouch(f.path);
       activateTab(open);
       setMessage('Already open: switched to ' + open.title);
       return;
     }
+    f = (await agreedFiles([f]))[0];
+    if (!f) return;
+    if (f.failed) { tell('Could not open ' + f.name); return; }
     openFileObject(f);
+    if (f.path) Bridge.recentTouch(f.path);
+  }
+
+  /* ---- files that are no text, or too much of it: the user is asked first ---- */
+
+  // Bytes: with more, opening takes seconds, and so does each key before long.
+  var LARGE_FILE = 10 * 1024 * 1024;
+
+  // Text has no zero bytes, and of the other control characters hardly any but
+  // those for white space, backspace, bell and escape.
+  function looksBinary(bytes) {
+    var le = bytes[0] === 0xFF && bytes[1] === 0xFE, wide = le || (bytes[0] === 0xFE && bytes[1] === 0xFF); // UTF-16
+    var n = wide ? bytes.length >> 1 : bytes.length, odd = 0;
+    for (var i = 0; i < n; i++) {
+      var c = wide ? bytes[2 * i + (le ? 0 : 1)] | bytes[2 * i + (le ? 1 : 0)] << 8 : bytes[i];
+      if (c === 0) return true;
+      if (c < 32 && (c < 7 || c > 13) && c !== 27) odd++;
+    }
+    return odd > 2 + n / 20;
+  }
+
+  function fileSize(f) { return f.size || f.bytes.length; }
+  function sizeText(bytes) {
+    var mb = bytes / 1048576;
+    return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(mb < 100 ? 1 : 0) + ' MB';
+  }
+
+  // Why to ask before this file is opened: { large, binary }, or null
+  function doubtsAbout(f) {
+    var why = { large: fileSize(f) > LARGE_FILE, binary: looksBinary(f.bytes) };
+    return why.large || why.binary ? why : null;
+  }
+
+  // Resolves to true if these files are to be opened all the same.
+  // doubts: [{ file, large, binary }]
+  function askAboutFiles(doubts) {
+    var binary = doubts.some(function (x) { return x.binary; }), large = doubts.some(function (x) { return x.large; });
+    var f = doubts[0].file, text;
+    if (doubts.length === 1) {
+      text = '"' + f.name + '" ' + (large ? 'is a large file (' + sizeText(fileSize(f)) + ')' : '') +
+             (large && binary ? ' and ' : '') + (binary ? 'does not look like a text file' : '') + '.' +
+             (f.path ? '\n\n' + f.path : '');
+    } else {
+      var shown = doubts.slice(0, 12).map(function (x) {
+        return x.file.name + ' — ' + [x.binary && 'not a text file', x.large && sizeText(fileSize(x.file))].filter(Boolean).join(', ');
+      });
+      if (doubts.length > shown.length) shown.push('… and ' + (doubts.length - shown.length) + ' more');
+      text = 'These files are large or do not look like text files:\n\n' + shown.join('\n');
+    }
+    return skedDialog({
+      title: doubts.length > 1 ? 'Large or Binary Files' : binary ? 'Binary File' : 'Large File',
+      message: text + (large ? '\n\nOpening can take a while, and typing can be slow.' : '') +
+               (binary ? (large ? ' ' : '\n\n') + 'Saving a file that is not text can damage it.' : ''),
+      buttons: [{ label: doubts.length > 1 ? 'Skip These' : 'Cancel', value: false, primary: true },
+                { label: 'Open Anyway', value: true }]
+    });
+  }
+
+  // Of these files (see openDropped()) the ones to open, now read completely:
+  // the user is asked about binary and large ones, unless they are open or sure
+  // is set. Files that Sked cannot read for their size are only told about.
+  async function agreedFiles(list, sure) {
+    var doubts = [], huge = [], out = [];
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (f.failed || await openTabOf(f)) continue;
+      if (fileSize(f) > Bridge.maxFile()) { huge.push(f); continue; }
+      var why = doubtsAbout(f);
+      if (why) doubts.push(Object.assign(why, { file: f }));
+    }
+    list = list.filter(function (f) { return huge.indexOf(f) === -1; });
+    if (huge.length) {
+      await showAlert('Too large for Sked, which can open files up to ' + Math.floor(Bridge.maxFile() / 1048576) + ' MB:\n\n' +
+                      huge.map(function (f) { return f.name + ' — ' + sizeText(fileSize(f)); }).join('\n'), 'Large File');
+    }
+    if (doubts.length && !sure && !await askAboutFiles(doubts)) {
+      list = list.filter(function (f) { return !doubts.some(function (x) { return x.file === f; }); });
+    }
+    for (i = 0; i < list.length; i++) {
+      f = list[i];
+      if (!f.failed && fileSize(f) > f.bytes.length && !await openTabOf(f)) {
+        setMessage('Reading ' + f.name + '…');
+        dialogVeil(true);
+        try { f = await Bridge.readRest(f) || { name: f.name, path: f.path, failed: true }; } finally { dialogVeil(false); }
+      }
+      out.push(f);
+    }
+    return out;
   }
 
   // Two spellings of one path are the same file: \ and / on Windows, where
@@ -3105,7 +3196,8 @@
     list.appendChild(clr);
   }
 
-  async function openRecentFile(path) {
+  // sure: no question about a binary or large file
+  async function openRecentFile(path, sure) {
     var open = findTabByPath(path);
     if (open) { // already open: just switch to its tab
       activateTab(open);
@@ -3113,8 +3205,10 @@
       setMessage('Switched to ' + open.title);
       return;
     }
-    var f = await Bridge.openByPath(path);
-    if (!f) {
+    var f = await Bridge.openByPath(path, LARGE_FILE);
+    if (f) f = (await agreedFiles([f], sure))[0];
+    if (f === undefined) return;
+    if (!f || f.failed) {
       // missing or unreadable: drop it from the list so it self-heals
       tell('Could not open ' + Bridge.baseName(path) + ' — removed from Open Recent');
       Bridge.recentRemove(path);
@@ -6574,14 +6668,19 @@
     return null;
   }
 
+  async function openTabOf(f) {
+    return f.path ? findTabByPath(f.path) : f.handle ? await findTabByHandle(f.handle) : null;
+  }
+
   // list: what openFileObject() takes, or { name, failed: true }. A file that
   // is open already gets its tab shown.
   async function openDropped(list) {
+    list = await agreedFiles(list);
     var opened = 0, failed = [], note = '';
     for (var i = 0; i < list.length; i++) {
       var f = list[i];
       if (f.failed) { failed.push(f.name); continue; }
-      var open = f.path ? findTabByPath(f.path) : f.handle ? await findTabByHandle(f.handle) : null;
+      var open = await openTabOf(f);
       if (open) activateTab(open);
       else openFileObject(f);
       if (f.path) Bridge.recentTouch(f.path);
@@ -6596,7 +6695,7 @@
   window.skedDropped = async function (paths) {
     if (modalOpen()) return;
     openDropped(await Promise.all(paths.map(async function (path) {
-      return await Bridge.openByPath(path) || { name: Bridge.baseName(path), failed: true }; // a folder, for one
+      return await Bridge.openByPath(path, LARGE_FILE) || { name: Bridge.baseName(path), failed: true }; // a folder, for one
     })));
   };
 
@@ -6616,9 +6715,9 @@
         try { asked = item && item.getAsFileSystemHandle && item.getAsFileSystemHandle(); } catch (e) {}
         var handle = null;
         try { handle = await asked; } catch (e) {}
-        var f = handle && handle.kind === 'file' && await Bridge.openByHandle(handle);
+        var f = handle && handle.kind === 'file' && await Bridge.openByHandle(handle, LARGE_FILE);
         if (f) return f;
-        try { return { name: file.name, path: null, bytes: new Uint8Array(await file.arrayBuffer()) }; }
+        try { return await Bridge.readFileObject(file, LARGE_FILE); }
         catch (e) { return { name: file.name, failed: true }; } // a folder, for one
       })));
     });
@@ -6692,7 +6791,7 @@
     var veil = document.getElementById('dialog-veil');
     if (veil) veil.addEventListener('keydown', function (e) { e.preventDefault(); });
 
-    var files = await Bridge.startupFiles();
+    var files = await Bridge.startupFiles(LARGE_FILE), doubtful = [];
     // Unsaved work comes back first, whether or not files were given on the
     // command line; those open after it and end up in front. A window opened
     // for a tab of another one shows only this tab.
@@ -6706,6 +6805,7 @@
     for (var i = 0; i < files.length; i++) {
       var open = findTabByPath(files[i].path);
       if (open) { activateTab(open); continue; } // e.g. just recovered
+      if (doubtsAbout(files[i])) { doubtful.push(files[i]); continue; }
       var dec = decodeBytes(files[i].bytes);
       autoPreview(createTab({ title: files[i].name, path: files[i].path, text: dec.text, encoding: dec.encoding,
                               eol: dec.eol, bom: dec.bom, mixedEol: dec.mixedEol, stamp: files[i].stamp }));
@@ -6732,6 +6832,7 @@
       showAlert(rec.kept + ' damaged recovery file(s) could not be restored.\nThey were kept in your home ' +
                 'folder as .sked-recovery-….json.damaged');
     }
+    if (doubtful.length) openDropped(doubtful); // not waited for: the window is shown after the startup
     checkDisk(); // files of restored tabs may have changed since
   }
 
