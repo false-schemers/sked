@@ -409,9 +409,9 @@ int main(int argc, char **argv) {
         g_shown = -1; g_shown_any = 0;
         show_window(1);
         ok(g_shown == Firefox && !g_shown_any, "the window opens with it");
-        ok(strstr(engine_json(), "\"name\":\"Firefox\",\"how\":\"chosen\""), "which the About box can tell");
+        ok(strstr(engine_json(), "\"name\":\"Firefox\",\"how\":\"chosen\"") != NULL, "which the About box can tell");
         config_set("engine", "edge");
-        ok(strstr(engine_json(), "\"name\":\"Firefox\",\"how\":\"next\",\"chosen\":\"Microsoft Edge\""), "also what comes next");
+        ok(strstr(engine_json(), "\"name\":\"Firefox\",\"how\":\"next\",\"chosen\":\"Microsoft Edge\"") != NULL, "also what comes next");
         config_set("engine", "firefox");
         g_installed[Firefox] = 0;
         g_shown = -1;
